@@ -16,6 +16,8 @@ These notes describe a disposable prototype, not the production client or agent 
 | Why did it fail at first? | Two servers ran from the same mounted checkout. Now one server only, enforced by a lock | [07](07-visibility.md), [decision 0008](../../decisions/0008-one-lostcity-server-at-a-time.md) |
 | How are several clients managed? | Tested: independent processes from a shell script, and a throwaway one-process supervisor with six in-process clients, and one with a child process per client. Child processes handled kill, stall and parent crash with no orphans; a production design is not chosen | [08](08-managing-clients.md), [09](09-supervisor.md), [10](10-child-processes.md) |
 
+The [skill-guide and quest-journal follow-up](25-skill-guide-and-quest-journal.md) observed a skill guide opening and reconstructed a journal tab selection. Dynamic content, follow-up controls and general UI coverage remain unverified.
+
 ## Commands
 
 From the repository root, with Node.js 24 or newer:

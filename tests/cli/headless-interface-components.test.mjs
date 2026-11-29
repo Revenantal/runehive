@@ -7,11 +7,11 @@ import {
 
 const u16 = (n) => [n >> 8, n & 255];
 const text = (value) => [...Buffer.from(`${value}\n`, 'latin1')];
-const header = (id, type, button) => [
+const header = (id, type, button, clientCode = 0) => [
   ...u16(id),
   type,
   button,
-  ...u16(0),
+  ...u16(clientCode),
   ...u16(10),
   ...u16(10),
   0, // transparency
@@ -33,7 +33,7 @@ function sample() {
     ...u16(1),
     ...u16(0),
     ...u16(0),
-    ...header(1, 4, 6),
+    ...header(1, 4, 6, 205),
     0,
     1,
     0,
@@ -48,6 +48,7 @@ test('decodes layer children, text and continue buttons', () => {
   const components = decodeInterfaces(sample());
   assert.deepEqual(components.get(0).children, [1]);
   assert.equal(components.get(1).text, 'Hello');
+  assert.equal(components.get(1).clientCode, 205);
   assert.equal(components.get(1).buttonText, 'Continue');
   assert.deepEqual(findContinueButtons(components, 0), [1]);
 });

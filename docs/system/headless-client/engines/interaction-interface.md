@@ -19,7 +19,7 @@ An option record should preserve its target, displayed label, source, original o
 
 ## Interface coverage gap
 
-We observed NPC dialogue, choices, inventory and equipment, not a generic UI engine. Skill guides and the quest journal have not been opened or read in the headless experiments. The [M2 late UI follow-up](../../../milestones/headless-client.md#planned-ui-discovery-follow-up) defines a bounded investigation before we claim broad UI coverage. A rendered-looking control may depend on client-local state, server text, hidden state, modal context or updates not yet decoded; missing labels and unsupported controls must remain unknown.
+We observed NPC dialogue, choices, inventory and equipment, not a generic UI engine. The [bounded UI follow-up](../../../research/headless-client/25-skill-guide-and-quest-journal.md) observed one skill-guide opening and reconstructed a locally selected journal tab and static label; it did not verify journal entries, follow-up controls or general dynamic content. A rendered-looking control may depend on client-local state, server text, hidden state, modal context or updates not yet decoded; missing labels and unsupported controls must remain unknown.
 
 ## Acceptance
 

@@ -39,13 +39,13 @@ export function decodeInterfaces(data) {
       layerId: layer,
       type,
       buttonType: g1(),
+      clientCode: g2(),
       children: [],
       text: null,
       objectOptions: false,
       objectUse: false,
       options: [],
     };
-    take(2); // client code
     component.width = g2();
     component.height = g2();
     take(1); // transparency
@@ -53,7 +53,8 @@ export function decodeInterfaces(data) {
     for (let i = g1(); i > 0; i--) take(3); // script comparators
     for (let i = g1(); i > 0; i--) take(g2() * 2); // scripts
     if (type === 0) {
-      take(2 + 1); // scroll height, hidden flag
+      component.scrollHeight = g2();
+      component.hidden = g1() !== 0;
       for (let i = g2(); i > 0; i--) {
         component.children.push(g2());
         take(4); // child x and y
