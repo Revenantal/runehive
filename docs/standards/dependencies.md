@@ -24,7 +24,7 @@
 - Update in dedicated `build(deps)` commits, one dependency or one tight group at a time.
 - Run `npm run check` after each. Run `npm audit` and read the result.
 - Do not run `npm audit fix --force`. Record any risk you accept in the commit body. The current accepted one is a dev-only `minimatch` advisory in the linter chain.
-- Never vendor or copy code from `lostcity/`.
+- Small, purposeful extracts from `lostcity/` may be adapted into Runehive when they are useful and their license permits reuse. Preserve required copyright and license notices, attribute the source and pinned revision, and review and test the adapted code. Do not copy or vendor the LostCity client wholesale, and do not put Runehive code into the `lostcity/` checkout. This does not authorize modifying LostCity server source or configuration.
 
 ## Licenses
 
