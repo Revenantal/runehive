@@ -68,6 +68,12 @@ return { status: 'completed', evidence: result.evidence };
 
 **Stop cases:** Missing definitions, stale target, an unsupported approach, a full or unknown inventory, explicit refusal, disconnect or deadline must be surfaced. A swing message by itself is not the requested inventory increase. A timeout is not evidence that chopping stopped. The live tree and ground-item findings are narrower than this proposed generic interface ([20](../../../research/headless-client/20-world-object-tree.md)).
 
+### Variation: reusable sample at a discovered tree
+
+A reviewed sample can take a saved place from an earlier ordinary-player observation, navigate back to that place, re-observe the intended tree and its current option, then make one interaction and end once its declared result has been observed. For example, a run might require evidence that a particular previously observed item increased; the expected item and the place come from the sample's supplied evidence, not a preloaded rule. The sample and saved place are separate: the same program can be used with a different explicitly supplied place, while the saved place retains its own world, revision and observation context.
+
+This is a future [reusable sample](../engines/script-surface.md#reusable-samples), not a currently runnable example. If navigation, the exact target, its option, inventory capacity or evidence cannot be established, stop and report the actual result rather than silently selecting another tree. A successful sample ends its program, but an inventory update alone does not establish that chopping has stopped or that a new action is safe. A live run changes the world and character, unlike a credential-free deterministic test, and needs appropriate approval and limits.
+
 ### Variation: choose a tree near a supplied anchor
 
 The agent may want to work in a particular area instead of drifting to any tree it sees. The anchor and radius below are supplied by the task or derived from observed/learned information; the client does not know where a bank is unless that information has been made available. The values and API are illustrative:
