@@ -1,7 +1,7 @@
 import { crc32, gunzipSync } from 'node:zlib';
 import { ClientArchive } from './client-archive.ts';
 import type { BzipDecoder } from './client-archive.ts';
-import { decodeLocationCollision } from './location-definition.ts';
+import { LocationCollisionIndex } from './location-definition.ts';
 import { decodeLocationArchive } from './location-archive.ts';
 import { decodeTerrain } from './terrain.ts';
 import type { NeighborRegion } from './covered-collision-grid.ts';
@@ -22,6 +22,7 @@ export type ClientAssetSource = Readonly<{
 export type StaticAssets = Readonly<{
   regions: readonly NeighborRegion[];
   definitions: ReadonlyMap<number, LocationCollision>;
+  maximumFootprint: number;
 }>;
 
 /** Reads an exact big-endian integer from a bounded client table. */
@@ -95,8 +96,16 @@ export async function loadStaticAssets(
   const index = versionList.get('map_index');
   const versions = versionList.get('map_version');
   const mapCrcs = versionList.get('map_crc');
-  const locationIndex = config.get('loc.idx');
-  const locationData = config.get('loc.dat');
+  const locationIndex = new LocationCollisionIndex(config.get('loc.idx'), config.get('loc.dat'));
+  const definitions = new Map<number, LocationCollision>();
+  let maximumFootprint = 1;
+  for (let id = 0; id < locationIndex.count; id++) {
+    const definition = locationIndex.get(id);
+    if (definition.width > 64 || definition.length > 64)
+      throw new Error('UNSUPPORTED_LOCATION_FOOTPRINT');
+    maximumFootprint = Math.max(maximumFootprint, definition.width, definition.length);
+    definitions.set(id, definition);
+  }
   if (index.length % 7 !== 0 || versions.length % 2 !== 0 || mapCrcs.length % 4 !== 0)
     throw new Error('INVALID_ASSET_TABLE');
   const rows = new Map<number, Readonly<{ terrain: number; locations: number }>>();
@@ -106,7 +115,6 @@ export async function loadStaticAssets(
     rows.set(key, { terrain: number(index, i + 2, 2), locations: number(index, i + 4, 2) });
   }
   const regions: NeighborRegion[] = [];
-  const definitions = new Map<number, LocationCollision>();
   for (let dx = -1; dx <= 1; dx++) {
     for (let dz = -1; dz <= 1; dz++) {
       active(signal);
@@ -121,13 +129,9 @@ export async function loadStaticAssets(
         mapPayload(locationBytes, row.locations, versions, mapCrcs),
       );
       for (const placement of placements)
-        if (!definitions.has(placement.id))
-          definitions.set(
-            placement.id,
-            decodeLocationCollision(locationIndex, locationData, placement.id),
-          );
+        if (!definitions.has(placement.id)) throw new Error('UNKNOWN_LOCATION_DEFINITION');
       regions.push({ dx, dz, flags, placements });
     }
   }
-  return { regions, definitions };
+  return { regions, definitions, maximumFootprint };
 }

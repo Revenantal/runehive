@@ -27,8 +27,14 @@ test('decodes fragmented region and player packets and invalidates on disconnect
   const bytes = Uint8Array.from([231, 1, 150, 1, 151, 167, 0, p.length, ...p]);
   for (const byte of bytes) session.receive(Uint8Array.of(byte));
   assert.deepEqual(session.snapshot(), { status: 'known', tile: { x: 3250, z: 3248, level: 0 } });
+  session.receive(Uint8Array.from([153, 40, 48, 138, 0x23, 40, 0, 7]));
+  assert.deepEqual(
+    session.journal.snapshot().events.map((event) => event.kind),
+    ['player-update-boundary', 'reset', 'location'],
+  );
   session.disconnect();
   assert.deepEqual(session.snapshot(), { status: 'stale' });
+  assert.deepEqual(session.journal.snapshot(), { status: 'stale' });
   assert.equal(session.error, 'DISCONNECTED');
 });
 

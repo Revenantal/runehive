@@ -73,6 +73,7 @@ console.log(
     outcome: 'static-assets-validated',
     regionCount: assets.regions.length,
     definitionCount: assets.definitions.size,
+    maximumFootprint: assets.maximumFootprint,
     blockedTiles: grid.blocked.filter(Boolean).length,
     note: 'not a reconciled live scene',
   }),

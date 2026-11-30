@@ -37,13 +37,13 @@ test('reads collision fields and client active defaults without retaining text',
   assert.equal(definition([1, 0, 0]).active, false);
   assert.equal(definition([5, 0, 0]).active, true);
   assert.equal(definition([19, 0, 30, 97, 10, 0]).active, false);
+  assert.equal(definition([19, 1, 19, 0, 0]).active, true);
   assert.equal(definition([74, 0]).blockwalk, false);
 });
 
 test('rejects malformed, ambiguous and unsupported configuration records', () => {
   assert.throws(() => definition([99, 0]), /UNKNOWN_LOCATION_OPCODE/);
   assert.throws(() => definition([2, 97]), /TRUNCATED_LOCATION_DEFINITION/);
-  assert.throws(() => definition([19, 1, 19, 0, 0]), /AMBIGUOUS_LOCATION_DEFINITION/);
   assert.throws(() => definition([14, 0, 0]), /INVALID_LOCATION_DEFINITION/);
   assert.throws(
     () => decodeLocationCollision(Uint8Array.from([0, 1]), Uint8Array.from([0, 1]), 0),

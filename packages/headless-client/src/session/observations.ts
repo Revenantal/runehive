@@ -1,4 +1,5 @@
 import { SceneFreshness } from '../navigation/scene-freshness.ts';
+import { SceneJournal } from '../navigation/scene-journal.ts';
 import { PacketStream } from '../protocol/packet-stream.ts';
 import type { OpcodeCipher } from '../protocol/packet-stream.ts';
 import { SERVER_PACKETS } from '../protocol/server-packets.ts';
@@ -10,6 +11,7 @@ export class SessionObservations {
   private readonly frames: PacketStream;
   private readonly position = new PositionTracker();
   readonly scene = new SceneFreshness();
+  readonly journal = new SceneJournal();
   private failure: string | null = null;
   private readonly onUpdate: () => void;
 
@@ -27,18 +29,21 @@ export class SessionObservations {
         this.scene.onPacket(packet.name);
         if (packet.name === 'REBUILD_NORMAL') this.position.rebuild(packet.payload);
         else if (packet.name === 'PLAYER_INFO') this.position.update(packet.payload);
+        this.journal.accept(packet, this.position.snapshot());
         this.onUpdate();
       }
       if (this.frames.error !== null) {
         this.failure = this.frames.error;
         this.position.invalidate();
         this.scene.disconnect();
+        this.journal.disconnect();
         this.onUpdate();
       }
     } catch {
       this.failure = 'INVALID_STATE_PACKET';
       this.position.invalidate();
       this.scene.disconnect();
+      this.journal.disconnect();
       this.onUpdate();
     }
   }
@@ -48,6 +53,7 @@ export class SessionObservations {
     this.failure ??= 'DISCONNECTED';
     this.position.invalidate();
     this.scene.disconnect();
+    this.journal.disconnect();
     this.onUpdate();
   }
 

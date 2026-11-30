@@ -2,27 +2,61 @@
 // 7d6ca61abda277cfed87d542e9e4aa3fe383b38d. See ../../LOSTCITY-LICENSE.
 import type { LocationCollision } from './collision-grid.ts';
 
+/** Holds validated bounds for client location records without interpreting their text. */
+export class LocationCollisionIndex {
+  private readonly data: Uint8Array;
+  private readonly offsets: Uint32Array;
+
+  /** Indexes every record once so collision dimensions can be bounded efficiently. */
+  constructor(index: Uint8Array, data: Uint8Array) {
+    if (
+      !(index instanceof Uint8Array) ||
+      !(data instanceof Uint8Array) ||
+      index.length < 2 ||
+      data.length < 2
+    )
+      throw new Error('INVALID_LOCATION_CONFIG');
+    const count = ((index[0] ?? 0) << 8) | (index[1] ?? 0);
+    if (index.length !== 2 + count * 2) throw new Error('INVALID_LOCATION_INDEX');
+    this.offsets = new Uint32Array(count + 1);
+    let at = 2;
+    for (let i = 0; i < count; i++) {
+      this.offsets[i] = at;
+      const length = ((index[2 + i * 2] ?? 0) << 8) | (index[3 + i * 2] ?? 0);
+      at += length;
+      if (length === 0 || at > data.length) throw new Error('TRUNCATED_LOCATION_CONFIG');
+    }
+    this.offsets[count] = at;
+    this.data = Uint8Array.from(data);
+  }
+
+  /** Number of records described by the verified index. */
+  get count(): number {
+    return this.offsets.length - 1;
+  }
+
+  /** Decodes one record's collision fields without retaining descriptions or options. */
+  get(id: number): LocationCollision {
+    if (!Number.isSafeInteger(id) || id < 0 || id >= this.count)
+      throw new Error('INVALID_LOCATION_INDEX');
+    const start = this.offsets[id];
+    const end = this.offsets[id + 1];
+    if (start === undefined || end === undefined) throw new Error('INVALID_LOCATION_INDEX');
+    return parseLocationCollision(this.data, start, end);
+  }
+}
+
 /** Decodes one indexed client location record without interpreting game descriptions or options. */
 export function decodeLocationCollision(
   index: Uint8Array,
   data: Uint8Array,
   id: number,
 ): LocationCollision {
-  if (
-    !(index instanceof Uint8Array) ||
-    !(data instanceof Uint8Array) ||
-    index.length < 2 ||
-    data.length < 2
-  )
-    throw new Error('INVALID_LOCATION_CONFIG');
-  const count = ((index[0] ?? 0) << 8) | (index[1] ?? 0);
-  if (index.length !== 2 + count * 2 || !Number.isSafeInteger(id) || id < 0 || id >= count)
-    throw new Error('INVALID_LOCATION_INDEX');
-  let start = 2;
-  for (let i = 0; i < id; i++) start += ((index[2 + i * 2] ?? 0) << 8) | (index[3 + i * 2] ?? 0);
-  const length = ((index[2 + id * 2] ?? 0) << 8) | (index[3 + id * 2] ?? 0);
-  const end = start + length;
-  if (length === 0 || end > data.length) throw new Error('TRUNCATED_LOCATION_CONFIG');
+  return new LocationCollisionIndex(index, data).get(id);
+}
+
+/** Reads one bounded collision record from a prevalidated index. */
+function parseLocationCollision(data: Uint8Array, start: number, end: number): LocationCollision {
   let cursor = start;
   /** Reads one byte within the indexed record. */
   function byte(): number {
@@ -46,6 +80,7 @@ export function decodeLocationCollision(
   let lengthValue = 1;
   let blockwalk = true;
   let activeOpcode: number | null = null;
+  let explicitActive = false;
   let hasModels = false;
   let implicitShape = false;
   let firstShape: number | undefined;
@@ -73,8 +108,8 @@ export function decodeLocationCollision(
     else if (opcode === 15) lengthValue = byte();
     else if (opcode === 17) blockwalk = false;
     else if (opcode === 19) {
-      if (activeOpcode !== null) throw new Error('AMBIGUOUS_LOCATION_DEFINITION');
       activeOpcode = byte();
+      if (activeOpcode === 1) explicitActive = true;
     } else if (opcode === 74) breakRoutefinding = true;
     else if ([18, 21, 22, 23, 62, 64, 73].includes(opcode)) {
       /* No retained field or payload. */
@@ -92,6 +127,6 @@ export function decodeLocationCollision(
     active:
       activeOpcode === null
         ? (hasModels && (implicitShape || firstShape === 10)) || hasActions
-        : activeOpcode === 1,
+        : explicitActive,
   };
 }
