@@ -1,0 +1,19 @@
+# Controlled location-change observation
+
+[Experiment index](README.md) · [Scene boundary investigation](27-zone-refresh-boundary.md)
+
+## Authorization, setup and criterion
+
+The owner approved at most one bounded tree interaction for this investigation, with a verified free backpack slot, no walk request and no retry. A tree interaction can produce a log and Woodcutting XP. The normal game may also attempt movement in response to a location click; the probe sends **no walk packet**, requires the character to be cardinally adjacent to the target before the request, and stops on any observed position change. An interaction outcome or a local disconnect does not establish that activity stopped.
+
+Using only the single shared vanilla server, an approved ordinary account, current observed position and inventory, verified client configuration and map data, identify an adjacent current location whose client definition supplies a `Chop down` option. Its zone must have delivered an initial full refresh and a later player update; replay its ordered location changes over the static baseline. The backpack must be identifiable from observed inventory and client interface data with at least one free slot. If these preconditions, packet framing, location identity or the option cannot be established, send no interaction. No static position, object ID, current tree state or backpack contents are assumed from earlier sessions.
+
+Send the exact observed option once and observe for up to 25 seconds, stopping earlier on a replacement at the targeted anchor and layer, an unsupported update, loss of observation or position change. Record the request and the subsequent relevant zone, inventory, skill and message observations separately, without saving credentials or unrelated private text. Success for this **observation** is an observed replacement at that target after the request. A message, item, silence, timeout or disconnect alone is not a replacement and leaves the outcome unknown. No automatic walk, retry, second interaction or recovery action is authorized. The local socket is closed for cleanup without claiming logout or physical cancellation. A later refresh comparison requires separate continuity and safety assessment; this observation alone will not authorize movement.
+
+## Result
+
+On 2026-11-30 the service reported `remote (held by devserver)`. Client config and the relevant map archive were fetched through normal client endpoints, verified against advertised checksums and removed from a temporary directory after the probe. The ordinary client observed the character at `(3245, 3259, level 0)` with 14 free backpack slots. After a full zone refresh and later player update, the replayed scene contained exactly one adjacent `Tree` with an available `Chop down` option: location 1276 at `(3246, 3259)`, shape 10, option 1.
+
+The probe sent that option exactly once, with no walk packet. It subsequently observed an add/change at that same anchor and layer to location 1342, shape 10, rotation 2. It counted two game messages, one inventory update and one skill update, without retaining their text or contents. The observed position did not change before the replacement. The probe then closed the local socket; it did not request logout or assert that activity stopped. The declared replacement-observation criterion was met; the counts alone do not establish what item or skill changed, and the replacement alone is not proof of safe follow-on action.
+
+This validates one live location-change observation, **not** reconstruction after a subsequent reset or reconnect, the remote revision, general collision coverage or a walk. The character's subsequent position and activity were not observed. Reproduction is `tools/headless-experiment/demos/tree-scene-change-probe.mjs` with temporary verified config and matching map assets; an interaction requires its own owner approval and must not be run as an automated test.

@@ -1,5 +1,19 @@
 # Headless client
 
-This package is reserved for the TypeScript ordinary-player client. It does not yet expose an implemented client API.
+This package provides an ordinary-player session and an observed-position capability for trusted hosts. **Movement is not yet part of the public API**: static collision assets are not enough to establish a current live scene.
 
-Active design and proposed API methods are maintained outside this package in the [headless client design](../../docs/system/headless-client/README.md) and [API plan](../../docs/system/headless-client/api-plan.md). Once functionality is implemented, its usage and developer documentation will live in this package alongside the code.
+Node.js 24+ can import the TypeScript entry point directly. The host owns a separate transport, credentials, cache checksums, random seed, deadlines and keepalive scheduling for each session. Do not pass those inputs or the host session to a script; pass only `session.player`.
+
+```ts
+import { createHostTransport, openHostSession } from './src/index.ts';
+
+// `socket`, `inputs` and the abort signal are supplied by the trusted host.
+const result = await openHostSession(createHostTransport(socket), inputs, signal);
+if (result.status === 'accepted') {
+  const player = result.session.player; // Safe-to-share read-only capability, not credentials.
+  console.log(player.position());
+  // The host schedules keepalives and requests logout or closes the session.
+}
+```
+
+The example omits connection setup and secret acquisition intentionally; `socket`, `inputs` and `signal` must be supplied by the host. See the [implemented API index](docs/api/README.md) for contracts, limitations and lifecycle handling. Proposed APIs remain in the [system API plan](../../docs/system/headless-client/api-plan.md).

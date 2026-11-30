@@ -1,0 +1,167 @@
+import { MovementController } from '../actions/movement-controller.ts';
+import type { MovementOutcome, MovementScene } from '../actions/movement-controller.ts';
+import type { SceneFreshness } from '../navigation/scene-freshness.ts';
+import type { Isaac } from '../protocol/isaac.ts';
+import { encodeWalk } from '../protocol/walk.ts';
+import { loginSession } from './login-session.ts';
+import type { LoginResult, LoginTransport, SessionLoginInputs } from './login-session.ts';
+import { SessionObservations } from './observations.ts';
+import type { PositionObservation, Tile } from '../state/position.ts';
+
+/** Host-owned transport that can hand off login bytes to ordered session observation. */
+export type SessionTransport = LoginTransport & {
+  startStreaming(receiver: (chunk: Uint8Array) => void): void;
+  watchFailure(listener: (reason: string) => void): void;
+};
+
+/** A minimal ordinary-player session; this internal component is not yet a public API. */
+export class ClientSession {
+  private readonly transport: SessionTransport;
+  private readonly observations: SessionObservations;
+  private readonly outgoing: Isaac;
+  private readonly movement: MovementController;
+  private closed = false;
+  private writing = false;
+  private loggingOut = false;
+  private logoutObserver: ((reason: string) => void) | null = null;
+
+  /** Attaches fresh session observations and invalidates them if transport fails. */
+  constructor(
+    transport: SessionTransport,
+    accepted: Extract<LoginResult, { status: 'accepted' }>,
+    sceneProvider: (freshness: SceneFreshness) => MovementScene | null = () => null,
+  ) {
+    this.transport = transport;
+    this.outgoing = accepted.outgoing;
+    this.observations = new SessionObservations(accepted.incoming, () => {
+      this.movement.update(this.observations.snapshot());
+    });
+    this.movement = new MovementController({
+      position: () => this.position(),
+      scene: () => sceneProvider(this.observations.scene),
+      send: (start, waypoints, signal) => this.sendWalk(start, waypoints, signal),
+    });
+    transport.watchFailure((reason) => {
+      this.closed = true;
+      this.observations.disconnect();
+      this.logoutObserver?.(reason);
+    });
+    transport.startStreaming((chunk) => {
+      this.observations.receive(chunk);
+      if (this.observations.error !== null) {
+        this.closed = true;
+        this.transport.close();
+      }
+    });
+  }
+
+  /** Returns an observed position, not a guessed initial coordinate. */
+  position(): PositionObservation {
+    return this.observations.snapshot();
+  }
+
+  /** Reports transport or protocol loss without exposing raw network details. */
+  get error(): string | null {
+    return this.observations.error;
+  }
+
+  /** Attempts a same-region move only when an internal scene provider establishes freshness. */
+  async moveTo(destination: Tile, signal: AbortSignal): Promise<MovementOutcome> {
+    return this.movement.moveTo(destination, signal);
+  }
+
+  /** Writes a validated walk without overlapping other cipher-dependent writes. */
+  private async sendWalk(
+    start: Tile,
+    waypoints: readonly Tile[],
+    signal: AbortSignal,
+  ): Promise<void> {
+    if (this.closed || this.loggingOut || signal.aborted) throw new Error('SESSION_CLOSED');
+    if (this.writing) throw new Error('SESSION_WRITE_IN_PROGRESS');
+    this.writing = true;
+    try {
+      const packet = encodeWalk(this.outgoing, start, waypoints);
+      await this.transport.write(packet, signal);
+    } catch (error) {
+      this.close();
+      throw error;
+    } finally {
+      this.writing = false;
+    }
+  }
+
+  /** Sends one keepalive; the host supplies a scheduler and a deadline. */
+  async keepAlive(signal: AbortSignal): Promise<void> {
+    if (this.closed || this.loggingOut) throw new Error('SESSION_CLOSED');
+    if (this.writing) throw new Error('SESSION_WRITE_IN_PROGRESS');
+    if (signal.aborted) throw new Error('SESSION_WRITE_ABORTED');
+    this.writing = true;
+    try {
+      await this.transport.write(Uint8Array.of((120 + this.outgoing.nextInt) & 255), signal);
+    } catch (error) {
+      this.close();
+      throw error;
+    } finally {
+      this.writing = false;
+    }
+  }
+
+  /** Requests logout and reports whether transport closure was subsequently observed. */
+  async requestLogout(signal: AbortSignal): Promise<Readonly<{ status: 'closed' | 'unknown' }>> {
+    if (this.closed || this.loggingOut || signal.aborted || this.movement.hasUnresolved())
+      return { status: 'unknown' };
+    if (this.writing) throw new Error('SESSION_WRITE_IN_PROGRESS');
+    this.writing = true;
+    this.loggingOut = true;
+    let finish: (reason: string) => void = () => {};
+    const closed = new Promise<string>((resolve) => {
+      finish = resolve;
+    });
+    this.logoutObserver = finish;
+    const abort = (): void => finish('ABORTED');
+    signal.addEventListener('abort', abort, { once: true });
+    try {
+      if (signal.aborted) return { status: 'unknown' };
+      const opcode = (9 + this.outgoing.nextInt) & 255;
+      await this.transport.write(Uint8Array.of(opcode, 9, 154), signal);
+      const reason = await closed;
+      return { status: reason === 'TRANSPORT_CLOSED' ? 'closed' : 'unknown' };
+    } catch {
+      return { status: 'unknown' };
+    } finally {
+      signal.removeEventListener('abort', abort);
+      this.logoutObserver = null;
+      this.writing = false;
+      if (!this.closed) this.close();
+    }
+  }
+
+  /** Closes the transport; this is not a confirmed in-game logout. */
+  close(): void {
+    if (!this.closed) {
+      this.closed = true;
+      this.observations.disconnect();
+      this.transport.close();
+    }
+  }
+}
+
+/** Attempts an ordinary-player login, handing successful sessions to the observer. */
+export async function openSession(
+  transport: SessionTransport,
+  inputs: SessionLoginInputs,
+  signal: AbortSignal,
+  sceneProvider?: (freshness: SceneFreshness) => MovementScene | null,
+): Promise<
+  | Readonly<{ status: 'accepted'; session: ClientSession }>
+  | Exclude<LoginResult, { status: 'accepted' }>
+> {
+  const result = await loginSession(transport, inputs, signal);
+  if (result.status !== 'accepted') return result;
+  try {
+    return { status: 'accepted', session: new ClientSession(transport, result, sceneProvider) };
+  } catch (error) {
+    transport.close();
+    throw error;
+  }
+}

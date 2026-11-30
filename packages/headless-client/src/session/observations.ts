@@ -1,0 +1,63 @@
+import { SceneFreshness } from '../navigation/scene-freshness.ts';
+import { PacketStream } from '../protocol/packet-stream.ts';
+import type { OpcodeCipher } from '../protocol/packet-stream.ts';
+import { SERVER_PACKETS } from '../protocol/server-packets.ts';
+import { PositionTracker } from '../state/position.ts';
+import type { PositionObservation } from '../state/position.ts';
+
+/** Tracks a session's player position from supported framed server packets. */
+export class SessionObservations {
+  private readonly frames: PacketStream;
+  private readonly position = new PositionTracker();
+  readonly scene = new SceneFreshness();
+  private failure: string | null = null;
+  private readonly onUpdate: () => void;
+
+  /** Creates a session-specific decoder with a fresh incoming cipher. */
+  constructor(cipher: OpcodeCipher, onUpdate: () => void = () => {}) {
+    this.frames = new PacketStream(cipher, SERVER_PACKETS, 65535);
+    this.onUpdate = onUpdate;
+  }
+
+  /** Applies received data, invalidating state on unsupported or malformed protocol input. */
+  receive(chunk: Uint8Array): void {
+    if (this.failure !== null) return;
+    try {
+      for (const packet of this.frames.push(chunk)) {
+        this.scene.onPacket(packet.name);
+        if (packet.name === 'REBUILD_NORMAL') this.position.rebuild(packet.payload);
+        else if (packet.name === 'PLAYER_INFO') this.position.update(packet.payload);
+        this.onUpdate();
+      }
+      if (this.frames.error !== null) {
+        this.failure = this.frames.error;
+        this.position.invalidate();
+        this.scene.disconnect();
+        this.onUpdate();
+      }
+    } catch {
+      this.failure = 'INVALID_STATE_PACKET';
+      this.position.invalidate();
+      this.scene.disconnect();
+      this.onUpdate();
+    }
+  }
+
+  /** Invalidates the session on transport closure without claiming movement stopped. */
+  disconnect(): void {
+    this.failure ??= 'DISCONNECTED';
+    this.position.invalidate();
+    this.scene.disconnect();
+    this.onUpdate();
+  }
+
+  /** Returns the observed position and freshness for this session. */
+  snapshot(): PositionObservation {
+    return this.position.snapshot();
+  }
+
+  /** Returns the stable protocol or transport failure, if any. */
+  get error(): string | null {
+    return this.failure;
+  }
+}

@@ -1,0 +1,14 @@
+# `openHostSession(transport, inputs, signal)`
+
+[API index](README.md)
+
+`openHostSession(transport: HostTransport, inputs: HostLoginInputs, signal: AbortSignal): Promise<HostLoginResult>` makes one login attempt; it never retries. The host supplies a separate transport and credentials for each client, an integer `deviceId` from 0 through 2,147,483,647, the ordinary client's 40-byte cache checksum response as `checksums`, and eight cryptographically random `clientSeed` bytes. `account` is 1–12 printable ASCII characters and `password` is 1–20 printable ASCII characters. The signal must have a host-controlled deadline.
+
+```ts
+const result = await openHostSession(transport, inputs, signal);
+if (result.status === 'accepted') usePlayerView(result.session.player);
+```
+
+Results are `accepted` with a host session, `rejected` with the server's numeric response code, or `elevated-permission` (closed and refused). Invalid input, cancellation, transport failure or unsupported setup throws `HOST_SESSION_FAILED` and closes the transport; the message deliberately omits underlying details. An accepted login does not itself provide a known position: check `session.player.position()`.
+
+The caller must keep inputs private, avoid logging them and restrict the host session to trusted code. Only the read-only `player` view is intended for a script. The host must schedule keepalives and eventually request logout or close. This API does not start a server, obtain credentials, fetch checksums, schedule timers or provide a security sandbox.

@@ -3,5 +3,6 @@
   "version": "0.0.0",
   "private": true,
   "description": "Headless Revision 274 client (protocol, sessions, game state, player actions).",
-  "type": "module"
+  "type": "module",
+  "exports": "./src/index.ts"
 }

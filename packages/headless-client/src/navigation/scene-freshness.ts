@@ -1,0 +1,55 @@
+const invalidatingPackets = new Set([
+  'REBUILD_NORMAL',
+  'UPDATE_ZONE_FULL_FOLLOWS',
+  'UPDATE_ZONE_PARTIAL_FOLLOWS',
+  'UPDATE_ZONE_PARTIAL_ENCLOSED',
+  'LOC_ADD_CHANGE',
+  'LOC_DEL',
+  'P_LOCMERGE',
+  'LOC_ANIM',
+]);
+
+/** Opaque capture token scoped to one freshness tracker. */
+export type CaptureToken = object;
+/** A ticket that is valid only while the observed scene remains unchanged. */
+export type SceneTicket = Readonly<{ isCurrent(): boolean }>;
+
+/** Tracks invalidations; it does not reconstruct or attest to a dynamic scene. */
+export class SceneFreshness {
+  private generation = 0;
+  private connected = true;
+  private readonly captures = new WeakMap<CaptureToken, number>();
+
+  /** Invalidates captured scenes when a relevant ordered packet arrives. */
+  onPacket(name: string): void {
+    if (invalidatingPackets.has(name)) this.generation++;
+  }
+
+  /** Invalidates the scene permanently when the source session ends. */
+  disconnect(): void {
+    this.connected = false;
+    this.generation++;
+  }
+
+  /** Starts a capture before reading its scene inputs. */
+  beginCapture(): CaptureToken {
+    const token = {};
+    this.captures.set(token, this.generation);
+    return token;
+  }
+
+  /** Commits only after the caller has independently established dynamic-scene reconciliation. */
+  commitCapture(token: CaptureToken, dynamicSceneReconciled: boolean): SceneTicket | null {
+    const captured = this.captures.get(token);
+    this.captures.delete(token);
+    if (
+      !this.connected ||
+      captured === undefined ||
+      captured !== this.generation ||
+      !dynamicSceneReconciled
+    )
+      return null;
+    const generation = this.generation;
+    return { isCurrent: () => this.connected && this.generation === generation };
+  }
+}
