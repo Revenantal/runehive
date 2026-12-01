@@ -60,7 +60,12 @@ test('a granted walk is unsent until assets are prepared from a known position',
   assert.equal(result.status, 'accepted');
   const { session } = result;
   const loginWrites = socket.writes;
-  assert.deepEqual(Object.keys(session.player).sort(), ['position', 'walkTo']);
+  assert.deepEqual(Object.keys(session.player).sort(), [
+    'inventory',
+    'position',
+    'skills',
+    'walkTo',
+  ]);
   assert.ok(Object.isFrozen(session.player));
   assert.deepEqual(await session.player.walkTo(destination, new AbortController().signal), {
     status: 'unknown',
@@ -97,8 +102,10 @@ test('interaction needs both the walking and interaction grants', async () => {
   const both = await open({ walking: { source }, interaction: true });
   assert.deepEqual(Object.keys(both.session.player).sort(), [
     'interact',
+    'inventory',
     'nearbyLocations',
     'position',
+    'skills',
     'walkTo',
   ]);
   assert.deepEqual(both.session.player.nearbyLocations(), { status: 'unknown' });

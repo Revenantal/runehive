@@ -17,6 +17,8 @@
 
 - [`session.player.position()`](position.md) — read the most recent supported position observation.
 
+- [`session.player.inventory()`](inventory.md) and [`session.player.skills()`](skills.md) — read the last server-reported backpack, worn items, and skill levels, each with freshness.
+
 - [`session.player.walkTo(destination, signal)`](walk-to.md) — one short same-region walk; present only when the host grants walking.
 
 - [`session.player.nearbyLocations()`](nearby-locations.md) and [`session.player.interact(location, option, signal)`](interact.md) — list observed nearby locations and perform one option; present only when the host also grants `interaction` ([decision 0013](../../../../docs/decisions/0013-bounded-location-interaction.md)).

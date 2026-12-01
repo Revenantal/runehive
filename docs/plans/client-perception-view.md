@@ -47,4 +47,4 @@ The sealed-child wall of [decision 0018](../decisions/0018-sealed-child-process-
 
 ## Implementation
 
-Commits, files and live-check notes are added here as each slice lands.
+- **Slice 1 (inventory, equipment, skills): built.** `GameEvidence.container()`/`skills()` with freshness, `player.inventory()` and `player.skills()`, invalidation on disconnect or protocol failure, 4 new tests. Live check as `test`: backpack reported 3 items, worn known and empty, 21 skills with levels. Item and skill **names are not resolved yet**; slice 1 exposes server ids only, and the host-side label step still has to be built (decision 0017). The values were not compared against the on-screen tabs by a person.

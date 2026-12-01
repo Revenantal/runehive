@@ -12,6 +12,8 @@ import { HostInteraction } from './session/host-interaction.ts';
 import { validateHumanPacket } from './protocol/human-input.ts';
 import type { HumanInputPacket } from './protocol/human-input.ts';
 import type { EvidenceEvent } from './state/evidence.ts';
+import { BACKPACK_COMPONENT, WORN_COMPONENT } from './state/evidence.ts';
+import type { ContainerView, SkillsView } from './state/evidence.ts';
 import type {
   InteractionOutcome,
   NearbyLocation,
@@ -39,6 +41,10 @@ export type { WalkOutcome } from './session/host-walking.ts';
 /** A capability view containing no credentials or lifecycle authority. `walkTo` exists only if the host enabled walking. */
 export type PlayerView = Readonly<{
   position: () => PositionObservation;
+  /** The backpack and worn items last reported by the server, each with its freshness. */
+  inventory: () => Readonly<{ backpack: ContainerView; worn: ContainerView }>;
+  /** Skill levels and experience last reported by the server, with freshness. */
+  skills: () => SkillsView;
   walkTo?: (destination: Tile, signal: AbortSignal) => Promise<WalkOutcome>;
   nearbyLocations?: () => NearbyLocations;
   interact?: (
@@ -71,7 +77,14 @@ export type HostLoginResult =
   | Readonly<{ status: 'rejected'; code: number }>
   | Readonly<{ status: 'elevated-permission' }>;
 export type { HumanInputPacket } from './protocol/human-input.ts';
-export type { EvidenceEvent } from './state/evidence.ts';
+export type {
+  ContainerView,
+  EvidenceEvent,
+  Freshness,
+  ObservedSkill,
+  ObservedSlot,
+  SkillsView,
+} from './state/evidence.ts';
 export type { PositionObservation, Tile } from './state/position.ts';
 
 /** Transfers a Node duplex stream to a host-owned session transport. */
@@ -117,6 +130,11 @@ export async function openHostSession(
     internal.onHumanInput(() => interaction?.noteHumanInput());
     const player: PlayerView = Object.freeze({
       position: () => internal.position(),
+      inventory: () => ({
+        backpack: internal.evidence.container(BACKPACK_COMPONENT),
+        worn: internal.evidence.container(WORN_COMPONENT),
+      }),
+      skills: () => internal.evidence.skills(),
       ...(walking
         ? {
             walkTo: async (destination: Tile, deadline: AbortSignal) =>

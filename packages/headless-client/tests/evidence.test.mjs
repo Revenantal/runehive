@@ -90,3 +90,60 @@ test('overflow makes an old mark unusable', () => {
   assert.equal(evidence.since(mark), null);
   assert.equal(evidence.since(evidence.mark() - 1)?.length, 1);
 });
+
+test('reports unknown, not empty, before anything is observed', () => {
+  const evidence = new GameEvidence();
+  assert.deepEqual(evidence.container(3214), { status: 'unknown', slots: [] });
+  assert.deepEqual(evidence.skills(), { status: 'unknown', skills: [] });
+});
+
+test('exposes current occupied slots and skills as copies, tracking later changes', () => {
+  const evidence = new GameEvidence();
+  evidence.apply(
+    full(3214, [
+      [10, 1],
+      [null, 0],
+      [20, 5],
+    ]),
+  );
+  evidence.apply(stat(8, 1200, 11));
+  evidence.apply(stat(0, 0, 1));
+  assert.deepEqual(evidence.container(3214), {
+    status: 'known',
+    slots: [
+      { slot: 0, item: 10, count: 1 },
+      { slot: 2, item: 20, count: 5 },
+    ],
+  });
+  assert.deepEqual(evidence.skills().skills, [
+    { skill: 0, level: 1, experience: 0 },
+    { skill: 8, level: 11, experience: 1200 },
+  ]);
+  evidence.apply(partial(3214, 1, 30, 2));
+  evidence.apply(stat(8, 1300, 12));
+  assert.equal(evidence.container(3214).slots.length, 3);
+  assert.equal(evidence.skills().skills[1].level, 12);
+  const copy = evidence.container(3214);
+  copy.slots.length = 0;
+  assert.equal(evidence.container(3214).slots.length, 3);
+  assert.deepEqual(evidence.container(1688), { status: 'unknown', slots: [] });
+});
+
+test('marks observed state stale after invalidation without discarding the last view', () => {
+  const evidence = new GameEvidence();
+  evidence.apply(full(3214, [[10, 1]]));
+  evidence.apply(stat(8, 5, 1));
+  evidence.invalidate();
+  assert.equal(evidence.container(3214).status, 'stale');
+  assert.equal(evidence.skills().status, 'stale');
+  assert.equal(evidence.container(3214).slots.length, 1);
+  assert.equal(new GameEvidence().container(3214).status, 'unknown');
+});
+
+test('an invalid packet makes the views unknown rather than a guess', () => {
+  const evidence = new GameEvidence();
+  evidence.apply(full(3214, [[10, 1]]));
+  evidence.apply(packet('UPDATE_INV_PARTIAL', [0x0c, 0x8e]));
+  evidence.apply(packet('UPDATE_INV_PARTIAL', [9, 9, 9]));
+  assert.equal(evidence.container(3214).status, 'unknown');
+});

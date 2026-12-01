@@ -13,6 +13,22 @@ export type EvidenceEvent =
     }>;
 type Slot = { item: number | null; count: number };
 
+/** The backpack's interface component, as observed on the shared server. */
+export const BACKPACK_COMPONENT = 3214;
+/** The worn-equipment interface component, as observed on the shared server. */
+export const WORN_COMPONENT = 1688;
+
+/** How current an observed value is. */
+export type Freshness = 'known' | 'stale' | 'unknown';
+/** One occupied slot. Item ids are the server's; names are resolved by the host only. */
+export type ObservedSlot = Readonly<{ slot: number; item: number; count: number }>;
+/** A container's contents. `unknown` means never observed, which is not the same as empty. */
+export type ContainerView = Readonly<{ status: Freshness; slots: readonly ObservedSlot[] }>;
+/** The character's observed level and experience in one skill. */
+export type ObservedSkill = Readonly<{ skill: number; level: number; experience: number }>;
+/** Observed skills; `unknown` means none were observed yet. */
+export type SkillsView = Readonly<{ status: Freshness; skills: readonly ObservedSkill[] }>;
+
 /** Keeps a bounded, ordered log of messages, experience and backpack changes. */
 export class GameEvidence {
   private readonly events: EvidenceEvent[] = [];
@@ -20,7 +36,39 @@ export class GameEvidence {
   private invalid = false;
   private readonly inventories = new Map<number, Slot[]>();
   private readonly experience = new Map<number, number>();
+  private readonly levels = new Map<number, number>();
+  private stale = false;
   private readonly limit = 1000;
+
+  /** Marks everything observed so far as no longer current (disconnect or protocol failure). */
+  invalidate(): void {
+    this.stale = true;
+  }
+
+  /** Returns a copy of one container's occupied slots with its freshness. */
+  container(component: number): ContainerView {
+    const slots = this.inventories.get(component);
+    if (this.invalid || !slots) return { status: this.stale ? 'stale' : 'unknown', slots: [] };
+    const occupied: ObservedSlot[] = [];
+    slots.forEach((entry, slot) => {
+      if (entry.item !== null) occupied.push({ slot, item: entry.item, count: entry.count });
+    });
+    return { status: this.stale ? 'stale' : 'known', slots: occupied };
+  }
+
+  /** Returns a copy of every skill observed so far, ordered by skill id. */
+  skills(): SkillsView {
+    if (this.invalid || this.levels.size === 0)
+      return { status: this.stale ? 'stale' : 'unknown', skills: [] };
+    const skills = [...this.levels.keys()]
+      .sort((a, b) => a - b)
+      .map((skill) => ({
+        skill,
+        level: this.levels.get(skill) ?? 0,
+        experience: this.experience.get(skill) ?? 0,
+      }));
+    return { status: this.stale ? 'stale' : 'known', skills };
+  }
 
   /** Applies one framed packet; malformed data only invalidates this evidence log. */
   apply(packet: ServerPacket): void {
@@ -80,6 +128,7 @@ export class GameEvidence {
       0;
     const before = this.experience.get(skill);
     this.experience.set(skill, after);
+    this.levels.set(skill, payload[5] ?? 0);
     if (before !== undefined && before !== after)
       this.add({ kind: 'experience', skill, before, after });
   }

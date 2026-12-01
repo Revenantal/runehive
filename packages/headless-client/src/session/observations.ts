@@ -42,6 +42,7 @@ export class SessionObservations {
       if (this.frames.error !== null) {
         this.failure = this.frames.error;
         this.position.invalidate();
+        this.evidence.invalidate();
         this.scene.disconnect();
         this.journal.disconnect();
         this.onUpdate();
@@ -49,6 +50,7 @@ export class SessionObservations {
     } catch {
       this.failure = 'INVALID_STATE_PACKET';
       this.position.invalidate();
+      this.evidence.invalidate();
       this.scene.disconnect();
       this.journal.disconnect();
       this.onUpdate();
@@ -59,6 +61,7 @@ export class SessionObservations {
   disconnect(): void {
     this.failure ??= 'DISCONNECTED';
     this.position.invalidate();
+    this.evidence.invalidate();
     this.scene.disconnect();
     this.journal.disconnect();
     this.onUpdate();
