@@ -33,15 +33,14 @@ Measurements come from one idle bot on a shared four-CPU workspace with software
 
 ### 1. Native 1× resolution
 
+**Owner decision:** set a fixed absolute width and height equal to the client's (765×503). No scaling, no zoom toggle.
+
 **Today.** The renderer draws a fixed 765×503 canvas. The browser shows it in `.scene img { width: 100%; object-fit: contain }`, so the image is stretched to the left column. `image-rendering: pixelated` is already set, so the fuzziness is non-integer scaling, not a blur filter.
 
-**Concerns.**
-- On a HiDPI display or with browser zoom, 765 CSS pixels are more than 765 device pixels. A true 1× image needs `width: calc(765px / devicePixelRatio)`, which is exact only when the device pixel ratio is an integer.
-- The client has no high-resolution mode, so 1× is the best sharpness the game can give. An optional integer 2× toggle costs nothing and helps on large screens.
-- Fixing the left column to 765 px leaves little room for the code panel on a laptop (about 600 px at 1366 wide). The layout needs a narrow-screen fallback.
-- JPEG frames (item 6) soften the small text in the chat box and tabs, which would undo the gain. Use PNG, or JPEG at a high quality, and compare.
-
-**Recommendation.** Do this first: pure CSS, no protocol change, easy to review.
+**Notes.**
+- On a HiDPI display or with browser zoom, 765 CSS pixels still cover more device pixels. This is accepted.
+- A fixed left column leaves little room for the code panel on a narrow screen (about 600 px at 1366 wide). The layout still needs a minimum width.
+- With 6B, JPEG frames soften small text. Under 6A this does not apply.
 
 ### 2. Overlay bar
 
@@ -129,7 +128,38 @@ The client itself draws roughly 37 distinct frames per second even when the bot 
 - Existing finding: stopped Chromium processes remain `<defunct>` on this host because PID 1 does not reap children (about five seen). A busier renderer lifecycle will make that worse.
 - Two numbers must not be confused: frames delivered to the browser and the game's own frame rate.
 
-**Recommendation.** Screencast over a push channel with latest-frame-wins and demand-driven start and stop. Test PNG against high-quality JPEG with the owner on the real link before choosing.
+### 6A. Alternative: run the client in the viewer's browser (recommended)
+
+Everything above comes from the monitor sending **pictures** of a game that a headless Chromium on the bot host draws. The picture is not needed. The monitor already feeds that Chromium a bounded replay of the session's server packets through a fake socket, and the pinned client builds the whole scene from those packets. The viewer's own browser can run the same client against the same fake socket.
+
+**How it would work.** The monitor serves the verified, patched client bundle and the asset proxy it already has. Each viewer's page opens a stream of the replayed packets (already rekeyed with a fixed seed, so one recording serves every viewer) and runs the client in a canvas. Writes from the client go nowhere, exactly as today.
+
+**What it changes.**
+
+| | Screenshots (now, or 6B) | Client in the viewer's browser |
+|---|---|---|
+| Frame rate | 10 per second now; 30 at best with 6B | The client's own rate, about 37 to 50 |
+| Network | 2 to 8 MB/s per viewer | Packets only. Expected to be kilobytes per second, but **not yet measured** |
+| Host CPU | About half a core per character, plus Chromium | None. No Chromium on the host |
+| Sharpness | Depends on PNG or JPEG | Exact: the canvas at 765×503 |
+| Camera and tabs | Input injection through the DevTools Protocol, shared by all viewers | Native and local to each viewer. No input endpoint exists |
+| Zombie Chromium processes | Present | Gone |
+| Welcome window | A synthetic click | Drop the last-login packet from the replay, so it never opens |
+
+**Concerns.**
+- It reverses the earlier rule that only pixels, never packets, reach the viewer. Under the owner's security decision (item 11) this is acceptable and must be documented.
+- A late viewer replays the whole session from login. The mirror caps the replay at 8 MiB and 65,536 frames, and overflow disables it. Idle traffic is small, but a long session needs measuring, and the cap must become a visible limit.
+- Each viewer decodes the world on its own machine. The viewer needs a modern desktop browser, and 8 characters mean 8 clients in one page.
+- Local clicks in the game view or the minimap would move the character on screen only (item 8). Put a transparent overlay over the game view and minimap that swallows clicks, and leave the tab strip live.
+- Client versions: the patch is pinned by hash and fails closed. That stays.
+- The page must run the unmodified-except-patched client; a future client update needs the same re-verification as today.
+- Not tried yet. Nothing here has run in a viewer's browser. The headless Chromium proves that the bundle and the fake socket work, so the remaining work is serving them to the viewer and fanning the replay out to several readers. A one-viewer spike should come first.
+
+### 6B. Fallback: host-side Chromium with a push screencast
+
+Chromium's screencast over a push channel, latest-frame-wins, started only while a viewer watches that character. Test PNG against high-quality JPEG on the real link. Everything in the measurements above applies.
+
+**Recommendation.** Spike 6A. It removes the frame-rate, bandwidth, CPU, zombie-process and input questions at once. Keep 6B only if the spike fails.
 
 ### 7. Camera movement
 
@@ -154,6 +184,8 @@ The client itself draws roughly 37 distinct frames per second even when the bot 
 
 ### 9. Input channel design (items 7 and 8)
 
+**Only applies to 6B.** Under 6A the input stays in the viewer's browser and the monitor gains no write endpoint. The `Origin` and token points below are also covered by the owner's item 11 decision, so treat them as optional hardening, not requirements.
+
 This breaks the current contract. Today the monitor serves only `GET`, the API document says there is "never a character action endpoint", and a test asserts it. An input path is a write endpoint on an unauthenticated server.
 
 **Concerns.**
@@ -172,7 +204,7 @@ This breaks the current contract. Today the monitor serves only `GET`, the API d
 - Account configuration uses an account name equal to its password. A command must not echo or log it ([configuration and secrets](../standards/configuration-and-secrets.md)).
 - One-server rule: commands must not start a second LostCity.
 
-**Proposal for discussion.**
+**Accepted by the owner** (`runehive bot` works for them). Keep `npm run bot` as an alias.
 
 | Command | Meaning |
 |---|---|
@@ -185,46 +217,23 @@ Keep `npm run bot` as an alias. Treat a background `bot start/status/stop` as a 
 
 ### 11. Exposing the monitor to other people
 
-The owner would like others to watch, and accepts weak security on test accounts if the risk is documented and flagged. This is what the monitor actually exposes.
+**Owner decision:** the monitor carries test-account data on a private server, so shared access is not a security concern. No banners, console warnings, tokens or host checks are planned. The rest of this section is the content for the documentation, so viewers know what they are seeing.
 
 **What a viewer can see**
 
-| Data | Where | Sensitivity |
+| Data | Where | Note |
 |---|---|---|
-| Game pixels | `/frame` | **High for this project.** The chat line shows the account's display name ("Test:" is visible in current frames). Account names equal passwords here, so a viewer learns the login. Also visible: other players' chat, private messages, friends list, exact surroundings and position |
-| Position, session, events | `/events` | Position and coordinates; event text written by the script |
-| Script source and debug values | `/events` | Source is a repository file today. Debug values (item 4) could carry anything the script passes |
-| Raw game frames | Renderer listener on `127.0.0.1:<random>/packets` | The rekeyed server-to-client stream of the session, readable by **any local process** on the bot host while the renderer is attached. Only one reader can attach, so another process can also block the renderer. Appearance data in it includes the display name |
+| Game pixels | `/frame` today; the viewer's own client under item 6A | The chat line shows the account's display name ("Test:" in current frames). Account names equal passwords here, so a viewer learns the login. Also visible: other players' chat, private messages, friends list, surroundings and position |
+| Position, session, events | `/events` | Coordinates and event text written by the script |
+| Script source and debug values | `/events` | Source is a repository file today. Debug values (item 4) carry whatever the script passes |
+| Game packets | Renderer listener on `127.0.0.1:<random>/packets` today; the monitor itself under item 6A | The rekeyed server-to-client stream of the session, including the display name. Under 6A the packets go to every viewer's browser |
 
-**Weaknesses found in the current design**
-
-1. `RUNEHIVE_MONITOR_BIND` accepts any address. The only change is the console line, which still says "read-only, no authentication". Nothing flags the remote bind.
-2. No `Host` header check, so a web page can reach the loopback monitor through **DNS rebinding** and read everything above while the owner browses.
-3. No authentication, no TLS: pixels and events can be read by anyone on the path.
-4. Sixteen viewer streams is a hard cap with no per-client limit, so one client can fill it. Each extra viewer will also multiply screencast cost (item 6).
-5. Nothing in the UI tells a viewer that the data is sensitive or unauthenticated.
-6. With input (item 9), an open port lets anyone move the camera and switch tabs for every viewer.
-
-**Options**
-
-| Option | Notes |
-|---|---|
-| **SSH tunnel per viewer** (current practice) | Strongest and free. Needs a key per person and a restricted `permitopen` line. Documented for the owner's setup |
-| **Reverse proxy with TLS and login** | Real access control for several viewers. Needs extra infrastructure that this repository does not have |
-| **"Insecure shared mode"** (the owner's request) | Explicit opt-in, plain HTTP, optional shared secret in the URL |
-
-**Proposed shape for the insecure shared mode**
-- Off by default. Enabled only by an explicit setting (for example `RUNEHIVE_MONITOR_BIND` plus an acknowledgment variable such as `RUNEHIVE_MONITOR_INSECURE=1`).
-- A loud console warning at start, naming what is exposed.
-- A permanent banner in the UI: "Unauthenticated and unencrypted. Pixels may show account names, chat and position."
-- A `Host` and `Origin` allow-list, even in this mode, so DNS rebinding and cross-site input fail.
-- An optional shared token from the environment (never a file), required on every request.
-- Input disabled by default for remote viewers.
-- A per-address viewer limit.
-- Bind the renderer packet listener to a Unix socket or require a per-run token, so local users cannot read it.
-- Use disposable accounts whose names are not reused. Document that sharing the monitor shares the login.
-
-Masking the name in pixels is brittle (the name appears in the chat input, overhead text and lists) and not recommended as protection.
+**Facts to document**
+- `RUNEHIVE_MONITOR_BIND` accepts any address and the monitor has no authentication, TLS, `Host` check or per-client limit. Anyone who can reach the port sees everything above.
+- A web page the owner visits can reach a loopback monitor through DNS rebinding. This is accepted.
+- Sixteen viewer streams is a hard cap; one client can fill it.
+- Sharing the monitor shares the login, so use disposable accounts.
+- Under 6A the packet stream is exposed on the monitor port, not only on the bot host's loopback.
 
 ## Cross-cutting concerns
 
@@ -236,27 +245,30 @@ Masking the name in pixels is brittle (the name appears in the chat input, overh
 
 ## Suggested order
 
-1. Native-size and layout CSS (item 1), and the hover fix.
-2. Event schema, injected clock, incremental protocol and the retained last run (items 3 and 5 prerequisites).
-3. Events table and filters (item 5), overlay bar (item 2), and the code panel without the step (item 3).
-4. Frame streaming at up to 30 FPS (item 6), with demand-driven rendering.
+1. Native-size CSS and the hover fix (item 1). The hover fix disappears if item 6A is chosen.
+2. Event schema, injected clock, incremental protocol and the retained last run (prerequisites for items 3 and 5).
+3. Events table and filters (item 5), overlay bar (item 2), code panel without the step (item 3).
+4. Renderer change (item 6): 6A, or 6B if 6A is rejected.
 5. API-level line tracking and debug values (item 4).
-6. Decision record, then view-only input for the camera and tab strip (items 7 to 9).
-7. Insecure shared mode and its warnings (item 11). This can come earlier if sharing is urgent, because it is mostly configuration, headers and documentation.
-8. `runehive` commands (item 10), in parallel with any of the above.
+6. Camera and tab input (items 7 to 9), which comes with 6A and needs a decision record only for 6B.
+7. Security documentation (item 11), and the `runehive bot` command (item 10), either at any point.
 
-## Decisions needed from the owner
+## Decisions
 
-1. Native size: fixed 1× with an optional 2× toggle, or fit-to-column with integer scaling only?
-2. Name for the headless viewer command, given that `runehive monitor` is taken. Rename the SQLite watcher, or choose a new name such as `runehive bot --monitor`?
-3. Line tracking: accept API-call-level highlighting (option A) for now?
-4. Frame format: PNG for sharpness, or JPEG for bandwidth, after a test on the real link?
-5. Input scope: camera and tab icons only, or also tab-panel clicks?
-6. Shared access: SSH tunnels only, or build the flagged insecure mode with a token and `Host` checks?
-7. Retain the last run's events after the bot stops, and for how long?
+Settled by the owner:
+
+1. **Native size:** a fixed absolute 765×503 image, with no scaling.
+2. **Commands:** `runehive bot [--monitor] [--walk | --tree]` is accepted. `runehive monitor` stays the SQLite watcher.
+3. **Security:** not a concern for disposable accounts on the private server. No banners, console warnings or tokens. Document the exposure instead (item 11).
+
+Still open:
+
+1. Renderer: move to the viewer's-browser client (item 6A), or keep a host-side Chromium with a push screencast (item 6B)?
+2. Line tracking: accept API-call-level highlighting (option A) for now?
+3. Input scope: camera and tab icons only, or also tab-panel clicks? (Settled automatically if item 6A is chosen, because the input stays in the viewer's browser.)
+4. Retain the last run's events after the bot stops, and for how long?
 
 ## Done when
 
-- Each item above has an accepted, changed or rejected recommendation recorded here, and decision records exist for input and for shared access.
-- The builds are listed in the M2 brief, or this plan is closed as superseded.
+- Each item above has a recorded outcome, and the builds are listed in the M2 brief (or this plan is closed as superseded).
 - The monitor documents match the behavior, and the tests cover the new contracts.
