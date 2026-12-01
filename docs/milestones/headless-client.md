@@ -37,6 +37,7 @@ builds:
 
 | Plan | Status |
 |---|---|
+| [Build the client perception view](../plans/client-perception-view.md) | In design |
 | [Explore the headless client](../plans/headless-client-discovery.md) | Done |
 | [Revise the headless Character Monitor](../plans/headless-monitor-revision.md) | In progress |
 <!-- status:end -->

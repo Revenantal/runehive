@@ -1,0 +1,50 @@
+---
+title: "Build the client perception view"
+status: in-design
+milestone: M2
+system: [headless-client-modules]
+---
+
+# Build the client perception view
+
+[Roadmap](../roadmap.md)
+
+<!-- status:start -->
+- **Status:** In design
+- **Milestone:** [M2 · Build the Headless Client](../milestones/headless-client.md)
+- **System docs changed:** [Headless client modules](../system/headless-client-modules.md)
+<!-- status:end -->
+
+## Why
+
+[Decision 0017](../decisions/0017-scripts-see-client-perception.md) says a script gets a read-only, plain-data view of what an ordinary client perceives, with per-field freshness, and not only a few hand-written helpers. Today the real client decodes 21 of the 69 server packet kinds, mostly to keep the scene fresh. A script sees its position and nearby map objects. Messages, experience and inventory changes are kept only as a host-side log. NPCs, ground items, skills, equipment, interfaces and dialogue exist only in the old experiments under `tools/headless-experiment/`.
+
+This plan covers milestone stages 3 (reconnect reconstruction and state coordination) and 4 (reusable remembered places, inventory and skill evidence).
+
+## Plan
+
+Each slice is thin and finished before the next: a decoder from observed packets, a freshness rule, a plain-data accessor on `player`, tests with synthetic packets, and one live check against the shared server with the `test` account. Names and options appear only for things the character has observed (decision 0017).
+
+1. **Inventory, equipment and skills.** Fold the existing evidence log into current state: backpack and worn items, skill levels and experience, each with `known`/`stale`/`unknown`. Resolve item names host-side for observed items only.
+2. **Messages.** Game and chat messages as a bounded, ordered view with observation times.
+3. **Nearby NPCs and ground items.** Decode NPC updates and ground-item packets; expose observed entities with position and freshness. Names and options only after an observation.
+4. **Interfaces and dialogue.** Decode the interface packets the client does not read today; expose open interfaces, dialogue text and options, and typed continue and choose requests.
+5. **Reconnect reconstruction.** After a disconnect, rebuild the view from the fresh login state, mark everything from before as `stale`, and keep pending actions `unknown`.
+6. **Remembered places and a chop sample.** A reusable remembered-place helper (search anchors, decision 0013) and a sample script that uses the view to find a tree, chop it and read the inventory and experience evidence.
+
+Cross-cutting: the view crosses to a script as plain copied data and must not reveal unobserved terrain or definitions. Where a slice needs server behavior not yet seen, I will probe it live and write a short research note first.
+
+## Done when
+
+- A script can read the slices above through `player`, with per-field freshness.
+- Each slice has synthetic tests and one recorded live check.
+- The api-plan and script-reference docs match the implemented surface.
+- No cache or definition table is reachable from the view.
+
+## Out of scope
+
+The sealed-child wall of [decision 0018](../decisions/0018-sealed-child-process-for-generated-scripts.md), cross-region walking, and any model calls.
+
+## Implementation
+
+Commits, files and live-check notes are added here as each slice lands.
