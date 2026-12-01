@@ -36,6 +36,7 @@ builds:
 | Plan | Status |
 |---|---|
 | [Explore the headless client](../plans/headless-client-discovery.md) | Done |
+| [Revise the headless Character Monitor](../plans/headless-monitor-revision.md) | In design |
 <!-- status:end -->
 
 ## Goal

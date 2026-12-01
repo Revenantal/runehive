@@ -1,0 +1,262 @@
+---
+title: "Revise the headless Character Monitor"
+status: in-design
+milestone: M2
+system: [headless-client-modules]
+---
+# Revise the headless Character Monitor
+
+[Roadmap](../roadmap.md)
+
+<!-- status:start -->
+- **Status:** In design
+- **Milestone:** [M2 · Build the Headless Client](../milestones/headless-client.md)
+- **System docs changed:** [Headless client modules](../system/headless-client-modules.md)
+<!-- status:end -->
+
+## Why
+
+The [Character Monitor](../research/headless-client/37-character-monitor.md) has become the owner's main tool for watching and debugging a bot and for reading the code it runs. The owner listed ten changes: a native-size view, an overlay bar, a code panel with a live line and debug values, a bottom event table with filters, about 30 FPS, camera control, tab selection, simple `runehive` commands, and shared access to the monitor.
+
+This plan records an **investigation only**. Nothing here is built. Each item lists what exists today, what was measured or read, the concerns, and a recommendation. The recommendations are proposals for the owner to accept, change or reject, and the monitor stays a trusted-development prototype until they do.
+
+Measurements come from one idle bot on a shared four-CPU workspace with software rendering (no GPU). They show orders of magnitude, not benchmarks. The CDP experiment on the live renderer sent only keys and clicks that the mirror discards (see item 7), and I restored the view afterwards.
+
+## Boundaries
+
+- The monitor stays **human-only**. Its pixels, events and code must never become an input to an agent: the screen shows undiscovered map, and discovery-first mapping ([decision 0010](../decisions/0010-discovered-shared-world-map.md)) forbids that.
+- The viewer must never change game state. The mirror socket drops every client write after its synthetic login, so the server cannot see monitor input. The risk is a **misleading view**, not a changed game (item 7).
+- No new dependency without owner approval ([dependencies](../standards/dependencies.md)). Today only `prismjs` 1.30.0 is used.
+- Application code in `packages/` may not read the clock directly ([time, IDs and determinism](../standards/time-ids-determinism.md)). Event timestamps need an injected clock.
+
+## Findings by wish
+
+### 1. Native 1× resolution
+
+**Today.** The renderer draws a fixed 765×503 canvas. The browser shows it in `.scene img { width: 100%; object-fit: contain }`, so the image is stretched to the left column. `image-rendering: pixelated` is already set, so the fuzziness is non-integer scaling, not a blur filter.
+
+**Concerns.**
+- On a HiDPI display or with browser zoom, 765 CSS pixels are more than 765 device pixels. A true 1× image needs `width: calc(765px / devicePixelRatio)`, which is exact only when the device pixel ratio is an integer.
+- The client has no high-resolution mode, so 1× is the best sharpness the game can give. An optional integer 2× toggle costs nothing and helps on large screens.
+- Fixing the left column to 765 px leaves little room for the code panel on a laptop (about 600 px at 1366 wide). The layout needs a narrow-screen fallback.
+- JPEG frames (item 6) soften the small text in the chat box and tabs, which would undo the gain. Use PNG, or JPEG at a high quality, and compare.
+
+**Recommendation.** Do this first: pure CSS, no protocol change, easy to review.
+
+### 2. Overlay bar
+
+**Today.** A bar above the image shows the selector, session, position, last known position, a target refresh rate and the connection state.
+
+**Concerns.**
+- An overlay hides game pixels, and the top-left corner shows the hover text (for example "Chop down Oak"), which is useful when debugging. The right end sits over the compass.
+- Hiding **last known** and **connection** would remove the stale cues. If the stream drops, the frame freezes and looks like a frozen game. Fold both into the state indicator: position shown dimmed with a "stale" badge, and a loud banner when the event stream is disconnected.
+- "FPS" must say what it measures: the client's drawn frames, the frames delivered to this browser, or a target. Show the delivered rate, and optionally the client's. The current label is only a target, and the monitor says so.
+- The overlay must not capture the mouse (needed for item 8) except over the selector. Keep it DOM, not baked into the pixels, so a saved frame stays pure evidence.
+
+**Recommendation.** A thin, semi-transparent strip over the top of the canvas that fades out on mouse-leave and can be pinned. Keep the state cues above.
+
+### 3. Code panel on the right, no "current step"
+
+**Today.** `script.source` comes from the file named by `sourceUrl` (`observe-position.mjs`, `walk-nearby.mjs` or `interact-tree.mjs`), highlighted with local Prism. The step is free text set by the script through `reporter.setStep`.
+
+**Concerns.**
+- Dropping the step removes the only place that explains **why** the script is waiting (for example "Waiting 60s so the view can be opened"). That text should become an event (item 5), not disappear.
+- "The code that's being injected" is not defined yet, because generated-script execution is unimplemented. The monitor must show the **exact text executed**, with a content hash, so the code and the highlighted line cannot drift apart. Today it shows a file the runner imported separately.
+- Prism's JavaScript grammar does not cover TypeScript. A future TypeScript script needs transpilation, and then line numbers need a source map, or the displayed text must be the transpiled output.
+- The 65,536-character source limit is resent in **every** snapshot to every viewer (item 5).
+
+**Recommendation.** Send the script once per run (name, hash, text) and refer to it by hash afterwards.
+
+### 4. Current line and debug values
+
+**Today.** Nothing tracks the executing line. The script is a normal async function in the host process.
+
+**Options.**
+
+| Option | How | Cost and limits |
+|---|---|---|
+| A. Instrument at the player API | Each `player.*` call records its caller location from `new Error().stack` | No code transform and cheap. Highlights only lines that call the API, and wraps only the capability object. Works for hand-written scripts and a future `vm` or module loader if it keeps a `sourceURL` |
+| B. Source rewriting | Insert `__line(n)` calls | Highlights every statement. Changes the code that runs, breaks column and stack accuracy, needs a parser (a new dependency) |
+| C. Inspector debugger | `node:inspector` from a worker thread, stepping or sampling | Most accurate. Pausing a script in the same thread is not possible, so it needs a worker and breaks on async resumption. High complexity |
+
+**Debug values.** The host can attach the **arguments and result** of each API call to the line (for example `walkTo → unknown/no-route-in-scene`, `requestSent: false`), and a script may call an explicit `reporter.debug(name, value)`.
+
+**Concerns.**
+- Values must be bounded, JSON-safe, redacted for credentials, and copied, not live objects. The monitor's rule that every string goes to every viewer applies.
+- A line shown as "current" while the script is awaiting a timeout is a claim about the script, not the game. Label it "last API call", with its status (pending, settled, unknown).
+- Future generated scripts need the same hook without trusting the script to report itself.
+
+**Recommendation.** Option A, plus explicit `debug()`. Defer B and C until generated-script execution is designed.
+
+### 5. Event table at the bottom, with filters
+
+**Today.** `record(text, level)` stores `{ sequence, text, level }`, at most 100 per character. `sequence` is the monitor's publish version, not a per-character counter, so numbers jump. Text such as "backpack slot 17: item none x0 -> item 1511 x1" is built by the script, so a filter cannot reliably tell a message from an experience gain.
+
+**Needed.** A structured event: `{ sequence, timestamp, type, name, details, level }`.
+
+- **Types** follow the evidence the client already has: `session`, `position`, `movement`, `interaction`, `message`, `experience`, `inventory`, `script`, `renderer`, `error`. `GameEvidence` already provides messages, experience and backpack changes as data, so the table should use those, not parse the strings.
+- **Details** are a bounded key/value object, rendered as a compact expandable cell.
+- **Timestamp** comes from a clock injected by the host. It is monitor time, not a game tick, and the table must say so.
+- **Filters** like the Chrome console: a text box (with `-term` to exclude), type chips, level toggles and a "hide noisy" default. Filtering should happen in the browser over a larger buffer.
+
+**Concerns.**
+- 100 events is too few once movement and messages are logged. Use a ring of about 1,000–2,000 and show how many were dropped.
+- Per-publish cost: every event resends the whole snapshot (script source, up to 100 events) to every viewer. Send the script once, send position and state as a small message, and send events incrementally with an SSE `id` so a reconnecting viewer can resume.
+- **Evidence disappears when the run ends.** `runCharacter` removes the character and its events as soon as the script finishes or fails, which is when the owner most needs them. Retain the last run, marked stopped, for a bounded time or until replaced.
+- Raw packet events would be extremely frequent. Keep them out unless a user asks for them.
+
+**Recommendation.** Define the event schema and the incremental protocol before building the table. This is the largest and most shared change.
+
+### 6. About 30 FPS
+
+**Measured** (one idle character, PNG unless noted):
+
+| Method | Delivered per second | Average size |
+|---|---|---|
+| Current: `Page.captureScreenshot` in a loop, PNG | 10 | 232 KB |
+| Same, JPEG quality 80 | 13.5 | 72 KB |
+| `Page.startScreencast`, PNG | 48 frames, 37 distinct | 270 KB |
+| `Page.startScreencast`, JPEG 80 | 49 frames | 73 KB |
+
+The client itself draws roughly 37 distinct frames per second even when the bot is idle, because animations run. The page's `requestAnimationFrame` ran at about 60 Hz.
+
+**Conclusions and concerns.**
+- 30 FPS is **not reachable** with polling screenshots (about 10 per second at best). It is reachable with the CDP screencast, which pushes frames.
+- The browser currently re-requests `/frame` once a second through `img.src`. 30 requests per second would be wasteful. It needs a push channel: `multipart/x-mixed-replace` (works in an `<img>` with no dependency), SSE with base64 (about 33% larger), or WebSocket (Node 24 has no built-in server, so it would need a dependency).
+- **Bandwidth** at 30 FPS: PNG about 8 MB/s (65 Mbit/s) per viewer, JPEG about 2.2 MB/s (18 Mbit/s). The owner reaches the monitor through a forwarded port, so PNG will not fit on a slow link. Drop frames for a slow viewer (latest wins), skip identical frames, and consider an adaptive quality.
+- **CPU.** One idle renderer used about 39% of a core, plus about 17% for the GPU and browser processes. The code allows 8 characters, each with its own Chromium. Render only while a viewer has that character selected, and pause the screencast otherwise (hold the acknowledgment).
+- The monitor's frame check accepts only PNG with a 765×503 header. JPEG frames need a different check and a different content type.
+- Existing finding: stopped Chromium processes remain `<defunct>` on this host because PID 1 does not reap children (about five seen). A busier renderer lifecycle will make that worse.
+- Two numbers must not be confused: frames delivered to the browser and the game's own frame rate.
+
+**Recommendation.** Screencast over a push channel with latest-frame-wins and demand-driven start and stop. Test PNG against high-quality JPEG with the owner on the real link before choosing.
+
+### 7. Camera movement
+
+**Tested.** Focusing the renderer's canvas and sending the arrow keys through the Chrome DevTools Protocol rotated and tilted the camera. Releasing the keys stopped it. The arrow keys in the other direction restored the view.
+
+**Findings.**
+- The camera is client-local. The real client also sends `EVENT_CAMERA_POSITION` to the server while the camera moves, but the mirror socket drops that write, and the headless bot never sends one. Camera control cannot reach the server or the bot.
+- Held keys need a release on every path: viewer blur, disconnect, a timeout, tab switch. Otherwise the camera spins until the renderer restarts.
+- The renderer is **shared state**. Every viewer of a character sees one camera, and a viewer who changes it changes it for the others. Decide whether that is acceptable or whether control is limited to one viewer at a time.
+- The screencast and the 1 s polling are no help here: for the view to feel responsive, input and frames must use the same fast channel (item 6).
+
+### 8. Selecting tabs (stats, inventory)
+
+**Tested.** A click on the stats icon showed the stats tab in the renderer. A click on the backpack icon returned to it. Both are client-local. Moving the pointer outside the canvas cleared the hover text.
+
+**Concerns.**
+- Tab **content** comes from the server. A control that depends on the server (for example the skill guide or a quest entry) sends a packet that the mirror drops, so it will not respond. Only client-local views work.
+- **A click in the game view or the minimap can mislead.** The client calls `tryMove` locally and moves the character on screen. An idle server never corrects it, so the monitor would show a character in the wrong place. This is the main safety issue for any input.
+- Clicking an inventory item can set a local "use" state with a highlight that persists. Right-click menus open locally and their entries do nothing.
+
+**Recommendation.** If built, forward only: arrow keys, pointer movement (for hover), and left-clicks inside the **tab strip**, with an explicit allow-list by region. Never the game view, the minimap or the chat area. Consider allowing tab-panel clicks only after the owner agrees on the stale-selection risk.
+
+### 9. Input channel design (items 7 and 8)
+
+This breaks the current contract. Today the monitor serves only `GET`, the API document says there is "never a character action endpoint", and a test asserts it. An input path is a write endpoint on an unauthenticated server.
+
+**Concerns.**
+- Cross-site requests: any web page the owner visits could post input to the loopback port. It needs an `Origin` check and, on shared access, a token.
+- Rate limits, a maximum event size, and a strict schema (key name, region, button), applied on the host. The browser is not trusted.
+- Input is injected through the Chrome DevTools Protocol, which has full control of the page. The host must forward only validated events, never raw protocol messages.
+- This deserves its own decision record (like 0012 and 0013) that states the "read-only" claim now means "cannot alter the game".
+
+### 10. `runehive` commands
+
+**Today.** The bot and monitor are started through `npm run bot`, `npm run experiment:monitor`, `npm run experiment:monitor:demo` and `npm run experiment:headless`, with `RUNEHIVE_EXPERIMENT_*` and `RUNEHIVE_MONITOR_*` environment variables. `npm run runehive` offers `init`, `start`, `status`, `stop` and `monitor`.
+
+**Concerns.**
+- **Name clash.** `runehive monitor` already means the LostCity SQLite event watcher. The headless viewer needs a different name, or the existing one needs renaming. Renaming a documented command is breaking and should be the owner's call.
+- The services commands (`start`, `status`, `stop`) manage LostCity. A bot is a different kind of process: an account session that must log out cleanly. A background bot needs `status` and `stop` with the same care (the SIGINT target, the monitor teardown and the zombie issue all showed up in manual runs).
+- Account configuration uses an account name equal to its password. A command must not echo or log it ([configuration and secrets](../standards/configuration-and-secrets.md)).
+- One-server rule: commands must not start a second LostCity.
+
+**Proposal for discussion.**
+
+| Command | Meaning |
+|---|---|
+| `runehive bot [--monitor] [--walk \| --tree]` | Same behavior as `npm run bot`, run in the foreground |
+| `runehive bot --monitor --script <file>` | Later, for injected scripts |
+| `runehive bot --monitor-demo` | The synthetic preview |
+| `runehive monitor` | Unchanged (SQLite watcher) |
+
+Keep `npm run bot` as an alias. Treat a background `bot start/status/stop` as a follow-up, because it needs lifecycle work.
+
+### 11. Exposing the monitor to other people
+
+The owner would like others to watch, and accepts weak security on test accounts if the risk is documented and flagged. This is what the monitor actually exposes.
+
+**What a viewer can see**
+
+| Data | Where | Sensitivity |
+|---|---|---|
+| Game pixels | `/frame` | **High for this project.** The chat line shows the account's display name ("Test:" is visible in current frames). Account names equal passwords here, so a viewer learns the login. Also visible: other players' chat, private messages, friends list, exact surroundings and position |
+| Position, session, events | `/events` | Position and coordinates; event text written by the script |
+| Script source and debug values | `/events` | Source is a repository file today. Debug values (item 4) could carry anything the script passes |
+| Raw game frames | Renderer listener on `127.0.0.1:<random>/packets` | The rekeyed server-to-client stream of the session, readable by **any local process** on the bot host while the renderer is attached. Only one reader can attach, so another process can also block the renderer. Appearance data in it includes the display name |
+
+**Weaknesses found in the current design**
+
+1. `RUNEHIVE_MONITOR_BIND` accepts any address. The only change is the console line, which still says "read-only, no authentication". Nothing flags the remote bind.
+2. No `Host` header check, so a web page can reach the loopback monitor through **DNS rebinding** and read everything above while the owner browses.
+3. No authentication, no TLS: pixels and events can be read by anyone on the path.
+4. Sixteen viewer streams is a hard cap with no per-client limit, so one client can fill it. Each extra viewer will also multiply screencast cost (item 6).
+5. Nothing in the UI tells a viewer that the data is sensitive or unauthenticated.
+6. With input (item 9), an open port lets anyone move the camera and switch tabs for every viewer.
+
+**Options**
+
+| Option | Notes |
+|---|---|
+| **SSH tunnel per viewer** (current practice) | Strongest and free. Needs a key per person and a restricted `permitopen` line. Documented for the owner's setup |
+| **Reverse proxy with TLS and login** | Real access control for several viewers. Needs extra infrastructure that this repository does not have |
+| **"Insecure shared mode"** (the owner's request) | Explicit opt-in, plain HTTP, optional shared secret in the URL |
+
+**Proposed shape for the insecure shared mode**
+- Off by default. Enabled only by an explicit setting (for example `RUNEHIVE_MONITOR_BIND` plus an acknowledgment variable such as `RUNEHIVE_MONITOR_INSECURE=1`).
+- A loud console warning at start, naming what is exposed.
+- A permanent banner in the UI: "Unauthenticated and unencrypted. Pixels may show account names, chat and position."
+- A `Host` and `Origin` allow-list, even in this mode, so DNS rebinding and cross-site input fail.
+- An optional shared token from the environment (never a file), required on every request.
+- Input disabled by default for remote viewers.
+- A per-address viewer limit.
+- Bind the renderer packet listener to a Unix socket or require a per-run token, so local users cannot read it.
+- Use disposable accounts whose names are not reused. Document that sharing the monitor shares the login.
+
+Masking the name in pixels is brittle (the name appears in the chat input, overhead text and lists) and not recommended as protection.
+
+## Cross-cutting concerns
+
+- **Contracts and tests change.** The read-only and `GET`-only tests and documents ([monitor README](../../packages/headless-monitor/README.md), the API reference, the root README) must be updated deliberately, with a decision record.
+- **Layout.** At 1× the page is about 765 px for the game, with the code panel on the right and a full-width event table below. Define a minimum width and the narrow-screen behavior up front.
+- **Cosmetic bug from the earlier welcome-window fix.** After the renderer closes the welcome window, the pointer stays at that spot, so hover text such as "Walk here" or "Chop down Oak" stays in the top-left corner. Moving the pointer off the canvas clears it (confirmed). A one-line follow-up, not part of this plan's builds.
+- **Process lifecycle.** The zombie Chromium processes and the "Character Monitor stop failed" message noted earlier need a diagnosis before a busier renderer ships.
+- **Rendering state is not game state.** Any changed or selected state in the renderer (camera, tab, hover) is local and must never be shown as information from the game.
+
+## Suggested order
+
+1. Native-size and layout CSS (item 1), and the hover fix.
+2. Event schema, injected clock, incremental protocol and the retained last run (items 3 and 5 prerequisites).
+3. Events table and filters (item 5), overlay bar (item 2), and the code panel without the step (item 3).
+4. Frame streaming at up to 30 FPS (item 6), with demand-driven rendering.
+5. API-level line tracking and debug values (item 4).
+6. Decision record, then view-only input for the camera and tab strip (items 7 to 9).
+7. Insecure shared mode and its warnings (item 11). This can come earlier if sharing is urgent, because it is mostly configuration, headers and documentation.
+8. `runehive` commands (item 10), in parallel with any of the above.
+
+## Decisions needed from the owner
+
+1. Native size: fixed 1× with an optional 2× toggle, or fit-to-column with integer scaling only?
+2. Name for the headless viewer command, given that `runehive monitor` is taken. Rename the SQLite watcher, or choose a new name such as `runehive bot --monitor`?
+3. Line tracking: accept API-call-level highlighting (option A) for now?
+4. Frame format: PNG for sharpness, or JPEG for bandwidth, after a test on the real link?
+5. Input scope: camera and tab icons only, or also tab-panel clicks?
+6. Shared access: SSH tunnels only, or build the flagged insecure mode with a token and `Host` checks?
+7. Retain the last run's events after the bot stops, and for how long?
+
+## Done when
+
+- Each item above has an accepted, changed or rejected recommendation recorded here, and decision records exist for input and for shared access.
+- The builds are listed in the M2 brief, or this plan is closed as superseded.
+- The monitor documents match the behavior, and the tests cover the new contracts.
