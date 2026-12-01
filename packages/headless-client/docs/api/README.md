@@ -5,7 +5,8 @@
 ## Host-owned session
 
 - [`createHostTransport(socket)`](create-host-transport.md) — adapt a Node duplex stream.
-- [`openHostSession(transport, inputs, signal)`](open-host-session.md) — attempt one ordinary-player login.
+- [`openHostSession(transport, inputs, signal, options?)`](open-host-session.md) — attempt one ordinary-player login; optionally grant walking.
+- [`session.prepareWalking(signal)`](prepare-walking.md) — load and validate region assets for walking.
 - [`session.keepAlive(signal)`](keep-alive.md) — send one keepalive; host schedules it.
 - [`session.requestLogout(signal)`](request-logout.md) — request logout and observe whether the connection closes.
 - [`session.close()`](close.md) — close the local transport without claiming logout.
@@ -14,4 +15,6 @@
 
 - [`session.player.position()`](position.md) — read the most recent supported position observation.
 
-No movement or asset-loading API is public yet. This is not a sandbox: passing the read-only view does not isolate arbitrary code from its execution environment.
+- [`session.player.walkTo(destination, signal)`](walk-to.md) — one short same-region walk; present only when the host grants walking.
+
+Public walking is bounded and same-region ([decision 0012](../../../../docs/decisions/0012-bounded-same-region-walking.md)); there is no interaction API yet. This is not a sandbox: passing the read-only view does not isolate arbitrary code from its execution environment.

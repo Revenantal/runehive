@@ -53,3 +53,4 @@ What gets easier, what gets harder, and what we must now do.
 | [0009. Each headless client sends its own device id](0009-distinct-device-ids-per-client.md) | Accepted |
 | [0010. Agents discover and share the world map](0010-discovered-shared-world-map.md) | Accepted |
 | [0011. Walking uses last-observed evidence](0011-latest-observed-walking.md) | Accepted |
+| [0012. Public walking is bounded, same-region and last-observed](0012-bounded-same-region-walking.md) | Accepted |

@@ -9,4 +9,4 @@ const observation = player.position();
 if (observation.status === 'known') console.log(observation.tile);
 ```
 
-This read sends no packets and does not wait for a new update. It is the latest decoded observation, not a promise that the character is stationary, safe, or still at that tile when another action would execute. There is no public movement method yet.
+This read sends no packets and does not wait for a new update. It is the latest decoded observation, not a promise that the character is stationary, safe, or still at that tile when another action would execute. Walking, when the host grants it, is [`walkTo`](walk-to.md).

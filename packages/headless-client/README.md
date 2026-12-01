@@ -1,8 +1,8 @@
 # Headless client
 
-This package provides an ordinary-player session and an observed-position capability for trusted hosts. **Movement is not yet part of the public API**: static collision assets are not enough to establish a current live scene.
+This package provides an ordinary-player session and an observed-position capability for trusted hosts. **Walking is opt-in and bounded**: a host may grant `session.player.walkTo` for short same-region walks based on last-observed evidence ([decision 0012](../../docs/decisions/0012-bounded-same-region-walking.md)). Nothing else is movement-capable, and there is no interaction API yet.
 
-The trusted position-observation bot can be launched against the existing world with `npm run bot`, or with `npm run bot -- --monitor` to attach the read-only Character Monitor to the **same session**. The monitor is not started by default. This launcher currently runs only position observation, not walking or interaction; see the [monitor guide](../headless-monitor/README.md) for account, privacy, and experimental-renderer details. Use a clean ordinary-player account and do not start another game server.
+The trusted position-observation bot can be launched against the existing world with `npm run bot`, or with `npm run bot -- --monitor` to attach the read-only Character Monitor to the **same session**. The monitor is not started by default. The launcher runs position observation by default, or with `--walk` one short walk to a nearby tile first (`npm run bot -- --walk`), never interaction; see the [monitor guide](../headless-monitor/README.md) for account, privacy, and experimental-renderer details. Use a clean ordinary-player account and do not start another game server.
 
 Node.js 24+ can import the TypeScript entry point directly. The host owns a separate transport, credentials, cache checksums, random seed, deadlines and keepalive scheduling for each session. Do not pass those inputs or the host session to a script; pass only `session.player`.
 

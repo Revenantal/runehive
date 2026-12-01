@@ -126,3 +126,47 @@ test('bot CLI rejects unknown flags without starting a session', () => {
   assert.equal(result.status, 2);
   assert.match(result.stderr, /npm run bot/);
 });
+
+test('walk flag grants walking and prepares assets only when requested', async () => {
+  const source = { marker: 'asset-source' };
+  const seen = [];
+  for (const walk of [false, true]) {
+    const { services, calls } = fixture(() => {
+      throw new Error('unexpected monitor');
+    });
+    const open = services.openSession;
+    services.openSession = async (transport, inputs, signal, options) => {
+      seen.push(options);
+      const result = await open(transport, inputs, signal);
+      result.session.prepareWalking = async () => {
+        calls.push('prepare-walking');
+        return { status: 'ready' };
+      };
+      result.session.player.position = () => ({
+        status: 'known',
+        tile: { x: 1, z: 1, level: 0 },
+      });
+      return result;
+    };
+    services.assetSource = source;
+    await runFormalClient({ walk, env: {}, services });
+    assert.equal(calls.includes('prepare-walking'), walk);
+    assert.ok(calls.indexOf('prepare-walking') < calls.indexOf('script') || !walk);
+  }
+  assert.equal(seen[0], undefined);
+  assert.equal(seen[1].walking.source, source);
+});
+
+test('bot CLI accepts the walk flag and rejects repeated flags', () => {
+  const repeated = spawnSync(
+    process.execPath,
+    ['tools/headless-client/cli.mjs', '--walk', '--walk'],
+    { encoding: 'utf8', timeout: 5000 },
+  );
+  assert.equal(repeated.status, 2);
+  const help = spawnSync(process.execPath, ['tools/headless-client/cli.mjs', '--help'], {
+    encoding: 'utf8',
+    timeout: 5000,
+  });
+  assert.match(help.stdout, /--walk/);
+});

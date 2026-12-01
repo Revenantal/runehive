@@ -1,12 +1,12 @@
 import net from 'node:net';
 import { randomBytes } from 'node:crypto';
 import { createHostTransport, openHostSession } from '../../packages/headless-client/src/index.ts';
-import { run } from './observe-position.mjs';
 import { withOptionalMonitor } from './optional-monitor.mjs';
 
 /** Runs one trusted script against one formal host-owned ordinary-player session. */
 export async function runFormalClient({
   monitorEnabled = false,
+  walk = false,
   env = process.env,
   services = {},
 } = {}) {
@@ -14,7 +14,8 @@ export async function runFormalClient({
   const connect = services.connect ?? net.createConnection;
   const makeTransport = services.makeTransport ?? createHostTransport;
   const openSession = services.openSession ?? openHostSession;
-  const runScript = services.runScript ?? run;
+  const scriptFile = walk ? 'walk-nearby.mjs' : 'observe-position.mjs';
+  const runScript = services.runScript ?? (await import(`./${scriptFile}`)).run;
   const suppliedAccount = env.RUNEHIVE_EXPERIMENT_ACCOUNT;
   const suppliedPassword = env.RUNEHIVE_EXPERIMENT_PASSWORD;
   if (!suppliedAccount && suppliedPassword) throw new Error('RUNEHIVE_EXPERIMENT_ACCOUNT_REQUIRED');
@@ -40,7 +41,7 @@ export async function runFormalClient({
           services.startAttachment ??
           (await import('../headless-monitor/formal-attachment.mjs')).startFormalAttachment;
         return startAttachment({
-          sourceUrl: new URL('./observe-position.mjs', import.meta.url),
+          sourceUrl: new URL(`./${scriptFile}`, import.meta.url),
           gameHost,
           bind,
           port,
@@ -88,11 +89,23 @@ export async function runFormalClient({
               clientSeed,
             },
             AbortSignal.any([stop.signal, AbortSignal.timeout(15000)]),
+            walk
+              ? {
+                  walking: {
+                    source:
+                      services.assetSource ??
+                      (
+                        await import('../headless-experiment/client-assets-source.mjs')
+                      ).createClientAssetSource(gameHost),
+                  },
+                }
+              : undefined,
           );
           if (result.status !== 'accepted') throw new Error('LOGIN_NOT_ACCEPTED');
           session = result.session;
           console.log('Ordinary-player session accepted.');
           notify('connected');
+          if (walk) await prepareWalking(session, stop.signal, notify);
           keepalive = setInterval(() => {
             void session.keepAlive(AbortSignal.timeout(2000)).catch(() => {
               if (!running) return;
@@ -132,4 +145,25 @@ export async function runFormalClient({
     process.removeListener('SIGINT', onStop);
     process.removeListener('SIGTERM', onStop);
   }
+}
+
+/** Waits briefly for a first position, then loads walking assets; a miss leaves walking unavailable. */
+async function prepareWalking(session, stopSignal, notify) {
+  notify('setStep', 'Waiting for a position, then loading walking assets');
+  const deadline = Date.now() + 15000;
+  while (
+    session.player.position().status !== 'known' &&
+    Date.now() < deadline &&
+    !stopSignal.aborted
+  )
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  const outcome = await session.prepareWalking(
+    AbortSignal.any([stopSignal, AbortSignal.timeout(30000)]),
+  );
+  console.log(`Walking assets: ${outcome.status}`);
+  notify(
+    'record',
+    `Walking assets: ${outcome.status}`,
+    outcome.status === 'ready' ? 'success' : 'warning',
+  );
 }
