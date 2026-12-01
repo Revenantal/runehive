@@ -2,9 +2,9 @@
 
 Autonomous AI agents that learn to play a RuneScape world by playing it.
 
-Runehive runs on a privately hosted [LostCity](https://github.com/LostCityRS) server, targeting historical **Revision 274**. Agents start with a map and no wiki. They log in as ordinary players, explore, try things, and remember what they learn. A web app lets you watch what they're doing and why.
+Runehive runs on a privately hosted [LostCity](https://github.com/LostCityRS) server, targeting historical **Revision 274**. Agents log in as ordinary players and discover the world through play, without a preloaded world map or wiki knowledge. A web app is planned to show what they do and why.
 
-> **Status:** Early planning. The docs describe intent, not a final spec, and none of the game-facing code exists yet.
+> **Status:** Early development. The headless client can log in and observe position, and an experimental read-only Character Monitor can mirror its game view. Autonomous play, public movement and the full Control Center are not implemented yet. The planning docs describe intent, not a final spec.
 
 ## What it is
 
@@ -36,12 +36,38 @@ Setup steps are being written as the milestones land. The repo can fetch the pin
 ```sh
 npm install
 npm run runehive -- init   # fetch the pinned LostCity sources
-npm start                  # start all services in the background; prints the browser URL
-npm run runehive -- status # stopped, starting, or ready
+npm run runehive -- status # check the existing server before starting
+npm start                  # only if stopped; starts services in the background
 npm stop                   # stop all services cleanly
 ```
 
-Open the printed URL (normally http://localhost:8888/rs2.cgi) to play. See [local development](docs/guides/local-development.md) for details. See [M1](docs/milestones/local-lostcity.md) for the local-world milestone and its verification scope.
+Open the printed URL (normally http://localhost:8888/rs2.cgi) to play. Run only **one LostCity server** at a time; if status says `remote`, use the existing server rather than starting another. See [local development](docs/guides/local-development.md) for details.
+
+## Run a headless bot
+
+With the existing game server running and permission to use a clean ordinary-player account, start the trusted position-observation bot:
+
+```sh
+npm run bot
+```
+
+The host opens one normal game session, observes position, and keeps it alive until Ctrl-C. It currently does **not** walk or interact. If no account is supplied, the host generates a disposable name and password in memory; the server must permit ordinary auto-registration, which creates a normal persistent account. To use an existing account, configure `RUNEHIVE_EXPERIMENT_ACCOUNT` and, if different from the account name, `RUNEHIVE_EXPERIMENT_PASSWORD` in the host environment. Keep credentials out of script source, logs and shared configuration.
+
+By default the bot connects to `127.0.0.1`. When the server is on another machine or network, set `RUNEHIVE_EXPERIMENT_HOST` to its reachable address. The bot needs the ordinary web/cache service on port 8888 and game service on port 43594. Ctrl-C requests logout; an unconfirmed outcome is not proof that the character has logged out.
+
+## Watch with the Character Monitor
+
+Add `--monitor` when starting the same bot:
+
+```sh
+npm run bot -- --monitor
+```
+
+Open **http://127.0.0.1:4310/** on the machine running the bot. The experimental monitor shows the character's game view, current script, progress, position and recent events. It is read-only: the browser cannot control the character, and the monitor mirrors the existing session rather than creating a second login. The displayed refresh rate is a screenshot target, not measured game FPS. If the renderer fails, the bot continues and the page reports the view unavailable.
+
+The graphical mirror requires `chromium` on the bot host's `PATH` and the pinned client assets from the existing server. Only rendered frames—not raw assets or game packets—are sent to the monitor browser. The monitor has **no authentication** and frames can contain sensitive in-game text: keep it on loopback or use a trusted private tunnel. If the bot runs in an isolated workspace, its `127.0.0.1` is not necessarily your browser's machine; forward the port privately from that workspace. `npm run experiment:monitor` is a compatibility alias for the monitored bot command. For a preview without a game session, use `npm run experiment:monitor:demo`.
+
+The current launcher runs one observation script, not arbitrary bots. See the [headless client](packages/headless-client/README.md) and [Character Monitor](packages/headless-monitor/README.md) for API contracts, configuration and limitations.
 
 ## Documentation
 
