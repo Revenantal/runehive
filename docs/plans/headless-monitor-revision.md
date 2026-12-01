@@ -223,6 +223,10 @@ Each slice is independently reviewable and ends with its own check.
 
 Decision records: one for control (the "read-only" contract changes, at slice 4) and one for the `ws` dependency (at slice 3).
 
+7. **Event coverage** (owner request). Today the monitor shows events only for what the bot's own `walkTo` and `interact` calls report, plus `human-input` packet kinds. The session already keeps an ordered evidence log (game messages, experience, backpack and worn-item slot changes), but nothing publishes it outside a bot action, so equipping, dropping or picking up, whether by the bot or a viewer, produces no event. Investigate what the client observes, publish ambient evidence from the host (never from scripts), label the inventory component (backpack, worn, bank), and decide which packets still need decoding (ground items, equipment-slot names, other inventories). Item names need the client configuration, which is already verified, and must not be preloaded game knowledge beyond what the ordinary client shows. *Done when* an equip, a drop and a pickup each appear as an event with its source (bot, viewer or unattributed) and the table says plainly which categories are not observed.
+8. **Script cursor** (owner request). Investigate a cursor or highlight on the script panel showing where the running script is. It must not require scripts to call monitor-reporting functions. Options to compare: host-side instrumentation of the trusted script, a debugger or inspector session, or marking the player-call that is currently awaited. Report what each can and cannot show before building.
+9. **Change the running script** (owner request, fourth layer). Let a viewer pick a different trusted script for the bot. This touches the host's lifecycle and generated-code isolation, which remains unimplemented, so start with a fixed list of trusted scripts chosen at the host, with the switch recorded as an event and the old script's pending action treated as `unknown`. Arbitrary uploaded code is out of scope until isolation exists.
+
 ## Decisions
 
 Settled by the owner:
