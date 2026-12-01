@@ -125,6 +125,16 @@ export async function runFormalClient({
               notify('record', text, level);
             },
           });
+          const delayMs = Number(env.RUNEHIVE_SCRIPT_START_DELAY_MS || 0);
+          if (Number.isInteger(delayMs) && delayMs > 0 && delayMs <= 300000) {
+            notify('setStep', `Waiting ${Math.round(delayMs / 1000)}s so the view can be opened`);
+            await new Promise((resolve) => {
+              const timer = setTimeout(resolve, delayMs);
+              stop.signal.addEventListener('abort', () => (clearTimeout(timer), resolve()), {
+                once: true,
+              });
+            });
+          }
           await runScript(session.player, reporter, stop.signal);
           clearInterval(keepalive);
           const logout = await session.requestLogout(AbortSignal.timeout(5000));

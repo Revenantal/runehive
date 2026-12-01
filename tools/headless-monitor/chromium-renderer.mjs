@@ -182,6 +182,18 @@ export async function startChromiumRenderer({
       mobile: false,
     });
     let loadingAttempts = 0;
+    let connectedCaptures = 0;
+    let welcomeDismissed = false;
+    /** Closes the graphical client's local last-login window once; the mirror discards the client's writes. */
+    async function dismissWelcome() {
+      welcomeDismissed = true;
+      for (const [type, extra] of [
+        ['mouseMoved', {}],
+        ['mousePressed', { button: 'left', clickCount: 1 }],
+        ['mouseReleased', { button: 'left', clickCount: 1 }],
+      ])
+        await command('Input.dispatchMouseEvent', { type, x: 459, y: 95, ...extra });
+    }
     /** Captures only after the graphical client has completed its synthetic login. */
     async function capture() {
       if (stopped || unavailable || busy) return;
@@ -201,6 +213,7 @@ export async function startChromiumRenderer({
           return;
         }
         loadingAttempts = 0;
+        if (!welcomeDismissed && ++connectedCaptures > 3) await dismissWelcome();
         const screenshot = await command('Page.captureScreenshot', {
           format: 'png',
           clip: { x: 0, y: 0, width: 765, height: 503, scale: 1 },
