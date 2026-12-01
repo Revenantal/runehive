@@ -25,7 +25,7 @@ Measurements come from one idle bot on a shared four-CPU workspace with software
 ## Boundaries
 
 - The monitor stays **human-only**. Its pixels, events and code must never become an input to an agent: the screen shows undiscovered map, and discovery-first mapping ([decision 0010](../decisions/0010-discovered-shared-world-map.md)) forbids that.
-- The viewer must never change game state. The mirror socket drops every client write after its synthetic login, so the server cannot see monitor input. The risk is a **misleading view**, not a changed game (item 7).
+- Viewing never changes game state. Control is a separate, explicit path: the owner's live takeover (item 9A) sends ordinary player packets through the bot's own session. It is a debugging action, not an agent capability, and it must be recorded (item 5) and must never be counted as the bot's own evidence.
 - No new dependency without owner approval ([dependencies](../standards/dependencies.md)). Today only `prismjs` 1.30.0 is used.
 - Application code in `packages/` may not read the clock directly ([time, IDs and determinism](../standards/time-ids-determinism.md)). Event timestamps need an injected clock.
 
@@ -170,14 +170,14 @@ Everything above comes from the monitor sending **pictures** of a game that a he
 
 **Concerns.**
 - Tab **content** comes from the server. A control that depends on the server (for example the skill guide or a quest entry) sends a packet that the mirror drops, so it will not respond. Only client-local views work.
-- **A click in the game view or the minimap can mislead.** The client calls `tryMove` locally and moves the character on screen. An idle server never corrects it, so the monitor would show a character in the wrong place. This is the main safety issue for any input.
+- **Without takeover, a click in the game view or the minimap can mislead.** (With 9A the click is real and the prediction matches the server.) The client calls `tryMove` locally and moves the character on screen. An idle server never corrects it, so the monitor would show a character in the wrong place. This is the main safety issue for any input.
 - Clicking an inventory item can set a local "use" state with a highlight that persists. Right-click menus open locally and their entries do nothing.
 
 **Recommendation.** If built, forward only: arrow keys, pointer movement (for hover), and left-clicks inside the **tab strip**, with an explicit allow-list by region. Never the game view, the minimap or the chat area. Consider allowing tab-panel clicks only after the owner agrees on the stale-selection risk.
 
 ### 9. Input channel design (items 7 and 8)
 
-**Superseded by 6A.** The input stays in the viewer's browser and the monitor gains no write endpoint, so none of the concerns below apply. They are kept only as the reason the alternative was chosen.
+**Superseded by 6A and 9A.** Input stays in the viewer's browser. Camera and tab clicks need no host involvement. Game actions follow 9A. The concerns below belonged to the screenshot design.
 
 This breaks the current contract. Today the monitor serves only `GET`, the API document says there is "never a character action endpoint", and a test asserts it. An input path is a write endpoint on an unauthenticated server.
 
@@ -186,6 +186,31 @@ This breaks the current contract. Today the monitor serves only `GET`, the API d
 - Rate limits, a maximum event size, and a strict schema (key name, region, button), applied on the host. The browser is not trusted.
 - Input is injected through the Chrome DevTools Protocol, which has full control of the page. The host must forward only validated events, never raw protocol messages.
 - This deserves its own decision record (like 0012 and 0013) that states the "read-only" claim now means "cannot alter the game".
+
+### 9A. Decision: live takeover of the character from the viewer
+
+**Owner decision:** do not gate the viewer's input. Whatever the viewer's client does is sent to the game as ordinary player input through the bot's session, so the owner can move the character, interrupt a running script and break its situation on purpose to see how the code reacts. The client in the viewer's browser (6A) already produces the right packets.
+
+**How it would work.**
+- The viewer's fake socket stops discarding its client's outgoing bytes and sends them to the monitor in order, tagged with a per-viewer stream id and a sequence number. The monitor gains one write endpoint. Node 24 has no built-in WebSocket server, so this is ordered `POST`s unless the owner approves a dependency.
+- The patched client seeds its outgoing cipher with fixed values (the first two seeds are already forced to 0 in the pinned bundle). The host can therefore decode each viewer's stream with its own cipher, in lockstep. This must be confirmed in the spike.
+- The host splits packets using the client packet table (82 packets with fixed, one-byte or two-byte lengths) and forwards only an allow-list of **intent** packets after structural checks: walking, location, NPC, item, interface-button, dialogue, chat and modal-close actions. It re-encodes each with the **session's own cipher** and sends it through the same serialized write path the bot uses, so two writers cannot interleave bytes or corrupt the cipher.
+- Housekeeping the client emits on its own is dropped: `MAP_BUILD_COMPLETE` (a replaying viewer would send one the server already received from the bot), `NO_TIMEOUT`, `IDLE_TIMER`, and mouse, camera and focus events. So is anything produced while the viewer is still catching up on the replay.
+- An unknown opcode or a framing error stops forwarding for that viewer. It never guesses.
+
+**What the bot must do (the important part).**
+- **Evidence integrity.** Any viewer input while a bot action is pending makes that action's outcome `unknown`, with reason `human-input-observed`, and closes the same follow-on gates as other unknowns. A person walking the character onto the bot's destination must not read as `arrival-observed`.
+- **Visibility.** Every forwarded packet becomes a `human-input` event (item 5) and the state shows whether a viewer has control. A run with human input is not clean evidence of bot behavior and research notes must label it.
+- **Trackers stay correct** because position, inventory and evidence are read from server packets, whoever caused the change. That is what makes the "break it on purpose" test meaningful.
+- **Limits still apply.** The fixed 12-tile perception square and the single-region walking assets do not follow a person who walks away. The bot should refuse or report `unknown`, which is the behavior worth testing.
+
+**Concerns.**
+- **One controller at a time.** Two viewers acting on one character would interleave. Use a lease: the first to take control holds it and the others are view-only.
+- **Security changes.** The owner's "not a concern" decision (item 11) was about viewing. With takeover, anyone who can reach the port can act as the account: drop items, chat, log out, and send crafted bytes to the real server. The allow-list and structural checks stay in the host because the browser is untrusted. Whether control is always on, or enabled by an explicit launch option (no banner or token needed), is open.
+- **Ground rules.** A person using the ordinary protocol is an ordinary player and needs no server change, but takeover is outside the agent loop. The documentation must say it is a debugging tool.
+- **Cipher lockstep.** Every client packet from a viewer must reach the host in order, or its stream cannot be decoded. A page reload starts a new stream.
+- **Logout from the viewer** ends the session under the bot. The bot already treats a server close as an observation.
+- **Not tried yet.** None of this has been run. The spike for 6A should also verify the cipher decode and the replay-time packets.
 
 ### 10. `runehive` commands
 
@@ -243,7 +268,7 @@ Keep `npm run bot` as an alias. Treat a background `bot start/status/stop` as a 
 3. Events table and filters (item 5), overlay bar (item 2), code panel without the step (item 3).
 4. Renderer change (item 6A), starting with a one-viewer spike.
 5. API-level line tracking and debug values (item 4).
-6. Camera and tab input (items 7 to 9), which come with 6A.
+6. Live takeover (9A) after the viewer-side client works. Camera and tab clicks come free with 6A.
 7. Security documentation (item 11), and the `runehive bot` command (item 10), either at any point.
 
 ## Decisions
@@ -251,14 +276,16 @@ Keep `npm run bot` as an alias. Treat a background `bot start/status/stop` as a 
 Settled by the owner:
 
 1. **Renderer:** the client runs in the viewer's browser (item 6A), with no screenshot fallback. Camera and tab input stay in that browser.
-2. **Native size:** a fixed absolute 765×503 size for the game view, with no scaling.
-3. **Commands:** `runehive bot [--monitor] [--walk | --tree]` is accepted. `runehive monitor` stays the SQLite watcher.
-4. **Security:** not a concern for disposable accounts on the private server. No banners, console warnings or tokens. Document the exposure instead (item 11).
+2. **Control:** the viewer's input is not gated; it drives the real character through the bot's session (item 9A).
+3. **Native size:** a fixed absolute 765×503 size for the game view, with no scaling.
+4. **Commands:** `runehive bot [--monitor] [--walk | --tree]` is accepted. `runehive monitor` stays the SQLite watcher.
+5. **Security:** not a concern for disposable accounts on the private server. No banners, console warnings or tokens. Document the exposure instead (item 11).
 
 Still open:
 
 1. Line tracking: accept API-call-level highlighting (option A) for now?
 2. Retain the last run's events after the bot stops, and for how long?
+3. Is control always available, or enabled by an explicit launch option? Single controller lease?
 
 ## Done when
 
