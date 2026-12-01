@@ -40,7 +40,6 @@ Measurements come from one idle bot on a shared four-CPU workspace with software
 **Notes.**
 - On a HiDPI display or with browser zoom, 765 CSS pixels still cover more device pixels. This is accepted.
 - A fixed left column leaves little room for the code panel on a narrow screen (about 600 px at 1366 wide). The layout still needs a minimum width.
-- With 6B, JPEG frames soften small text. Under 6A this does not apply.
 
 ### 2. Overlay bar
 
@@ -128,7 +127,7 @@ The client itself draws roughly 37 distinct frames per second even when the bot 
 - Existing finding: stopped Chromium processes remain `<defunct>` on this host because PID 1 does not reap children (about five seen). A busier renderer lifecycle will make that worse.
 - Two numbers must not be confused: frames delivered to the browser and the game's own frame rate.
 
-### 6A. Alternative: run the client in the viewer's browser (recommended)
+### 6A. Decision: run the client in the viewer's browser
 
 Everything above comes from the monitor sending **pictures** of a game that a headless Chromium on the bot host draws. The picture is not needed. The monitor already feeds that Chromium a bounded replay of the session's server packets through a fake socket, and the pinned client builds the whole scene from those packets. The viewer's own browser can run the same client against the same fake socket.
 
@@ -136,11 +135,11 @@ Everything above comes from the monitor sending **pictures** of a game that a he
 
 **What it changes.**
 
-| | Screenshots (now, or 6B) | Client in the viewer's browser |
+| | Screenshots (today) | Client in the viewer's browser |
 |---|---|---|
-| Frame rate | 10 per second now; 30 at best with 6B | The client's own rate, about 37 to 50 |
+| Frame rate | 10 per second | The client's own rate, about 37 to 50 |
 | Network | 2 to 8 MB/s per viewer | Packets only. Expected to be kilobytes per second, but **not yet measured** |
-| Host CPU | About half a core per character, plus Chromium | None. No Chromium on the host |
+| Host CPU | About half a core per character, plus a Chromium process | None. No Chromium on the host |
 | Sharpness | Depends on PNG or JPEG | Exact: the canvas at 765×503 |
 | Camera and tabs | Input injection through the DevTools Protocol, shared by all viewers | Native and local to each viewer. No input endpoint exists |
 | Zombie Chromium processes | Present | Gone |
@@ -154,12 +153,6 @@ Everything above comes from the monitor sending **pictures** of a game that a he
 - Client versions: the patch is pinned by hash and fails closed. That stays.
 - The page must run the unmodified-except-patched client; a future client update needs the same re-verification as today.
 - Not tried yet. Nothing here has run in a viewer's browser. The headless Chromium proves that the bundle and the fake socket work, so the remaining work is serving them to the viewer and fanning the replay out to several readers. A one-viewer spike should come first.
-
-### 6B. Fallback: host-side Chromium with a push screencast
-
-Chromium's screencast over a push channel, latest-frame-wins, started only while a viewer watches that character. Test PNG against high-quality JPEG on the real link. Everything in the measurements above applies.
-
-**Recommendation.** Spike 6A. It removes the frame-rate, bandwidth, CPU, zombie-process and input questions at once. Keep 6B only if the spike fails.
 
 ### 7. Camera movement
 
@@ -184,7 +177,7 @@ Chromium's screencast over a push channel, latest-frame-wins, started only while
 
 ### 9. Input channel design (items 7 and 8)
 
-**Only applies to 6B.** Under 6A the input stays in the viewer's browser and the monitor gains no write endpoint. The `Origin` and token points below are also covered by the owner's item 11 decision, so treat them as optional hardening, not requirements.
+**Superseded by 6A.** The input stays in the viewer's browser and the monitor gains no write endpoint, so none of the concerns below apply. They are kept only as the reason the alternative was chosen.
 
 This breaks the current contract. Today the monitor serves only `GET`, the API document says there is "never a character action endpoint", and a test asserts it. An input path is a write endpoint on an unauthenticated server.
 
@@ -248,25 +241,24 @@ Keep `npm run bot` as an alias. Treat a background `bot start/status/stop` as a 
 1. Native-size CSS and the hover fix (item 1). The hover fix disappears if item 6A is chosen.
 2. Event schema, injected clock, incremental protocol and the retained last run (prerequisites for items 3 and 5).
 3. Events table and filters (item 5), overlay bar (item 2), code panel without the step (item 3).
-4. Renderer change (item 6): 6A, or 6B if 6A is rejected.
+4. Renderer change (item 6A), starting with a one-viewer spike.
 5. API-level line tracking and debug values (item 4).
-6. Camera and tab input (items 7 to 9), which comes with 6A and needs a decision record only for 6B.
+6. Camera and tab input (items 7 to 9), which come with 6A.
 7. Security documentation (item 11), and the `runehive bot` command (item 10), either at any point.
 
 ## Decisions
 
 Settled by the owner:
 
-1. **Native size:** a fixed absolute 765×503 image, with no scaling.
-2. **Commands:** `runehive bot [--monitor] [--walk | --tree]` is accepted. `runehive monitor` stays the SQLite watcher.
-3. **Security:** not a concern for disposable accounts on the private server. No banners, console warnings or tokens. Document the exposure instead (item 11).
+1. **Renderer:** the client runs in the viewer's browser (item 6A), with no screenshot fallback. Camera and tab input stay in that browser.
+2. **Native size:** a fixed absolute 765×503 size for the game view, with no scaling.
+3. **Commands:** `runehive bot [--monitor] [--walk | --tree]` is accepted. `runehive monitor` stays the SQLite watcher.
+4. **Security:** not a concern for disposable accounts on the private server. No banners, console warnings or tokens. Document the exposure instead (item 11).
 
 Still open:
 
-1. Renderer: move to the viewer's-browser client (item 6A), or keep a host-side Chromium with a push screencast (item 6B)?
-2. Line tracking: accept API-call-level highlighting (option A) for now?
-3. Input scope: camera and tab icons only, or also tab-panel clicks? (Settled automatically if item 6A is chosen, because the input stays in the viewer's browser.)
-4. Retain the last run's events after the bot stops, and for how long?
+1. Line tracking: accept API-call-level highlighting (option A) for now?
+2. Retain the last run's events after the bot stops, and for how long?
 
 ## Done when
 
