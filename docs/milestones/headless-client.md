@@ -11,6 +11,7 @@ builds:
   - { name: "Client state (position, nearby targets, inventory, skills, interfaces)", system: headless-client-modules, status: in-progress }
   - { name: "Generic interact action", system: headless-client-modules, status: in-progress }
   - { name: "Typed CLI and scripting interface", system: headless-client-modules, status: in-progress }
+  - { name: "Character Monitor revision (viewer-side client, events, control)", system: headless-client-modules, status: in-progress }
 ---
 # Build the Headless Client
 
@@ -30,13 +31,14 @@ builds:
 | Client state (position, nearby targets, inventory, skills, interfaces) | [Headless client modules](../system/headless-client-modules.md) | In progress |
 | Generic interact action | [Headless client modules](../system/headless-client-modules.md) | In progress |
 | Typed CLI and scripting interface | [Headless client modules](../system/headless-client-modules.md) | In progress |
+| Character Monitor revision (viewer-side client, events, control) | [Headless client modules](../system/headless-client-modules.md) | In progress |
 
 **Plans** (revisions to this milestone's builds)
 
 | Plan | Status |
 |---|---|
 | [Explore the headless client](../plans/headless-client-discovery.md) | Done |
-| [Revise the headless Character Monitor](../plans/headless-monitor-revision.md) | In design |
+| [Revise the headless Character Monitor](../plans/headless-monitor-revision.md) | In progress |
 <!-- status:end -->
 
 ## Goal

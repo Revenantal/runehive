@@ -1,6 +1,6 @@
 ---
 title: "Revise the headless Character Monitor"
-status: in-design
+status: in-progress
 milestone: M2
 system: [headless-client-modules]
 ---
@@ -9,7 +9,7 @@ system: [headless-client-modules]
 [Roadmap](../roadmap.md)
 
 <!-- status:start -->
-- **Status:** In design
+- **Status:** In progress
 - **Milestone:** [M2 · Build the Headless Client](../milestones/headless-client.md)
 - **System docs changed:** [Headless client modules](../system/headless-client-modules.md)
 <!-- status:end -->
@@ -90,25 +90,7 @@ Measurements come from one idle bot on a shared four-CPU workspace with software
 
 ### 6. About 30 FPS
 
-**Measured** (one idle character, PNG unless noted):
-
-| Method | Delivered per second | Average size |
-|---|---|---|
-| Current: `Page.captureScreenshot` in a loop, PNG | 10 | 232 KB |
-| Same, JPEG quality 80 | 13.5 | 72 KB |
-| `Page.startScreencast`, PNG | 48 frames, 37 distinct | 270 KB |
-| `Page.startScreencast`, JPEG 80 | 49 frames | 73 KB |
-
-The client itself draws roughly 37 distinct frames per second even when the bot is idle, because animations run. The page's `requestAnimationFrame` ran at about 60 Hz.
-
-**Conclusions and concerns.**
-- 30 FPS is **not reachable** with polling screenshots (about 10 per second at best). It is reachable with the CDP screencast, which pushes frames.
-- The browser currently re-requests `/frame` once a second through `img.src`. 30 requests per second would be wasteful. It needs a push channel: `multipart/x-mixed-replace` (works in an `<img>` with no dependency), SSE with base64 (about 33% larger), or WebSocket (Node 24 has no built-in server, so it would need a dependency).
-- **Bandwidth** at 30 FPS: PNG about 8 MB/s (65 Mbit/s) per viewer, JPEG about 2.2 MB/s (18 Mbit/s). The owner reaches the monitor through a forwarded port, so PNG will not fit on a slow link. Drop frames for a slow viewer (latest wins), skip identical frames, and consider an adaptive quality.
-- **CPU.** One idle renderer used about 39% of a core, plus about 17% for the GPU and browser processes. The code allows 8 characters, each with its own Chromium. Render only while a viewer has that character selected, and pause the screencast otherwise (hold the acknowledgment).
-- The monitor's frame check accepts only PNG with a 765×503 header. JPEG frames need a different check and a different content type.
-- Existing finding: stopped Chromium processes remain `<defunct>` on this host because PID 1 does not reap children (about five seen). A busier renderer lifecycle will make that worse.
-- Two numbers must not be confused: frames delivered to the browser and the game's own frame rate.
+**Superseded by 6A.** The screenshot pipeline cannot reach 30 FPS by polling (about 10 per second measured), and a pushed screencast would cost 2 to 8 MB/s per viewer. The client in the viewer's browser runs at the game's own rate (about 37 to 50 frames per second measured), so no frame-rate work is needed. The measurements are in [research note 37](../research/headless-client/37-character-monitor.md) and the spike note.
 
 ### 6A. Decision: run the client in the viewer's browser
 
@@ -143,38 +125,13 @@ Everything above comes from the monitor sending **pictures** of a game that a he
   - **Checklist for the build commit:** `ws` 8.23.1, MIT (on the allowlist), last released 2026-11-27, no hard dependencies and no install scripts (`bufferutil` and `utf-8-validate` are optional native speed-ups and stay uninstalled). It does not ship types, so a typed use needs `@types/ws` (also MIT) or the use stays in untyped `tools/` code. Alternatives considered: a hand-written upgrade and frame handler (about 150 lines of security-sensitive code), and native servers (extra build steps).
   - The final package and version are confirmed in that commit, per the dependency standard.
 
-### 7. Camera movement
+### 7. Camera movement, and 8. Selecting tabs
 
-**Tested.** Focusing the renderer's canvas and sending the arrow keys through the Chrome DevTools Protocol rotated and tilted the camera. Releasing the keys stopped it. The arrow keys in the other direction restored the view.
+**Settled by 6A.** The camera and the tabs are client-local and run in each viewer's own browser, so every viewer has its own view and no host involvement is needed. The spike confirmed both. A tab click sends no tab packet, only a mouse-click event. Tab contents that depend on the server (the skill guide, quest entries) respond only under takeover (9A).
 
-**Findings.**
-- The camera is client-local. The real client also sends `EVENT_CAMERA_POSITION` to the server while the camera moves, but the mirror socket drops that write, and the headless bot never sends one. Camera control cannot reach the server or the bot.
-- Held keys need a release on every path: viewer blur, disconnect, a timeout, tab switch. Otherwise the camera spins until the renderer restarts.
-- The renderer is **shared state**. Every viewer of a character sees one camera, and a viewer who changes it changes it for the others. Decide whether that is acceptable or whether control is limited to one viewer at a time.
-- The screencast and the 1 s polling are no help here: for the view to feel responsive, input and frames must use the same fast channel (item 6).
+### 9. Input channel design
 
-### 8. Selecting tabs (stats, inventory)
-
-**Tested.** A click on the stats icon showed the stats tab in the renderer. A click on the backpack icon returned to it. Both are client-local. Moving the pointer outside the canvas cleared the hover text.
-
-**Concerns.**
-- Tab **content** comes from the server. A control that depends on the server (for example the skill guide or a quest entry) sends a packet that the mirror drops, so it will not respond. Only client-local views work.
-- **Without takeover, a click in the game view or the minimap can mislead.** (With 9A the click is real and the prediction matches the server.) The client calls `tryMove` locally and moves the character on screen. An idle server never corrects it, so the monitor would show a character in the wrong place. This is the main safety issue for any input.
-- Clicking an inventory item can set a local "use" state with a highlight that persists. Right-click menus open locally and their entries do nothing.
-
-**Recommendation.** If built, forward only: arrow keys, pointer movement (for hover), and left-clicks inside the **tab strip**, with an explicit allow-list by region. Never the game view, the minimap or the chat area. Consider allowing tab-panel clicks only after the owner agrees on the stale-selection risk.
-
-### 9. Input channel design (items 7 and 8)
-
-**Superseded by 6A and 9A.** Input stays in the viewer's browser. Camera and tab clicks need no host involvement. Game actions follow 9A. The concerns below belonged to the screenshot design.
-
-This breaks the current contract. Today the monitor serves only `GET`, the API document says there is "never a character action endpoint", and a test asserts it. An input path is a write endpoint on an unauthenticated server.
-
-**Concerns.**
-- Cross-site requests: any web page the owner visits could post input to the loopback port. It needs an `Origin` check and, on shared access, a token.
-- Rate limits, a maximum event size, and a strict schema (key name, region, button), applied on the host. The browser is not trusted.
-- Input is injected through the Chrome DevTools Protocol, which has full control of the page. The host must forward only validated events, never raw protocol messages.
-- This deserves its own decision record (like 0012 and 0013) that states the "read-only" claim now means "cannot alter the game".
+**Settled by 6A and 9A.** Viewer input stays in the viewer's browser, and game actions follow 9A over the WebSocket. The screenshot-era design (input injection through the DevTools Protocol) is not used.
 
 ### 9A. Decision: live takeover of the character from the viewer
 
@@ -250,14 +207,17 @@ Keep `npm run bot` as an alias. Treat a background `bot start/status/stop` as a 
 - **Process lifecycle.** The zombie Chromium processes and the "Character Monitor stop failed" message noted earlier need a diagnosis before a busier renderer ships.
 - **Rendering state is not game state.** Any changed or selected state in the renderer (camera, tab, hover) is local and must never be shown as information from the game.
 
-## Suggested order
+## Build order
 
-1. Native-size CSS and the hover fix (item 1). The hover fix disappears if item 6A is chosen.
-2. Event schema, injected clock, incremental protocol and the retained last run (prerequisites for items 3 and 5).
-3. Events table and filters (item 5), overlay bar (item 2), code panel without the step (item 3).
-4. Renderer change (item 6A). The one-viewer spike is done; the game web port path must be decided first.
-5. Live takeover (9A) after the viewer-side client works. Camera and tab clicks come free with 6A.
-6. Security documentation (item 11), and the `runehive bot` command (item 10), either at any point.
+Each slice is independently reviewable and ends with its own check.
+
+1. **Layout and native size** (items 1 to 3). The game view is a fixed 765×503, the bar is an overlay, the code panel fills the right side and stacks under the game on narrow windows. *Done when* the page renders at exactly 765×503 with the script text only, no "current step", and no scaling.
+2. **Event model** (item 5 and its prerequisites). Structured events with type, name, details, an injected-clock timestamp and a per-character sequence, the incremental protocol, and the retained last run. *Done when* the table shows type, name, details and time, filters by type and text, and a stopped run stays visible until a new one starts.
+3. **Viewer-side client** (item 6A). The viewer page, the `ws` dependency, the WebSocket proxy for the game's on-demand service, multi-viewer replay, and dropping the last-login packet. Then delete the host-side Chromium code, tests and documentation. *Done when* two viewers see the live game with no Chromium on the bot host, and the monitor and bot work with the host renderer removed.
+4. **Live takeover** (item 9A). The viewer's packets are decoded, checked against an allow-list and sent through the session's writer, and the bot marks affected outcomes `unknown`. *Done when* a viewer's action reaches `test`, appears as a `human-input` event naming the viewer, and a pending bot action reports `unknown` with reason `human-input-observed`. The first live run needs the owner's go-ahead.
+5. **Commands and documentation** (items 10 and 11), at any point. *Done when* `runehive bot [--monitor] [--walk | --tree]` works, the CLI prints the exposure notice, and the READMEs describe what a viewer can see and do.
+
+Decision records: one for control (the "read-only" contract changes, at slice 4) and one for the `ws` dependency (at slice 3).
 
 ## Decisions
 
@@ -277,5 +237,5 @@ Settled by the owner:
 
 ## Done when
 
-- Each item above has a recorded outcome, and the builds are listed in the M2 brief (or this plan is closed as superseded).
+- Each item above has a recorded outcome, and the builds are listed in the M2 brief.
 - The monitor documents match the behavior, and the tests cover the new contracts.
