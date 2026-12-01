@@ -67,24 +67,7 @@ Measurements come from one idle bot on a shared four-CPU workspace with software
 
 ### 4. Current line and debug values
 
-**Today.** Nothing tracks the executing line. The script is a normal async function in the host process.
-
-**Options.**
-
-| Option | How | Cost and limits |
-|---|---|---|
-| A. Instrument at the player API | Each `player.*` call records its caller location from `new Error().stack` | No code transform and cheap. Highlights only lines that call the API, and wraps only the capability object. Works for hand-written scripts and a future `vm` or module loader if it keeps a `sourceURL` |
-| B. Source rewriting | Insert `__line(n)` calls | Highlights every statement. Changes the code that runs, breaks column and stack accuracy, needs a parser (a new dependency) |
-| C. Inspector debugger | `node:inspector` from a worker thread, stepping or sampling | Most accurate. Pausing a script in the same thread is not possible, so it needs a worker and breaks on async resumption. High complexity |
-
-**Debug values.** The host can attach the **arguments and result** of each API call to the line (for example `walkTo → unknown/no-route-in-scene`, `requestSent: false`), and a script may call an explicit `reporter.debug(name, value)`.
-
-**Concerns.**
-- Values must be bounded, JSON-safe, redacted for credentials, and copied, not live objects. The monitor's rule that every string goes to every viewer applies.
-- A line shown as "current" while the script is awaiting a timeout is a claim about the script, not the game. Label it "last API call", with its status (pending, settled, unknown).
-- Future generated scripts need the same hook without trusting the script to report itself.
-
-**Recommendation.** Option A, plus explicit `debug()`. Defer B and C until generated-script execution is designed.
+**Owner decision: dropped for now.** The options (wrapping the `player` API to highlight the last call, rewriting source, or using the inspector) did not give the owner the behavior they wanted, which is a live highlight of every executing line. The code panel (item 3) shows the script text only. Revisit if generated-script execution makes per-line reporting practical. The earlier findings are in the git history of this plan.
 
 ### 5. Event table at the bottom, with filters
 
@@ -243,7 +226,7 @@ Keep `npm run bot` as an alias. Treat a background `bot start/status/stop` as a 
 |---|---|---|
 | Game pixels | `/frame` today; the viewer's own client under item 6A | The chat line shows the account's display name ("Test:" in current frames). Account names equal passwords here, so a viewer learns the login. Also visible: other players' chat, private messages, friends list, surroundings and position |
 | Position, session, events | `/events` | Coordinates and event text written by the script |
-| Script source and debug values | `/events` | Source is a repository file today. Debug values (item 4) carry whatever the script passes |
+| Script source and debug values | `/events` | Source is a repository file today. Script text only; debug values were dropped (item 4) |
 | Game packets | Renderer listener on `127.0.0.1:<random>/packets` today; the monitor itself under item 6A | The rekeyed server-to-client stream of the session, including the display name. Under 6A the packets go to every viewer's browser |
 
 **Facts to document**
@@ -267,9 +250,8 @@ Keep `npm run bot` as an alias. Treat a background `bot start/status/stop` as a 
 2. Event schema, injected clock, incremental protocol and the retained last run (prerequisites for items 3 and 5).
 3. Events table and filters (item 5), overlay bar (item 2), code panel without the step (item 3).
 4. Renderer change (item 6A), starting with a one-viewer spike.
-5. API-level line tracking and debug values (item 4).
-6. Live takeover (9A) after the viewer-side client works. Camera and tab clicks come free with 6A.
-7. Security documentation (item 11), and the `runehive bot` command (item 10), either at any point.
+5. Live takeover (9A) after the viewer-side client works. Camera and tab clicks come free with 6A.
+6. Security documentation (item 11), and the `runehive bot` command (item 10), either at any point.
 
 ## Decisions
 
@@ -284,8 +266,7 @@ Settled by the owner:
 
 Still open:
 
-1. Line tracking: accept API-call-level highlighting (option A) for now?
-2. Retain the last run's events after the bot stops, and for how long?
+1. Retain the last run's events after the bot stops, and for how long?
 
 ## Done when
 
