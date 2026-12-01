@@ -78,6 +78,10 @@
                 <div id="type-chips"></div>
               </fieldset>
               <fieldset>
+                <legend>Sources</legend>
+                <div id="source-chips"></div>
+              </fieldset>
+              <fieldset>
                 <legend>Levels</legend>
                 <div id="level-chips"></div>
               </fieldset>
@@ -90,6 +94,7 @@
             <colgroup>
               <col class="column-time" />
               <col class="column-level" />
+              <col class="column-source" />
               <col class="column-type" />
               <col class="column-event" />
               <col />
@@ -98,6 +103,7 @@
               <tr>
                 <th title="Monitor clock, local time">Time (local)</th>
                 <th>Level</th>
+                <th title="Who produced it: the script, the bot host or a viewer">Source</th>
                 <th>Type</th>
                 <th>Event</th>
                 <th>Details</th>
@@ -105,7 +111,7 @@
             </thead>
             <tbody id="events">
               <tr class="event-empty">
-                <td colspan="5">No events yet</td>
+                <td colspan="6">No events yet</td>
               </tr>
             </tbody>
           </table>

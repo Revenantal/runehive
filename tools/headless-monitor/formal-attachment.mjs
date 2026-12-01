@@ -36,7 +36,7 @@ export async function startFormalAttachment({
   const assetProxy = attachAssetWebSocket(server, { gameHost });
   const control = attachViewerControl(server, {
     onEvent: (input) => {
-      if (running) publisher?.event(input);
+      if (running) publisher?.event({ ...input, source: 'viewer' });
     },
   });
   // Unknown upgrade paths are closed here; known ones are handled by their own modules.

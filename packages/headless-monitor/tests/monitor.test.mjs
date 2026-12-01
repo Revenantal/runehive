@@ -232,6 +232,17 @@ test('events carry a type, name, details, level, sequence and an injected timest
   );
   assert.deepEqual(one.events[1].details, { slot: 3, item: 1511, gained: true, note: 'logs' });
   assert.deepEqual(one.events[2].details, { text: 'Chopping' });
+  // Sources: the script's own calls are `script`, host observations default to `bot`.
+  assert.deepEqual(
+    one.events.map((event) => event.source),
+    ['script', 'bot', 'script'],
+  );
+  first.publisher.event({ type: 'human-input', source: 'viewer', name: 'forwarded' });
+  assert.equal(monitor.snapshot().characters[0].events.at(-1).source, 'viewer');
+  assert.throws(
+    () => first.publisher.event({ type: 'script', source: 'other', name: 'x' }),
+    /INVALID_MONITOR_EVENT_SOURCE/,
+  );
   assert.equal(two.events[0].sequence, 1);
   assert.ok(
     one.events.every((event, index, all) => index === 0 || event.time > all[index - 1].time),

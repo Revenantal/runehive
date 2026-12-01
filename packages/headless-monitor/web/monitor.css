@@ -290,6 +290,9 @@ pre {
 .column-level {
   width: 80px;
 }
+.column-source {
+  width: 70px;
+}
 .column-type {
   width: 110px;
 }
@@ -312,6 +315,7 @@ pre {
   vertical-align: top;
 }
 .event-time,
+.event-source,
 .event-type,
 .event-level,
 .event-details {
@@ -327,6 +331,9 @@ pre {
 }
 .event-type {
   color: #c7c7c7;
+}
+.event-source {
+  color: #9a9a9a;
 }
 .event-name {
   color: #d8d8d8;

@@ -24,6 +24,12 @@ export type MonitorEventType =
   | 'renderer'
   | 'human-input'
   | 'error';
+/**
+ * Who produced an event: `script` for a call the running script made, `viewer` for a person's
+ * input through the monitor, and `bot` for what the host itself observed or did (session
+ * lifecycle, server evidence). An observed change is never attributed to a cause.
+ */
+export type MonitorEventSource = 'script' | 'bot' | 'viewer';
 /** Bounded, sanitized key/value context for one event. */
 export type MonitorEventDetails = Readonly<Record<string, string | number | boolean>>;
 /** A bounded, sanitized timeline entry supplied by the host. */
@@ -33,6 +39,7 @@ export type MonitorEvent = Readonly<{
   /** Monitor time in epoch milliseconds from the host's clock; not game time. */
   time: number;
   type: MonitorEventType;
+  source: MonitorEventSource;
   name: string;
   details: MonitorEventDetails;
   level: MonitorEventLevel;
@@ -40,6 +47,8 @@ export type MonitorEvent = Readonly<{
 /** What a host supplies when reporting one event. */
 export type MonitorEventInput = Readonly<{
   type: MonitorEventType;
+  /** Defaults to `bot`. */
+  source?: MonitorEventSource;
   name: string;
   details?: MonitorEventDetails;
   level?: MonitorEventLevel;
@@ -112,6 +121,7 @@ const eventTypes = new Set<MonitorEventType>([
   'human-input',
   'error',
 ]);
+const sources = new Set<MonitorEventSource>(['script', 'bot', 'viewer']);
 const levels = new Set<MonitorEventLevel>(['info', 'success', 'warning', 'error']);
 const maximumEvents = 2000;
 const maximumStopped = 8;
@@ -246,6 +256,8 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
   /** Appends one event, dropping the oldest beyond the retention limit. */
   function append(state: RunState, input: MonitorEventInput): void {
     if (!eventTypes.has(input.type)) throw new Error('INVALID_MONITOR_EVENT_TYPE');
+    const source = input.source ?? 'bot';
+    if (!sources.has(source)) throw new Error('INVALID_MONITOR_EVENT_SOURCE');
     const level = input.level ?? 'info';
     if (!levels.has(level)) throw new Error('INVALID_MONITOR_EVENT_LEVEL');
     const name = bounded(input.name, 500);
@@ -254,6 +266,7 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
       sequence: state.nextSequence++,
       time: now(),
       type: input.type,
+      source,
       name,
       details,
       level,
@@ -489,7 +502,12 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
       setStep(value: string) {
         requireActive();
         state.step = bounded(value, 500);
-        append(state, { type: 'script', name: 'step', details: { text: state.step } });
+        append(state, {
+          type: 'script',
+          source: 'script',
+          name: 'step',
+          details: { text: state.step },
+        });
         publish();
       },
       event(input: MonitorEventInput) {
@@ -499,7 +517,7 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
       },
       record(value: string, level: MonitorEventLevel = 'info') {
         requireActive();
-        append(state, { type: 'script', name: value, level });
+        append(state, { type: 'script', source: 'script', name: value, level });
         publish();
       },
     });

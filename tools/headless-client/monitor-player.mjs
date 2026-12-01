@@ -1,5 +1,5 @@
-/** Converts client-visible evidence to monitor events without changing action outcomes. */
-function evidenceEvent(item) {
+/** Converts client-visible evidence to host-observed monitor events; the cause is not attributed. */
+export function evidenceEvent(item) {
   if (item.kind === 'message')
     return { type: 'message', name: 'game-message', details: { text: item.text } };
   if (item.kind === 'experience')
@@ -13,6 +13,7 @@ function evidenceEvent(item) {
       type: 'inventory',
       name: 'slot-changed',
       details: {
+        component: item.component,
         slot: item.slot,
         beforeItem: item.before.item ?? -1,
         beforeCount: item.before.count,
@@ -38,10 +39,16 @@ export function monitorPlayer(player, notify) {
     }),
     ...(player.walkTo && {
       walkTo: async (destination, signal) => {
-        notify('event', { type: 'movement', name: 'request', details: { ...destination } });
+        notify('event', {
+          type: 'movement',
+          source: 'script',
+          name: 'request',
+          details: { ...destination },
+        });
         const outcome = await player.walkTo(destination, signal);
         notify('event', {
           type: 'movement',
+          source: 'script',
           name: 'outcome',
           details: {
             status: outcome.status,
@@ -57,16 +64,18 @@ export function monitorPlayer(player, notify) {
       interact: async (location, option, signal) => {
         notify('event', {
           type: 'interaction',
+          source: 'script',
           name: 'request',
           details: { option, target: location.name, x: location.tile.x, z: location.tile.z },
         });
         const outcome = await player.interact(location, option, signal);
+        // Messages, experience and slot changes are published live by the host's evidence drain.
         for (const item of outcome.evidence) {
-          const event = evidenceEvent(item);
-          if (event) notify('event', event);
+          if (item.kind === 'location-changed') notify('event', evidenceEvent(item));
         }
         notify('event', {
           type: 'interaction',
+          source: 'script',
           name: 'outcome',
           details: {
             status: outcome.status,

@@ -11,6 +11,7 @@ import type { ClientSession } from './session/client-session.ts';
 import { HostInteraction } from './session/host-interaction.ts';
 import { validateHumanPacket } from './protocol/human-input.ts';
 import type { HumanInputPacket } from './protocol/human-input.ts';
+import type { EvidenceEvent } from './state/evidence.ts';
 import type {
   InteractionOutcome,
   NearbyLocation,
@@ -57,6 +58,11 @@ export type HostSession = Readonly<{
     packets: readonly HumanInputPacket[],
     signal: AbortSignal,
   ) => Promise<Readonly<{ status: 'sent' | 'refused' }>>;
+  /**
+   * Returns the evidence (messages, experience and slot changes) received since the previous
+   * call, or null once the log was lost or overflowed. Host-only: for the monitor, never scripts.
+   */
+  drainEvidence: () => readonly EvidenceEvent[] | null;
   close: () => void;
 }>;
 /** One ordinary-player login result without credential material. */
@@ -65,6 +71,7 @@ export type HostLoginResult =
   | Readonly<{ status: 'rejected'; code: number }>
   | Readonly<{ status: 'elevated-permission' }>;
 export type { HumanInputPacket } from './protocol/human-input.ts';
+export type { EvidenceEvent } from './state/evidence.ts';
 export type { PositionObservation, Tile } from './state/position.ts';
 
 /** Transfers a Node duplex stream to a host-owned session transport. */
@@ -128,6 +135,7 @@ export async function openHostSession(
           }
         : {}),
     });
+    let evidenceMark = internal.evidence.mark();
     const session: HostSession = Object.freeze({
       player,
       prepareWalking: async (deadline: AbortSignal) =>
@@ -147,6 +155,11 @@ export async function openHostSession(
           return { status: 'refused' as const };
         await internal.sendHumanInput(packets, deadline);
         return { status: 'sent' as const };
+      },
+      drainEvidence: () => {
+        const events = internal.evidence.since(evidenceMark);
+        evidenceMark = internal.evidence.mark();
+        return events;
       },
       close: () => internal.close(),
     });

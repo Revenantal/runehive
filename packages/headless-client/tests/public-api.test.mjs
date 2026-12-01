@@ -95,3 +95,15 @@ test('host login sanitizes underlying transport errors and closes the transport'
   );
   assert.equal(socket.closed, true);
 });
+
+test('the host can drain server evidence once; scripts never see it', async () => {
+  const socket = transport();
+  const { session } = await openHostSession(socket, inputs, new AbortController().signal);
+  assert.equal('drainEvidence' in session.player, false);
+  assert.deepEqual(session.drainEvidence(), []);
+  const cipher = new Isaac([51, 52, 53, 54]);
+  const text = [...Buffer.from('You wield it.')];
+  socket.receiver(Uint8Array.from([(161 + cipher.nextInt) & 255, text.length, ...text]));
+  assert.deepEqual(session.drainEvidence(), [{ kind: 'message', text: 'You wield it.' }]);
+  assert.deepEqual(session.drainEvidence(), []);
+});

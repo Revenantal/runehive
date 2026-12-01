@@ -2,6 +2,7 @@ import type {
   MonitorEvent,
   MonitorEventDetails,
   MonitorEventLevel,
+  MonitorEventSource,
   MonitorEventType,
   MonitorPosition,
 } from '../src/index.ts';
@@ -43,6 +44,7 @@ const eventTypes: readonly MonitorEventType[] = [
   'human-input',
   'error',
 ];
+const eventSources: readonly MonitorEventSource[] = ['script', 'bot', 'viewer'];
 const eventLevels: readonly MonitorEventLevel[] = ['info', 'success', 'warning', 'error'];
 const maximumEvents = 2000;
 const maximumRows = 500;
@@ -83,6 +85,7 @@ const events = element('#events');
 const scroller = element('#events-scroll');
 const eventCount = element('#event-count');
 const typeChips = element('#type-chips');
+const sourceChips = element('#source-chips');
 const levelChips = element('#level-chips');
 const textFilter = filterInput();
 const runs = new Map<string, RunView>();
@@ -96,6 +99,7 @@ let renderedSource = '';
 // Position events fire on every movement, so they start hidden; every type can be toggled.
 const hiddenTypes = new Set<string>(['position']);
 const hiddenLevels = new Set<string>();
+const hiddenSources = new Set<string>();
 
 /** Checks an unknown value is a record before reading its fields. */
 function record(value: unknown): value is Record<string, unknown> {
@@ -124,6 +128,7 @@ function parseEvent(item: unknown): MonitorEvent | null {
     typeof item.name !== 'string' ||
     !eventTypes.includes(item.type as MonitorEventType) ||
     !eventLevels.includes(item.level as MonitorEventLevel) ||
+    !eventSources.includes(item.source as MonitorEventSource) ||
     !record(item.details)
   )
     return null;
@@ -137,6 +142,7 @@ function parseEvent(item: unknown): MonitorEvent | null {
     sequence: item.sequence,
     time: item.time,
     type: item.type as MonitorEventType,
+    source: item.source as MonitorEventSource,
     name: item.name,
     details,
     level: item.level as MonitorEventLevel,
@@ -279,6 +285,7 @@ function chip(label: string, hidden: Set<string>): HTMLElement {
 /** Builds the type and level filter options. */
 function renderChips(): void {
   typeChips.replaceChildren(...eventTypes.map((type) => chip(type, hiddenTypes)));
+  sourceChips.replaceChildren(...eventSources.map((source) => chip(source, hiddenSources)));
   levelChips.replaceChildren(...eventLevels.map((level) => chip(level, hiddenLevels)));
 }
 /** Shows the selected run's events, newest first, after the chips and text filter. */
@@ -292,12 +299,16 @@ function renderEvents(): void {
     textFilter.value,
     [...hiddenTypes],
     [...hiddenLevels],
+    [...hiddenSources],
   ]);
   if (key === renderedEventsKey) return;
   renderedEventsKey = key;
   const visible = all.filter(
     (event) =>
-      !hiddenTypes.has(event.type) && !hiddenLevels.has(event.level) && matches(event, words),
+      !hiddenTypes.has(event.type) &&
+      !hiddenLevels.has(event.level) &&
+      !hiddenSources.has(event.source) &&
+      matches(event, words),
   );
   const shown = visible.slice(-maximumRows).reverse();
   const dropped = view?.droppedEvents ? ` · ${view.droppedEvents} older dropped` : '';
@@ -318,6 +329,7 @@ function renderEvents(): void {
       const cells = [
         ['event-time', clock(event.time)],
         ['event-level', event.level],
+        ['event-source', event.source],
         ['event-type', event.type],
         ['event-name', event.name],
         ['event-details', detailText(event.details)],

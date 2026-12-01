@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { monitorPlayer } from '../../tools/headless-client/monitor-player.mjs';
+import { evidenceEvent, monitorPlayer } from '../../tools/headless-client/monitor-player.mjs';
 
 test('host observes action calls and evidence without changing results or capabilities', async () => {
   const events = [];
@@ -9,7 +9,10 @@ test('host observes action calls and evidence without changing results or capabi
     status: 'completed',
     reason: 'observed',
     requestSent: true,
-    evidence: [{ kind: 'message', text: 'example' }],
+    evidence: [
+      { kind: 'message', text: 'example' },
+      { kind: 'location-changed', before: 1, after: 2 },
+    ],
   };
   const player = {
     position: () => ({ status: 'unknown' }),
@@ -29,9 +32,39 @@ test('host observes action calls and evidence without changing results or capabi
       ['movement', 'request'],
       ['movement', 'outcome'],
       ['interaction', 'request'],
-      ['message', 'game-message'],
+      ['interaction', 'target-changed'],
       ['interaction', 'outcome'],
     ],
   );
   assert.equal(events[1][1].details.status, 'unknown');
+  // Script calls are sourced to the script; the host's observation of the world is the bot's.
+  assert.deepEqual(
+    events.map(([, event]) => event.source ?? 'bot'),
+    ['script', 'script', 'script', 'bot', 'script'],
+  );
+});
+
+test('evidence becomes host-observed events, with the component for slot changes', () => {
+  assert.deepEqual(
+    evidenceEvent({
+      kind: 'inventory',
+      component: 1688,
+      slot: 3,
+      before: { item: null, count: 0 },
+      after: { item: 1205, count: 1 },
+    }),
+    {
+      type: 'inventory',
+      name: 'slot-changed',
+      details: {
+        component: 1688,
+        slot: 3,
+        beforeItem: -1,
+        beforeCount: 0,
+        afterItem: 1205,
+        afterCount: 1,
+      },
+    },
+  );
+  assert.equal(evidenceEvent({ kind: 'message', text: 'hi' }).type, 'message');
 });

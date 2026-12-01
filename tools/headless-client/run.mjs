@@ -2,7 +2,7 @@ import net from 'node:net';
 import { randomBytes } from 'node:crypto';
 import { createHostTransport, openHostSession } from '../../packages/headless-client/src/index.ts';
 import { withOptionalMonitor } from './optional-monitor.mjs';
-import { monitorPlayer } from './monitor-player.mjs';
+import { evidenceEvent, monitorPlayer } from './monitor-player.mjs';
 
 /** Runs one trusted script against one formal host-owned ordinary-player session. */
 export async function runFormalClient({
@@ -146,7 +146,35 @@ export async function runFormalClient({
               }
             };
             observePosition();
-            positionPoll = setInterval(observePosition, 250);
+            let evidenceLost = false;
+            const observeEvidence = () => {
+              if (evidenceLost) return;
+              try {
+                const events = session.drainEvidence();
+                if (events === null) {
+                  evidenceLost = true;
+                  notify('event', {
+                    type: 'error',
+                    name: 'evidence-lost',
+                    details: {
+                      reason: 'server evidence log was lost; later changes are not shown',
+                    },
+                    level: 'warning',
+                  });
+                  return;
+                }
+                for (const item of events) {
+                  const event = evidenceEvent(item);
+                  if (event) notify('event', event);
+                }
+              } catch {
+                console.error('Character Monitor evidence observation failed; bot continues.');
+              }
+            };
+            positionPoll = setInterval(() => {
+              observePosition();
+              observeEvidence();
+            }, 250);
           }
           const delayMs = Number(env.RUNEHIVE_SCRIPT_START_DELAY_MS || 0);
           if (Number.isInteger(delayMs) && delayMs > 0 && delayMs <= 300000) {

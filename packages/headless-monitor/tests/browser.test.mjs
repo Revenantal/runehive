@@ -114,6 +114,7 @@ test('browser applies incremental updates, filters events and keeps stopped runs
   assert.equal(nodes.get('#viewer-count').textContent, '1');
   assert.equal(nodes.get('#type-chips').children.length, 11);
   assert.equal(nodes.get('#level-chips').children.length, 4);
+  assert.equal(nodes.get('#source-chips').children.length, 3);
   const first = start(monitor, 'first');
   first.publisher.setSession('active');
   first.publisher.setPosition({ status: 'known', tile: { x: 12, z: 34, level: 0 } });
@@ -142,6 +143,7 @@ test('browser applies incremental updates, filters events and keeps stopped runs
   assert.match(cells(row)[0], /^\d\d:\d\d:\d\d\.\d{3}$/);
   assert.deepEqual(cells(row).slice(1), [
     'error',
+    'bot',
     'inventory',
     '<img onerror=bad()>',
     'slot=3 item=1511',

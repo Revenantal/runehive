@@ -9,6 +9,7 @@
 - [`session.prepareWalking(signal)`](prepare-walking.md) — load and validate region assets for walking.
 - [`session.keepAlive(signal)`](keep-alive.md) — send one keepalive; host schedules it.
 - [`session.requestLogout(signal)`](request-logout.md) — request logout and observe whether the connection closes.
+- `session.drainEvidence()` — host-only: the server's messages, experience and slot changes since the last call, or `null` once the log is lost. For the monitor; never given to scripts.
 - [`session.sendHumanInput(packets, signal)`](send-human-input.md) — forward a person's validated intent packets through the same writer; marks pending bot actions unknown.
 - [`session.close()`](close.md) — close the local transport without claiming logout.
 
