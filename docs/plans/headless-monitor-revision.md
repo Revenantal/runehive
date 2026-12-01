@@ -139,7 +139,9 @@ Everything above comes from the monitor sending **pictures** of a game that a he
 - Client versions: the patch is pinned by hash and fails closed. That stays.
 - The page must run the unmodified-except-patched client; a future client update needs the same re-verification as today.
 - **Spike result:** the stock client ran in a separate browser against the replay, several viewers at once, and the host decoded their cipher. See [research note 40](../research/headless-client/40-viewer-side-client-spike.md). It has not been tried in the owner's own browser, and nothing was forwarded to the game.
-- **Game web port.** The client's on-demand worker needs a WebSocket to the game's web port. Either the viewer's browser reaches that port directly (the spike used a setting for the address as the viewer sees it), or the monitor proxies the WebSocket, which needs a hand-written upgrade handler or a dependency that needs the owner's approval. This is the one real blocker found.
+- **Game web port: decided, use a WebSocket dependency.** The client's on-demand worker needs a WebSocket to the game's web port. Rather than assume the viewer's browser can reach that port, the monitor proxies it, using the `ws` package (the owner prefers a dependency over a hand-written upgrade handler). The same server then carries the viewer's input, so the ordered `POST` path is replaced by one WebSocket per viewer.
+  - **Checklist for the build commit:** `ws` 8.23.1, MIT (on the allowlist), last released 2026-11-27, no hard dependencies and no install scripts (`bufferutil` and `utf-8-validate` are optional native speed-ups and stay uninstalled). It does not ship types, so a typed use needs `@types/ws` (also MIT) or the use stays in untyped `tools/` code. Alternatives considered: a hand-written upgrade and frame handler (about 150 lines of security-sensitive code), and native servers (extra build steps).
+  - The final package and version are confirmed in that commit, per the dependency standard.
 
 ### 7. Camera movement
 
@@ -271,6 +273,7 @@ Settled by the owner:
 8. **Commands:** `runehive bot [--monitor] [--walk | --tree]` is accepted. `runehive monitor` stays the SQLite watcher.
 9. **Security:** not a major concern for a developer tool. One CLI notice when the monitor starts that the character is open to anyone who can reach it. No UI banners or tokens. Document the rest (item 11).
 10. **Control:** on whenever the monitor is on, with several viewers able to act at once and no lease.
+11. **WebSocket path:** the monitor proxies the game's on-demand WebSocket and carries viewer input over WebSocket, using the `ws` dependency (item 6A).
 
 ## Done when
 

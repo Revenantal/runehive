@@ -27,7 +27,7 @@ The spike was disposable and git-ignored (`.runehive/spike/`). It reused the exi
 
 The client downloads models, animations and maps through a worker that opens a **WebSocket** to a configured host. When the spike pointed that host at the monitor, which cannot serve that WebSocket, the client stopped at "Requesting animations". Pointing it at the game server's web port (`devserver.local:8888`, reachable from this host) completed the load.
 
-So a viewer's browser must reach the game's web port directly, or the monitor must proxy that WebSocket. Node 24 has no built-in WebSocket server, so a proxy needs either a hand-written upgrade handler or a dependency that needs the owner's approval. The spike used the first option: a setting for the game address as the viewer's browser sees it. The owner's browser reaches the monitor through a tunnel and the game address it uses for ordinary play is not known here.
+So a viewer's browser must reach the game's web port directly, or the monitor must proxy that WebSocket. Node 24 has no built-in WebSocket server, so a proxy needs either a hand-written upgrade handler or a dependency that needs the owner's approval. The spike used a setting for the game address as the viewer's browser sees it. The owner chose the proxy with a dependency, see the plan. The owner's browser reaches the monitor through a tunnel and the game address it uses for ordinary play is not known here.
 
 ## Other observations
 
