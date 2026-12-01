@@ -205,8 +205,8 @@ This breaks the current contract. Today the monitor serves only `GET`, the API d
 - **Limits still apply.** The fixed 12-tile perception square and the single-region walking assets do not follow a person who walks away. The bot should refuse or report `unknown`, which is the behavior worth testing.
 
 **Concerns.**
-- **One controller at a time.** Two viewers acting on one character would interleave. Use a lease: the first to take control holds it and the others are view-only.
-- **Security changes.** The owner's "not a concern" decision (item 11) was about viewing. With takeover, anyone who can reach the port can act as the account: drop items, chat, log out, and send crafted bytes to the real server. The allow-list and structural checks stay in the host because the browser is untrusted. Whether control is always on, or enabled by an explicit launch option (no banner or token needed), is open.
+- **Several controllers at once.** The owner wants anyone watching to be able to act. Each viewer has its own stream and decoder, and the session's single serialized writer already orders everything, so there is no lease and little extra work. Simultaneous inputs behave like two people on one account: last write wins, and every `human-input` event names the viewer. The bot treats all of them the same way (outcome `unknown`).
+- **Security.** Anyone who can reach the port can act as the account: drop items, chat, log out, and send crafted bytes to the real server. The owner accepts this for a developer tool. Control is on whenever the monitor is on, and the CLI prints one notice at start (item 11). The allow-list and structural checks stay in the host anyway, because the browser sends untrusted bytes to the real server and a malformed packet could get the account dropped.
 - **Ground rules.** A person using the ordinary protocol is an ordinary player and needs no server change, but takeover is outside the agent loop. The documentation must say it is a debugging tool.
 - **Cipher lockstep.** Every client packet from a viewer must reach the host in order, or its stream cannot be decoded. A page reload starts a new stream.
 - **Logout from the viewer** ends the session under the bot. The bot already treats a server close as an observation.
@@ -235,7 +235,7 @@ Keep `npm run bot` as an alias. Treat a background `bot start/status/stop` as a 
 
 ### 11. Exposing the monitor to other people
 
-**Owner decision:** the monitor carries test-account data on a private server, so shared access is not a security concern. No banners, console warnings, tokens or host checks are planned. The rest of this section is the content for the documentation, so viewers know what they are seeing.
+**Owner decision:** this is a developer tool on a private server with disposable accounts, so exposure is not a major concern. No UI banners, tokens or host checks are planned. When the bot runs with `--monitor`, the CLI prints one notice at start, for example: `Character Monitor is open to anyone who can reach <address>: they can view and control this character.` The existing "read-only, no authentication" start line is no longer true and must change. Everything else is documentation, so viewers know what they are seeing.
 
 **What a viewer can see**
 
@@ -279,13 +279,13 @@ Settled by the owner:
 2. **Control:** the viewer's input is not gated; it drives the real character through the bot's session (item 9A).
 3. **Native size:** a fixed absolute 765×503 size for the game view, with no scaling.
 4. **Commands:** `runehive bot [--monitor] [--walk | --tree]` is accepted. `runehive monitor` stays the SQLite watcher.
-5. **Security:** not a concern for disposable accounts on the private server. No banners, console warnings or tokens. Document the exposure instead (item 11).
+5. **Security:** not a major concern for a developer tool. One CLI notice when the monitor starts that the character is open to anyone who can reach it. No UI banners or tokens. Document the rest (item 11).
+6. **Control:** on whenever the monitor is on, with several viewers able to act at once and no lease.
 
 Still open:
 
 1. Line tracking: accept API-call-level highlighting (option A) for now?
 2. Retain the last run's events after the bot stops, and for how long?
-3. Is control always available, or enabled by an explicit launch option? Single controller lease?
 
 ## Done when
 
