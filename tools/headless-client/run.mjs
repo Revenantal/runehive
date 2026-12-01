@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { createHostTransport, openHostSession } from '../../packages/headless-client/src/index.ts';
 import { withOptionalMonitor } from './optional-monitor.mjs';
 import { evidenceEvent, monitorPlayer } from './monitor-player.mjs';
+import { createInventoryLabels, loadClientDefinitions } from './inventory-labels.mjs';
 
 /** Runs one trusted script against one formal host-owned ordinary-player session. */
 export async function runFormalClient({
@@ -146,6 +147,20 @@ export async function runFormalClient({
               }
             };
             observePosition();
+            // Item names and container styles come from the client's own verified configuration;
+            // until they load, or if they fail, events carry ids only.
+            const labels = createInventoryLabels({
+              load: loadClientDefinitions({
+                source:
+                  services.assetSource ??
+                  (
+                    await import('../headless-experiment/client-assets-source.mjs')
+                  ).createClientAssetSource(gameHost),
+                checksums,
+                signal: AbortSignal.any([stop.signal, AbortSignal.timeout(30000)]),
+              }),
+            });
+            void labels.prepare();
             let evidenceLost = false;
             const observeEvidence = () => {
               if (evidenceLost) return;
@@ -164,7 +179,7 @@ export async function runFormalClient({
                   return;
                 }
                 for (const item of events) {
-                  const event = evidenceEvent(item);
+                  const event = evidenceEvent(item, labels);
                   if (event) notify('event', event);
                 }
               } catch {

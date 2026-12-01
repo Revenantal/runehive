@@ -1,5 +1,11 @@
+/** Adds the client's item name to event details when it is known. */
+function nameDetail(key, labels, id) {
+  const name = labels && id !== null ? labels.itemName(id) : null;
+  return name ? { [key]: name } : {};
+}
+
 /** Converts client-visible evidence to host-observed monitor events; the cause is not attributed. */
-export function evidenceEvent(item) {
+export function evidenceEvent(item, labels = null) {
   if (item.kind === 'message')
     return { type: 'message', name: 'game-message', details: { text: item.text } };
   if (item.kind === 'experience')
@@ -14,10 +20,13 @@ export function evidenceEvent(item) {
       name: 'slot-changed',
       details: {
         component: item.component,
+        ...(labels && { container: labels.container(item.component) }),
         slot: item.slot,
         beforeItem: item.before.item ?? -1,
+        ...nameDetail('beforeName', labels, item.before.item),
         beforeCount: item.before.count,
         afterItem: item.after.item ?? -1,
+        ...nameDetail('afterName', labels, item.after.item),
         afterCount: item.after.count,
       },
     };
