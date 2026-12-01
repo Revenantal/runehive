@@ -177,7 +177,7 @@ test('uses replayed scene only when an internal verifier explicitly accepts it',
   assert.equal((await movement).status, 'completed');
 });
 
-test('a player-zone change invalidates an active scene and gates follow-on movement', async () => {
+test('a player-zone change invalidates an active scene, then allows a freshly checked walk', async () => {
   const transport = fake();
   const signal = new AbortController().signal;
   const grid = { blocked: new Uint8Array(4096), edges: new Uint8Array(4096) };
@@ -211,11 +211,20 @@ test('a player-zone change invalidates an active scene and gates follow-on movem
     Uint8Array.from([(167 + cipher.nextInt) & 255, 0, crossed.length, ...crossed]),
   );
   assert.deepEqual(await movement, { status: 'unknown', reason: 'observation-invalidated' });
-  assert.equal((await opened.session.moveTo(destination, signal)).reason, 'action-unresolved');
-  assert.equal(transport.writes.length, 3);
+  const stop = new AbortController();
+  const next = opened.session.moveTo(destination, stop.signal);
+  await Promise.resolve();
+  assert.equal(transport.writes.length, 4, 'a new walk was planned from fresh evidence and sent');
+  stop.abort();
+  assert.equal((await next).status, 'unknown');
+  assert.equal(
+    (await opened.session.moveTo(destination, signal)).reason,
+    'action-unresolved',
+    'a cancelled walk stays gated',
+  );
 });
 
-test('a partially received player frame invalidates active movement before arrival', async () => {
+test('a partially received player frame invalidates active movement; a later observed arrival is not a completion', async () => {
   const transport = fake();
   const signal = new AbortController().signal;
   const grid = { blocked: new Uint8Array(4096), edges: new Uint8Array(4096) };
@@ -248,7 +257,11 @@ test('a partially received player frame invalidates active movement before arriv
   transport.receiver(Uint8Array.of((167 + cipher.nextInt) & 255));
   assert.deepEqual(await movement, { status: 'unknown', reason: 'observation-invalidated' });
   transport.receiver(Uint8Array.from([0, arrived.length, ...arrived]));
-  assert.equal((await opened.session.moveTo(destination, signal)).reason, 'action-unresolved');
+  // The earlier walk stays unknown; a new request for an observed tile sends nothing.
+  assert.deepEqual(await opened.session.moveTo(destination, signal), {
+    status: 'completed',
+    reason: 'already-observed-at-destination',
+  });
   assert.equal(transport.writes.length, 3);
 });
 

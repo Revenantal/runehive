@@ -211,17 +211,89 @@ test('a finished controller cannot settle or invalidate a later owner action', a
 });
 
 test('scene invalidation remains unknown even if arrival is reported simultaneously', async () => {
-  const { controller, invalidateScene } = fixture();
+  const { controller, invalidateScene, sent } = fixture();
   const action = controller.moveTo(destination, new AbortController().signal);
   await Promise.resolve();
   invalidateScene();
   controller.update({ status: 'known', tile: destination });
   assert.deepEqual(await action, { status: 'unknown', reason: 'observation-invalidated' });
   controller.update({ status: 'known', tile: destination });
+  // Without a fresh scene, the follow-on walk is refused before anything is sent.
   assert.equal(
     (await controller.moveTo(destination, new AbortController().signal)).reason,
-    'action-unresolved',
+    'scene-or-position-unavailable',
   );
+  assert.equal(sent.length, 1);
+});
+
+test('a walk may follow a mid-walk scene change once a fresh scene is checked, leaving the old outcome unknown', async () => {
+  let fresh = { isCurrent: () => true };
+  const sent = [];
+  const grid = { blocked: new Uint8Array(4096), edges: new Uint8Array(4096) };
+  let position = { status: 'known', tile: { x: 3201, z: 3201, level: 0 } };
+  const controller = new MovementController({
+    position: () => position,
+    scene: () => ({ origin: { x: 3200, z: 3200 }, level: 0, grid, ticket: fresh }),
+    async send(start, points) {
+      sent.push({ start, points });
+    },
+  });
+  const first = controller.moveTo(destination, new AbortController().signal);
+  await Promise.resolve();
+  const old = fresh;
+  fresh = { isCurrent: () => true };
+  old.isCurrent = () => false;
+  controller.update({ status: 'known', tile: { ...destination, x: 3202 } });
+  assert.deepEqual(await first, { status: 'unknown', reason: 'observation-invalidated' });
+  position = { status: 'known', tile: destination };
+  const next = controller.moveTo({ ...destination, z: 3202 }, new AbortController().signal);
+  await Promise.resolve();
+  assert.equal(sent.length, 2);
+  controller.update({ status: 'known', tile: { ...destination, z: 3202 } });
+  assert.deepEqual(await next, { status: 'completed', reason: 'arrival-observed' });
+});
+
+test('a scene change does not release a walk whose write failed or was cancelled', async () => {
+  for (const mode of ['failure', 'abort']) {
+    let current = { isCurrent: () => true };
+    let finish;
+    let fail;
+    const write = new Promise((resolve, reject) => {
+      finish = resolve;
+      fail = reject;
+    });
+    let sends = 0;
+    const abort = new AbortController();
+    const controller = new MovementController({
+      position: () => ({ status: 'known', tile: { x: 3201, z: 3201, level: 0 } }),
+      scene: () => ({
+        origin: { x: 3200, z: 3200 },
+        level: 0,
+        grid: { blocked: new Uint8Array(4096), edges: new Uint8Array(4096) },
+        ticket: current,
+      }),
+      send: () => {
+        sends++;
+        return write;
+      },
+    });
+    const action = controller.moveTo(destination, abort.signal);
+    const old = current;
+    current = { isCurrent: () => true };
+    old.isCurrent = () => false;
+    controller.update({ status: 'known', tile: { x: 3202, z: 3201, level: 0 } });
+    if (mode === 'failure') fail(new Error('write failed'));
+    else {
+      abort.abort();
+      finish();
+    }
+    assert.equal((await action).status, 'unknown');
+    assert.equal(
+      (await controller.moveTo(destination, new AbortController().signal)).reason,
+      'action-unresolved',
+    );
+    assert.equal(sends, 1);
+  }
 });
 
 test('human interruption leaves the old walk unknown but permits a new walk', async () => {

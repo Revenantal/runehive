@@ -30,7 +30,8 @@ export class MovementController {
   private awaitingSend = false;
   private pendingPosition: PositionObservation | null = null;
   private invalidation = 'observation-invalidated';
-  private humanInterrupted = false;
+  /** True only when evidence was lost after a settled write, not after a timeout or failed write. */
+  private supersedable = false;
 
   /** Uses one session's state and guarded packet writer. */
   constructor(adapters: MovementAdapters, gate: MovementGate = new MovementGate()) {
@@ -43,7 +44,7 @@ export class MovementController {
     const previous = this.gate.snapshot().status;
     if (
       previous === 'active' ||
-      (previous === 'unknown' && (!this.humanInterrupted || this.awaitingSend || this.notify))
+      (previous === 'unknown' && (!this.supersedable || this.awaitingSend || this.notify))
     )
       return { status: 'unknown', reason: 'action-unresolved' };
     if (signal.aborted) return { status: 'unknown', reason: 'cancelled-before-request' };
@@ -79,9 +80,9 @@ export class MovementController {
       latest.tile.level !== start.level
     )
       return { status: 'unknown', reason: 'state-changed-before-request' };
-    if (!this.gate.begin(destination, this.humanInterrupted))
+    if (!this.gate.begin(destination, this.supersedable))
       return { status: 'unknown', reason: 'action-unresolved' };
-    this.humanInterrupted = false;
+    this.supersedable = false;
     this.invalidation = 'observation-invalidated';
     this.activeTicket = scene.ticket;
     const waypoints = corners.map((corner) => ({
@@ -95,6 +96,7 @@ export class MovementController {
     } catch {
       this.awaitingSend = false;
       this.pendingPosition = null;
+      this.supersedable = false;
       this.gate.invalidate();
       return { status: 'unknown', reason: 'request-outcome-unknown' };
     }
@@ -102,6 +104,7 @@ export class MovementController {
     const pending = this.pendingPosition;
     this.pendingPosition = null;
     if (signal.aborted) {
+      this.supersedable = false;
       this.gate.invalidate();
       return { status: 'unknown', reason: 'deadline-or-cancellation' };
     }
@@ -125,6 +128,7 @@ export class MovementController {
       };
       /** Ends waiting without claiming that the game action was cancelled. */
       const abort = (): void => {
+        this.supersedable = false;
         this.gate.invalidate();
         wake();
       };
@@ -146,6 +150,8 @@ export class MovementController {
     // Another session has no ticket for this controller's prior or active action.
     if (!this.activeTicket) return;
     if (this.activeTicket && !this.activeTicket.isCurrent()) {
+      // A scene change after a settled write loses evidence but does not make a new walk unsafe.
+      if (this.gate.snapshot().status === 'active') this.supersedable = true;
       this.gate.invalidate();
       this.notify?.();
       return;
@@ -165,7 +171,7 @@ export class MovementController {
     if (!this.activeTicket) return;
     if (this.gate.snapshot().status === 'active') {
       this.invalidation = reason;
-      this.humanInterrupted = reason === 'human-input-observed';
+      this.supersedable = reason === 'human-input-observed';
     }
     this.gate.invalidate();
     this.notify?.();

@@ -17,6 +17,10 @@ Distinguish request submission, observed arrival, and a safe follow-on. Report t
 
 A viewer's input during a walk leaves that walk's outcome unknown. A later ordinary walk may supersede that specific unknown once the earlier write has settled and fresh position and scene evidence pass the usual checks. It is a new request, not proof that the earlier walk completed or that the server accepted either click. Other uncertain outcomes, including timeouts and failed writes, remain gated. The pinned server replaces its waypoint queue for accepted ordinary move clicks, but may refuse a click, so a new walk still needs its own observed arrival. Unknown interactions are not covered by this exception.
 
+### Scene changes during a settled walk
+
+The same exception applies when the scene evidence behind an in-flight walk is invalidated (a location change, zone refresh or incomplete frame arrives) after the walk's write has settled. Live evidence on 2026-12-01 showed a walk that was sent, invalidated about a second later and then observed at its destination, after which the loop stayed blocked as `action-unresolved` with nothing sent. The earlier walk stays `unknown / observation-invalidated`; a later walk needs a fresh scene ticket and an unchanged observed position, so it is planned from current evidence rather than the lost one. A timeout, cancellation or failed write does not become releasable by a later scene change, and a pending write still blocks every follow-on walk.
+
 ## Consequences
 
 The contract is achievable without server modification but does not promise a hazard-free world or server-side collision accuracy. Perception rules, refresh semantics, action recovery across sessions, map-information side channels, and validation against the actual running revision still need work before public movement is enabled. See [synchronization research](../research/headless-client/34-scene-synchronization.md) and the [action coordinator](../system/headless-client/engines/action-coordinator.md).
