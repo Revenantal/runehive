@@ -21,3 +21,9 @@ After the monitor was restarted with `--dev --debug --walk-loop --dev-grants`, i
 ## Follow-up
 
 Distinguish static and dynamic collision from unavailable coverage using narrowly scoped, host-only diagnostics or a synthetic reproduction; do not turn unobserved cells into walkable cells. Separately consider reporting an already-observed destination as completed before attempting a route: that would clarify the same-tile result but would not establish a safe route north or solve the failed outward walk. No server modification or direct game-state change was made.
+
+## Live check: a viewer click during a walk
+
+On 2026-12-01 a viewer click was forwarded while the walk loop's walk to `(3221, 3220)` was in flight (request sent at 21:27:24.850, click forwarded at 21:27:26.185). The monitor recorded that walk as `unknown / human-input-observed` with `requestSent: true`; the character was then observed moving to `(3222, 3222)` and `(3223, 3223)`, tiles the script had not requested. Two seconds later the loop sent a new walk, which was planned from the newly observed position and completed with `arrival-observed`, as did the following walk. The interrupted walk was never reported as completed.
+
+This confirms the human-interruption rule for one walk. It does not show that the server accepted either click, and it does not cover interactions, which remain gated. A scene change during a walk (`observation-invalidated`) was also seen live, followed by a successful walk, before the click test.
