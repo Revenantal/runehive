@@ -25,6 +25,7 @@
               Characters appear here automatically when started by the shared host.
             </p>
           </div>
+          <div id="replay-badge" class="replay-badge" hidden>HISTORY · view only</div>
         </div>
       </section>
       <aside class="status-panel" aria-label="Character status">
@@ -92,6 +93,25 @@
           ><code id="source" class="language-javascript">No script running</code></pre>
         </div>
       </aside>
+      <section id="timeline" class="timeline" aria-label="Replay timeline" hidden>
+        <span id="timeline-mode">LIVE</span>
+        <div id="timeline-track" class="timeline-track">
+          <input
+            id="timeline-position"
+            type="range"
+            aria-label="Replay time"
+            min="0"
+            max="0"
+            value="0"
+          />
+          <div id="timeline-tooltip" class="timeline-tooltip" role="tooltip" hidden></div>
+        </div>
+        <span id="timeline-time">—</span>
+        <button id="timeline-live" type="button" disabled>Live</button>
+        <span id="timeline-note" class="timeline-note" hidden
+          >History is view-only · events and status are live</span
+        >
+      </section>
       <section class="events-panel" aria-label="Session events">
         <div class="events-header">
           <h2>Events</h2>

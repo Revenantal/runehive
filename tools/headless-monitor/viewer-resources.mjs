@@ -29,18 +29,22 @@ export function createViewerResources({ mirror, gameHost, onAssetError = () => {
   });
   /** Checks only exact routes used by the viewer; the monitor handles everything else. */
   function accepts(url) {
+    if (typeof url !== 'string') return false;
+    const path = url.split('?')[0];
     return (
       [
         '/viewer',
         '/packets',
+        '/replay-info',
         '/renderer-bootstrap.mjs',
         '/mirror-socket.mjs',
+        '/viewer-synchronization.mjs',
         '/crc',
         '/client/client.js',
         '/client/ondemandworker.js',
         ...Object.keys(musicAssets),
-      ].includes(url) ||
-      /^\/(title|config|interface|media|textures|wordenc|sounds|versionlist)-?\d+$/.test(url)
+      ].includes(path) ||
+      /^\/(title|config|interface|media|textures|wordenc|sounds|versionlist)-?\d+$/.test(path)
     );
   }
   return Object.freeze({ accepts, handle });

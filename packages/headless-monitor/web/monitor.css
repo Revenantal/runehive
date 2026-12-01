@@ -21,6 +21,7 @@ main {
     'status status'
     'dev dev'
     'view script'
+    'timeline timeline'
     'events events';
   gap: 12px;
   padding: 12px;
@@ -203,6 +204,111 @@ h2 {
 }
 .scene iframe[hidden] {
   display: none;
+}
+.replay-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 5px 8px;
+  background: #241b12;
+  border: 1px solid #9a7549;
+  color: #f0d6a9;
+  font-size: 0.7rem;
+  pointer-events: none;
+}
+.replay-badge[hidden],
+.timeline[hidden],
+.timeline-note[hidden] {
+  display: none;
+}
+.timeline {
+  grid-area: timeline;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  background: #111;
+  border: 1px solid #444;
+  color: #ccc;
+  font-size: 0.7rem;
+}
+.timeline-track {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+.timeline-tooltip {
+  position: absolute;
+  bottom: 26px;
+  transform: translateX(-50%);
+  max-width: 320px;
+  padding: 7px 9px;
+  border: 1px solid #555;
+  background: #181818;
+  color: #ddd;
+  line-height: 1.4;
+  white-space: pre-line;
+  pointer-events: none;
+  z-index: 5;
+}
+.timeline-tooltip[hidden] {
+  display: none;
+}
+.timeline input {
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  margin: 0;
+  background: transparent;
+  cursor: crosshair;
+}
+.timeline input::-webkit-slider-runnable-track {
+  height: 5px;
+  border: 1px solid #555;
+  background: repeating-linear-gradient(90deg, #343434 0 1px, #171717 1px 12px);
+}
+.timeline input::-webkit-slider-thumb {
+  appearance: none;
+  width: 10px;
+  height: 15px;
+  margin-top: -6px;
+  border: 1px solid #ddd;
+  background: #aaa;
+}
+.timeline input::-moz-range-track {
+  height: 3px;
+  border: 1px solid #555;
+  background: repeating-linear-gradient(90deg, #343434 0 1px, #171717 1px 12px);
+}
+.timeline input::-moz-range-thumb {
+  width: 8px;
+  height: 13px;
+  border-radius: 0;
+  border: 1px solid #ddd;
+  background: #aaa;
+}
+.timeline input:focus-visible {
+  outline: 1px solid #aaa;
+  outline-offset: 3px;
+}
+.timeline button {
+  background: #111;
+  border: 1px solid #555;
+  color: #ddd;
+  font: inherit;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+.timeline button:disabled {
+  color: #666;
+  cursor: default;
+}
+.timeline-note {
+  margin: 4px 0 0;
+  color: #c9a477;
+  font-size: 0.7rem;
 }
 #scene-message {
   max-width: 360px;
@@ -445,6 +551,21 @@ pre {
   text-transform: uppercase;
   font-size: 0.65rem;
 }
+.event--seekable {
+  cursor: pointer;
+}
+.event--seekable .event-time {
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.event--seekable:hover,
+.event--seekable:focus-visible {
+  outline: 1px solid #777;
+  outline-offset: -1px;
+}
+.event--selected {
+  box-shadow: inset 3px 0 #c9a477;
+}
 /* Restrained row tints supplement the explicit level text. */
 .event--success {
   background: #161d18;
@@ -521,6 +642,7 @@ pre {
       'dev'
       'view'
       'script'
+      'timeline'
       'events';
     min-width: 789px;
   }

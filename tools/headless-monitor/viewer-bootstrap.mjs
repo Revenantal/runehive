@@ -1,10 +1,26 @@
 /* global document, EventSource, location */
 import { createMirrorSocket } from './mirror-socket.mjs';
+import { createViewerSynchronization } from './viewer-synchronization.mjs';
 
 const state = document.querySelector('#state');
+const syncMessage = document.querySelector('#sync-message');
+const progressBar = document.querySelector('#sync-progress');
+const canvas = document.querySelector('#canvas');
+const synchronization = createViewerSynchronization();
+/** Keeps a failed viewer masked instead of displaying a partial or stale replay. */
+function showUnavailable(message) {
+  synchronization.fail();
+  canvas.style.visibility = 'hidden';
+  state.hidden = false;
+  state.style.display = 'grid';
+  syncMessage.textContent = message;
+  progressBar.hidden = true;
+}
 // The worker connects only to the monitor's asset-only websocket proxy.
 const config = { host: `${location.host}/on-demand`, secured: location.protocol === 'https:' };
 const NativeWebSocket = globalThis.WebSocket;
+const moment = new URLSearchParams(location.search).get('at');
+const historical = moment !== null;
 /**
  * Carries the client's outgoing bytes to the monitor, in order, so the host can decode them
  * in lockstep. If the channel is lost the cipher cannot be resynchronized, so control stays off.
@@ -46,20 +62,26 @@ function createControl() {
     close: () => socket.close(),
   };
 }
-const control = createControl();
+// Historical clients never open the live input channel, even after catching up.
+const control = historical ? { send() {}, ready() {}, close() {} } : createControl();
 const mirror = createMirrorSocket({ onSend: (bytes) => control.send(bytes) });
 globalThis.WebSocket = mirror.WebSocket;
 let viewerClient = null;
-let live = false;
-let quietPolls = 0;
-// Input is forwarded only after the replay is delivered and the client has consumed it all;
-// earlier clicks would act on a scene the client has not finished reconstructing.
+// The marker and drained input buffer are the current catch-up heuristic, not proof that
+// client-side animations or asset loading have finished. Input stays gated until the same point.
 const readyWatch = setInterval(() => {
   const stream = viewerClient?.stream;
-  if (!live || !viewerClient?.ingame || !stream) return;
-  quietPolls = stream.available === 0 ? quietPolls + 1 : 0;
-  if (quietPolls >= 5) {
+  const result = synchronization.poll(viewerClient?.ingame === true, stream?.available);
+  if (result === 'synchronizing') {
+    const progress = synchronization.progress();
+    if (progress === null) progressBar.removeAttribute('value');
+    else progressBar.value = progress;
+  }
+  if (result === 'ready') {
     clearInterval(readyWatch);
+    state.hidden = true;
+    state.style.display = 'none';
+    canvas.style.visibility = 'visible';
     control.ready();
   }
 }, 100);
@@ -93,7 +115,7 @@ globalThis.__runehiveReady = (client) => {
       );
     if (globalThis.__runehiveMirrorState === 'connected' && !client.ingame) {
       globalThis.__runehiveMirrorState = 'unavailable';
-      state.textContent = 'Graphical client disconnected';
+      showUnavailable('Graphical client disconnected');
       mirror.stop();
     }
   }, 500);
@@ -101,29 +123,32 @@ globalThis.__runehiveReady = (client) => {
     .login('viewer', 'viewer', false)
     .then(() => {
       globalThis.__runehiveMirrorState = client.ingame ? 'connected' : 'unavailable';
-      state.textContent = client.ingame ? '' : 'Renderer login bootstrap failed';
+      if (!client.ingame) showUnavailable('Renderer login bootstrap failed');
     })
     .catch(() => {
       globalThis.__runehiveMirrorState = 'unavailable';
-      state.textContent = 'Renderer login bootstrap failed';
+      showUnavailable('Renderer login bootstrap failed');
     });
 };
-const events = new EventSource('/packets');
+const events = new EventSource(
+  historical ? `/packets?at=${encodeURIComponent(moment)}` : '/packets',
+);
 events.onmessage = (event) => {
   try {
     const message = JSON.parse(event.data);
     if (message.type === 'frame' && typeof message.data === 'string') {
       const decoded = atob(message.data);
       const bytes = Uint8Array.from(decoded, (character) => character.charCodeAt(0));
+      synchronization.frame(bytes.length);
       if (!mirror.push(bytes)) throw new Error('REPLAY_UNAVAILABLE');
     } else if (message.type === 'live') {
-      live = true;
+      synchronization.live();
     } else if (message.type === 'unavailable') {
       throw new Error('REPLAY_UNAVAILABLE');
     } else throw new Error('INVALID_REPLAY_EVENT');
   } catch {
     globalThis.__runehiveMirrorState = 'unavailable';
-    state.textContent = 'Renderer replay unavailable';
+    showUnavailable('Renderer replay unavailable');
     mirror.stop();
     events.close();
     control.close();
@@ -131,7 +156,7 @@ events.onmessage = (event) => {
 };
 events.onerror = () => {
   globalThis.__runehiveMirrorState = 'unavailable';
-  state.textContent = 'Renderer replay disconnected';
+  showUnavailable('Renderer replay disconnected');
   mirror.stop();
   events.close();
 };
@@ -140,7 +165,7 @@ try {
   new Client(1, true, true);
 } catch {
   globalThis.__runehiveMirrorState = 'unavailable';
-  state.textContent = 'Graphical client unavailable';
+  showUnavailable('Graphical client unavailable');
   mirror.stop();
   events.close();
 }

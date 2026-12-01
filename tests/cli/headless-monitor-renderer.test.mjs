@@ -144,6 +144,8 @@ test('viewer mode serves a same-origin asset-proxy bootstrap without changing ho
   });
   const page = await request(handle, '/viewer');
   assert.match(page.chunks[0].toString(), /<canvas/);
+  assert.match(page.chunks[0].toString(), /Synchronizing game state<\/span><progress/);
+  assert.match(page.chunks[0].toString(), /aria-label="Estimated synchronization progress"/);
   const module = await request(handle, '/renderer-bootstrap.mjs');
   assert.match(module.chunks[0].toString(), /location\.host.*on-demand/);
   assert.doesNotMatch(module.chunks[0].toString(), /fetch\('\/renderer-config'\)/);
@@ -194,4 +196,41 @@ test('music assets are served only when they match their pinned hash', async () 
   assert.equal(bad.status, 502);
   assert.deepEqual(reasons, ['RENDERER_ASSET_REVISION_MISMATCH']);
   assert.equal((await request(make(body), '/client/other.wasm')).status, 404);
+});
+
+test('historical replay emits only the selected prefix and never subscribes to live frames', async () => {
+  let subscribed = false;
+  const mirror = {
+    range: () => ({
+      start: 100,
+      end: 200,
+      packets: 2,
+      bytes: 2,
+      maxPackets: 65536,
+      maxBytes: 1024,
+    }),
+    snapshot: (at) => (at === 150 ? [Uint8Array.of(1)] : null),
+    subscribe: () => {
+      subscribed = true;
+      return () => {};
+    },
+  };
+  const handler = createRendererHandler({
+    mirror,
+    gameHost: '127.0.0.1',
+    fetchAsset: async () => Buffer.alloc(0),
+    viewerMode: true,
+  });
+  const info = await request(handler, '/replay-info');
+  assert.equal(JSON.parse(info.chunks[0].toString()).replay.start, 100);
+  const historical = await request(handler, '/packets?at=150');
+  assert.equal(historical.status, 200);
+  assert.deepEqual(
+    historical.chunks.map((chunk) => JSON.parse(chunk.toString().slice(6)).type),
+    ['frame', 'live'],
+  );
+  assert.equal(subscribed, false);
+  assert.equal((await request(handler, '/packets?at=bad')).status, 400);
+  assert.equal((await request(handler, '/packets?at=99')).status, 409);
+  historical.destroy();
 });

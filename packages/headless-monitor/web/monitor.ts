@@ -77,6 +77,18 @@ const viewState = element('#view-state');
 const viewDetail = element('#view-detail');
 const sceneMessage = element('#scene-message');
 const viewerScreen = element('#viewer-screen');
+const timeline = document.querySelector<HTMLElement>('#timeline');
+const timelinePosition = document.querySelector<HTMLInputElement>('#timeline-position');
+const timelineTooltip = document.querySelector<HTMLElement>('#timeline-tooltip');
+const timelineMode = document.querySelector<HTMLElement>('#timeline-mode');
+const timelineTime = document.querySelector<HTMLElement>('#timeline-time');
+const timelineLive = document.querySelector<HTMLButtonElement>('#timeline-live');
+const timelineNote = document.querySelector<HTMLElement>('#timeline-note');
+const replayBadge = document.querySelector<HTMLElement>('#replay-badge');
+let replayRange: { start: number; end: number } | null = null;
+let reviewAt: number | null = null;
+let draggingTimeline = false;
+let replayRequestBusy = false;
 const session = element('#session');
 const position = element('#position');
 const refreshRate = element('#refresh-rate');
@@ -245,11 +257,16 @@ function renderScriptControls(character: RunView | undefined): void {
   if (devTools) devTools.hidden = !character?.devGrantsEnabled;
   if (grantTarget) grantTarget.textContent = character?.label ?? 'current character';
   if (grantOpen)
-    grantOpen.disabled = !character || character.stopped || character.session !== 'active';
+    grantOpen.disabled =
+      reviewAt !== null || !character || character.stopped || character.session !== 'active';
   if (grantEvidence) grantEvidence.hidden = !character?.devGrantUsed;
   if (grantSubmit)
     grantSubmit.disabled =
-      grantBusy || !character || character.stopped || character.session !== 'active';
+      reviewAt !== null ||
+      grantBusy ||
+      !character ||
+      character.stopped ||
+      character.session !== 'active';
   if (!scriptChoice || !scriptStart || !scriptStop) return;
   const choices = character?.choices ?? [];
   scriptControls.hidden = choices.length === 0;
@@ -271,7 +288,11 @@ function renderScriptControls(character: RunView | undefined): void {
     if (character?.scriptName && choices.includes(character.scriptName))
       scriptChoice.value = character.scriptName;
   }
-  const live = character !== undefined && !character.stopped && character.session === 'active';
+  const live =
+    reviewAt === null &&
+    character !== undefined &&
+    !character.stopped &&
+    character.session === 'active';
   scriptChoice.disabled = !live || scriptRequestBusy;
   scriptStart.disabled = !live || scriptRequestBusy;
   scriptStop.disabled = !live || scriptRequestBusy || !character?.scriptName;
@@ -350,6 +371,106 @@ function applyEvents(value: Record<string, unknown>): boolean {
   view.droppedEvents = value.droppedEvents;
   return true;
 }
+/** Updates the in-memory replay bounds without moving a user's historical selection. */
+async function refreshReplayRange(): Promise<void> {
+  if (!connected || replayRequestBusy) return;
+  replayRequestBusy = true;
+  try {
+    const response = await fetch('/replay-info', { cache: 'no-store' });
+    const value: unknown = await response.json();
+    if (
+      !response.ok ||
+      !record(value) ||
+      !record(value.replay) ||
+      !Number.isSafeInteger(value.replay.start) ||
+      !Number.isSafeInteger(value.replay.end) ||
+      typeof value.replay.start !== 'number' ||
+      typeof value.replay.end !== 'number' ||
+      value.replay.start > value.replay.end
+    )
+      replayRange = null;
+    else replayRange = { start: value.replay.start, end: value.replay.end };
+  } catch {
+    replayRange = null;
+  } finally {
+    replayRequestBusy = false;
+    renderTimeline();
+    renderEvents();
+  }
+}
+/** Renders review state separately from the still-live character status and events. */
+function renderTimeline(): void {
+  if (!timeline || !timelinePosition || !timelineMode || !timelineTime || !timelineLive) return;
+  timeline.hidden = replayRange === null;
+  if (replayBadge) {
+    replayBadge.hidden = reviewAt === null;
+    if (reviewAt !== null) replayBadge.textContent = `HISTORY · ${clock(reviewAt)} local`;
+  }
+  if (timelineNote) {
+    timelineNote.hidden = reviewAt === null;
+    if (reviewAt !== null)
+      timelineNote.textContent = `Viewing replay through ${clock(reviewAt)} local · game view is read-only · events and status are live`;
+  }
+  timelineMode.textContent = reviewAt === null ? 'LIVE' : 'HISTORY';
+  timelineLive.disabled = reviewAt === null;
+  if (!replayRange) return;
+  timelinePosition.min = String(replayRange.start);
+  timelinePosition.max = String(replayRange.end);
+  if (!draggingTimeline) timelinePosition.value = String(reviewAt ?? replayRange.end);
+  timelineTime.textContent =
+    reviewAt === null && !draggingTimeline
+      ? 'Live'
+      : `${clock(Number(timelinePosition.value))} local`;
+}
+timelinePosition?.addEventListener('mousemove', (event: MouseEvent) => {
+  if (!timelinePosition || !timelineTooltip || !replayRange) return;
+  const bounds = timelinePosition.getBoundingClientRect();
+  if (bounds.width <= 0) return;
+  const fraction = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width));
+  const at = Math.round(replayRange.start + fraction * (replayRange.end - replayRange.start));
+  const events = runs.get(selected)?.events ?? [];
+  let nearest: MonitorEvent | undefined;
+  for (const item of events) {
+    if (!nearest || Math.abs(item.time - at) < Math.abs(nearest.time - at)) nearest = item;
+  }
+  const detail =
+    nearest && Math.abs(nearest.time - at) <= 5000
+      ? `\nNearest event (${clock(nearest.time)}): ${nearest.source} · ${nearest.type} · ${nearest.name}${Object.keys(nearest.details).length ? `\n${detailText(nearest.details).slice(0, 240)}` : ''}`
+      : '\nNo retained event within 5s';
+  timelineTooltip.textContent = `${clock(at)}${detail}`;
+  timelineTooltip.style.left = `${Math.max(0, Math.min(bounds.width, event.clientX - bounds.left))}px`;
+  timelineTooltip.hidden = false;
+});
+timelinePosition?.addEventListener('mouseleave', () => {
+  if (timelineTooltip) timelineTooltip.hidden = true;
+});
+timelinePosition?.addEventListener('input', () => {
+  draggingTimeline = true;
+  renderTimeline();
+});
+/** Opens a read-only replay prefix when the requested moment is still retained. */
+function seekReplay(at: number): void {
+  if (!replayRange || !Number.isSafeInteger(at) || at < replayRange.start || at > replayRange.end)
+    return;
+  const character = runs.get(selected);
+  if (!character || character.stopped || character.renderer !== 'available') return;
+  reviewAt = at;
+  viewerScreen.setAttribute('src', `/viewer?at=${at}`);
+  renderedEventsKey = '';
+  render();
+}
+timelinePosition?.addEventListener('change', () => {
+  draggingTimeline = false;
+  if (timelinePosition) seekReplay(Number(timelinePosition.value));
+});
+timelineLive?.addEventListener('click', () => {
+  reviewAt = null;
+  renderedEventsKey = '';
+  viewerScreen.setAttribute('src', '/viewer');
+  render();
+});
+setInterval(() => void refreshReplayRange(), 5000);
+
 /** Formats an observed coordinate without assuming its location name. */
 function tile(value: Readonly<{ x: number; z: number; level: number }>): string {
   return `${value.x}, ${value.z} · level ${value.level}`;
@@ -411,6 +532,9 @@ function renderEvents(): void {
   const key = JSON.stringify([
     selected,
     all.at(-1)?.sequence ?? 0,
+    replayRange?.start ?? null,
+    replayRange?.end ?? null,
+    reviewAt,
     textFilter.value,
     [...hiddenTypes],
     [...hiddenLevels],
@@ -441,6 +565,27 @@ function renderEvents(): void {
     for (const event of shown) {
       const row = document.createElement('tr');
       row.className = `event event--${event.level}`;
+      const seekable =
+        replayRange !== null &&
+        event.time >= replayRange.start &&
+        event.time <= replayRange.end &&
+        !view?.stopped &&
+        view?.renderer === 'available';
+      if (seekable) {
+        row.className += ' event--seekable';
+        if (event.time === reviewAt) row.className += ' event--selected';
+        row.tabIndex = 0;
+        row.setAttribute('role', 'button');
+        row.setAttribute('aria-label', `Review ${event.name} at ${clock(event.time)} local`);
+        row.title = 'Review the replay through this event time';
+        row.addEventListener('click', () => seekReplay(event.time));
+        row.addEventListener('keydown', (key: KeyboardEvent) => {
+          if (key.key === 'Enter' || key.key === ' ') {
+            key.preventDefault();
+            seekReplay(event.time);
+          }
+        });
+      } else row.title = 'This event is outside the available replay';
       const cells = [
         ['event-time', clock(event.time)],
         ['event-level', event.level],
@@ -522,6 +667,7 @@ function render(): void {
   if (!available) refreshRate.textContent = '—';
   scriptName.textContent = character?.scriptName || '—';
   renderScriptControls(character);
+  renderTimeline();
   const sourceText = character?.source || 'No script running';
   if (renderedSource !== `${selected}:${character?.hash}:${sourceText.length}`) {
     renderedSource = `${selected}:${character?.hash}:${sourceText.length}`;
@@ -571,6 +717,7 @@ const stream = new EventSource('/events');
 stream.onopen = () => {
   connection.textContent = 'Connected';
   connection.dataset.state = 'connected';
+  void refreshReplayRange();
 };
 stream.onerror = () => {
   connected = false;

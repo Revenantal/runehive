@@ -91,6 +91,7 @@ test('browser applies incremental updates, filters events and keeps stopped runs
     document,
     EventSource,
     setTimeout: () => 1,
+    setInterval: () => 1,
     clearTimeout: () => {},
     window: {
       addEventListener(name, handler) {
@@ -277,6 +278,7 @@ test('script picker tracks running script but preserves a pending choice', async
     document,
     EventSource,
     setTimeout: () => 1,
+    setInterval: () => 1,
     clearTimeout: () => {},
     window: { addEventListener() {}, location: { origin: 'http://localhost' } },
   });
@@ -310,6 +312,94 @@ test('script picker tracks running script but preserves a pending choice', async
   publisher.setScript({ name: 'walk-loop.mjs', source: 'walk' });
   update();
   assert.equal(nodes.get('#script-choice').value, 'walk-loop.mjs');
+  finish();
+  await task;
+  monitor.close();
+});
+
+test('timeline seeks a read-only historical viewer and returns to live', async () => {
+  let now = 2000;
+  const monitor = createHeadlessMonitor({ now: () => now });
+  const response = new Response();
+  const script = new Response();
+  monitor.handle({ method: 'GET', url: '/monitor.js' }, script);
+  monitor.handle({ method: 'GET', url: '/events' }, response);
+  const nodes = new Map();
+  const document = {
+    querySelector(key) {
+      if (!nodes.has(key)) nodes.set(key, node());
+      return nodes.get(key);
+    },
+    createElement: node,
+  };
+  let stream;
+  let tick;
+  class EventSource {
+    constructor() {
+      stream = this;
+    }
+  }
+  runInNewContext(script.body.toString(), {
+    document,
+    EventSource,
+    fetch: async () => ({ ok: true, json: async () => ({ replay: { start: 1000, end: 3000 } }) }),
+    setTimeout: () => 1,
+    setInterval: (callback) => {
+      tick = callback;
+      return 1;
+    },
+    clearTimeout: () => {},
+    window: { addEventListener() {}, location: { origin: 'http://localhost' } },
+  });
+  let publisher;
+  let finish;
+  const task = monitor.runCharacter(
+    {
+      id: 'bot',
+      label: 'Bot',
+      script: { name: 'idle.mjs', source: 'idle' },
+      scriptChoices: ['idle.mjs'],
+    },
+    (p) => {
+      publisher = p;
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    },
+  );
+  publisher.setSession('active');
+  publisher.setViewerAvailable();
+  publisher.event({ type: 'message', name: 'sample-event' });
+  now = 4000;
+  publisher.event({ type: 'message', name: 'outside-range' });
+  let delivered = 0;
+  while (delivered < response.chunks.length)
+    stream.onmessage({ data: response.chunks[delivered++].slice(6) });
+  tick();
+  await new Promise((resolve) => setImmediate(resolve));
+  const position = nodes.get('#timeline-position');
+  assert.equal(nodes.get('#timeline').hidden, false);
+  position.value = '2000';
+  position.handlers.input();
+  position.handlers.change();
+  assert.equal(nodes.get('#viewer-screen')['attr:src'], '/viewer?at=2000');
+  assert.equal(nodes.get('#timeline-mode').textContent, 'HISTORY');
+  assert.equal(nodes.get('#script-start').disabled, true);
+  nodes.get('#timeline-live').handlers.click();
+  assert.equal(nodes.get('#viewer-screen')['attr:src'], '/viewer');
+  assert.equal(nodes.get('#timeline-mode').textContent, 'LIVE');
+  const eventRow = rows(nodes).find((row) => row.className.includes('event--seekable'));
+  assert.ok(eventRow);
+  const unavailable = rows(nodes).find((row) => cells(row).includes('outside-range'));
+  assert.equal(unavailable.handlers.click, undefined);
+  eventRow.handlers.click();
+  assert.equal(nodes.get('#viewer-screen')['attr:src'], '/viewer?at=2000');
+  assert.match(nodes.get('#replay-badge').textContent, /^HISTORY · .* local$/);
+  assert.match(
+    nodes.get('#timeline-note').textContent,
+    /Viewing replay through .*events and status are live/,
+  );
+  assert.ok(rows(nodes).some((row) => row.className.includes('event--selected')));
   finish();
   await task;
   monitor.close();

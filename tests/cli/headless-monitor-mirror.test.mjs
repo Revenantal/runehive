@@ -208,3 +208,33 @@ test('rejects invalid seeds and limits without opening any transport', () => {
   assert.throws(() => createMirrorTransport(transport, client, 0), /INVALID_MIRROR_LIMIT/);
   assert.equal(transport.closed, false);
 });
+
+test('timestamped replay snapshots are bounded prefixes, copied and invalidated with replay', async () => {
+  const original = fake();
+  let time = 1000;
+  const mirror = createMirrorTransport(original, client, 1000, { now: () => time });
+  await begin(mirror);
+  const cipher = sourceCipher();
+  original.receive(encode(cipher, 231, Uint8Array.of(1, 2, 3, 4)));
+  time = 2000;
+  original.receive(encode(cipher, 161, Uint8Array.of(9, 10)));
+  assert.deepEqual(mirror.range(), {
+    start: 1000,
+    end: 2000,
+    packets: 2,
+    bytes: 9,
+    maxPackets: 65536,
+    maxBytes: 1000,
+  });
+  const first = mirror.snapshot(1000);
+  assert.equal(first.length, 1);
+  first[0].fill(0);
+  const again = mirror.snapshot(1000);
+  assert.notDeepEqual([...first[0]], [...again[0]]);
+  assert.equal(mirror.snapshot(2000).length, 2);
+  assert.equal(mirror.snapshot(999), null);
+  assert.equal(mirror.snapshot(2001), null);
+  original.fail();
+  assert.equal(mirror.range(), null);
+  assert.equal(mirror.snapshot(1000), null);
+});

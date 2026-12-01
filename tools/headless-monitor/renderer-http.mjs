@@ -20,10 +20,17 @@ export const musicAssets = Object.freeze({
 });
 const bootstrap = readFileSync(new URL('./renderer-bootstrap.mjs', import.meta.url));
 const viewerBootstrap = readFileSync(new URL('./viewer-bootstrap.mjs', import.meta.url));
+const viewerSynchronization = readFileSync(
+  new URL('./viewer-synchronization.mjs', import.meta.url),
+);
 const clientLicense = readFileSync(new URL('./LOSTCITY-LICENSE', import.meta.url), 'utf8');
 const socketModule = readFileSync(new URL('./mirror-socket.mjs', import.meta.url));
 const page = Buffer.from(
   '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000}canvas{display:block}#state{position:absolute;color:white}</style></head><body><div id="state">Loading renderer…</div><canvas id="canvas" width="765" height="503"></canvas><script type="module" src="/renderer-bootstrap.mjs"></script></body></html>',
+);
+
+const viewerPage = Buffer.from(
+  '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000}canvas{display:block;visibility:hidden}#state{position:absolute;inset:0;display:grid;place-items:center;background:#090909;color:#ddd;font:14px monospace}#sync-content{display:grid;justify-items:center;gap:14px}#sync-progress{width:240px;height:8px;accent-color:#aaa}</style></head><body><div id="state" role="status"><div id="sync-content"><span id="sync-message">Synchronizing game state</span><progress id="sync-progress" max="100" aria-label="Estimated synchronization progress"></progress></div></div><canvas id="canvas" width="765" height="503"></canvas><script type="module" src="/renderer-bootstrap.mjs"></script></body></html>',
 );
 
 /** Patches only the verified pinned client bundle, refusing any unfamiliar revision. */
@@ -61,7 +68,13 @@ export function createRendererHandler({
   const config = Buffer.from(JSON.stringify({ host, secured: false }));
   let packetViewers = 0;
   /** Pipes an ordered replay to the isolated renderer with bounded backpressure. */
-  function packets(response) {
+  function packets(response, at = null) {
+    const snapshot = at === null ? null : mirror.snapshot?.(at);
+    if (at !== null && !snapshot) {
+      response.writeHead(409);
+      response.end('Replay moment unavailable');
+      return;
+    }
     if (packetViewers >= maxPacketViewers) {
       response.writeHead(503);
       response.end();
@@ -121,15 +134,21 @@ export function createRendererHandler({
     });
     response.once('close', end);
     response.once('error', end);
-    unsubscribe = mirror.subscribe((event) => {
-      if (event.type === 'unavailable') {
-        end();
-        return;
-      }
+    const sendFrame = (bytes) =>
       send(
-        `data: ${JSON.stringify({ type: 'frame', data: Buffer.from(event.bytes).toString('base64') })}\n\n`,
+        `data: ${JSON.stringify({ type: 'frame', data: Buffer.from(bytes).toString('base64') })}\n\n`,
       );
-    });
+    if (snapshot) {
+      for (const frame of snapshot) sendFrame(frame);
+    } else {
+      unsubscribe = mirror.subscribe((event) => {
+        if (event.type === 'unavailable') {
+          end();
+          return;
+        }
+        sendFrame(event.bytes);
+      });
+    }
     // The marker follows the whole replay, telling a viewer it is now receiving live packets.
     if (viewerMode) send('data: {"type":"live"}\n\n');
     if (ended) unsubscribe();
@@ -150,14 +169,29 @@ export function createRendererHandler({
       response.end();
       return;
     }
-    const path = request.url;
+    const url = new URL(request.url, 'http://localhost');
+    const path = url.pathname;
+    if (viewerMode && path === '/replay-info') {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ replay: mirror.range?.() ?? null }));
+      return;
+    }
     if (path === '/packets') {
-      packets(response);
+      const at = url.searchParams.get('at');
+      if (
+        at !== null &&
+        (!viewerMode || !/^\d{1,16}$/.test(at) || !Number.isSafeInteger(Number(at)))
+      ) {
+        response.writeHead(400);
+        response.end('Invalid replay moment');
+        return;
+      }
+      packets(response, at === null ? null : Number(at));
       return;
     }
     if (path === '/' || (viewerMode && path === '/viewer')) {
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      response.end(page);
+      response.end(viewerMode ? viewerPage : page);
       return;
     }
     if (path === '/renderer-config') {
@@ -165,14 +199,20 @@ export function createRendererHandler({
       response.end(config);
       return;
     }
-    if (path === '/renderer-bootstrap.mjs' || path === '/mirror-socket.mjs') {
+    if (
+      path === '/renderer-bootstrap.mjs' ||
+      path === '/mirror-socket.mjs' ||
+      (viewerMode && path === '/viewer-synchronization.mjs')
+    ) {
       response.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
       response.end(
         path === '/renderer-bootstrap.mjs'
           ? viewerMode
             ? viewerBootstrap
             : bootstrap
-          : socketModule,
+          : path === '/viewer-synchronization.mjs'
+            ? viewerSynchronization
+            : socketModule,
       );
       return;
     }

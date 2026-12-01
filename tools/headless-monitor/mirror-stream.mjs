@@ -25,6 +25,9 @@ export function createMirrorTransport(
   let state = 'waiting';
   let total = 0;
   let frames = [];
+  let frameTimes = [];
+  const now = options.now ?? Date.now;
+  if (typeof now !== 'function') throw new Error('INVALID_MIRROR_CLOCK');
   let decoder;
   let viewerCipher;
   const subscribers = new Set();
@@ -33,6 +36,7 @@ export function createMirrorTransport(
     if (state === 'unavailable') return;
     state = 'unavailable';
     frames = [];
+    frameTimes = [];
     total = 0;
     client.fill(0);
     serverSeed?.fill(0);
@@ -74,6 +78,9 @@ export function createMirrorTransport(
           invalidate();
           return;
         }
+        const time = now();
+        if (!Number.isSafeInteger(time) || time < 0) throw new Error('INVALID_MIRROR_CLOCK');
+        frameTimes.push(Math.max(frameTimes.at(-1) ?? 0, time));
         frames.push(bytes);
         total += bytes.length;
         for (const subscriber of subscribers) {
@@ -137,6 +144,33 @@ export function createMirrorTransport(
     transport: Object.freeze(wrapped),
     /** Returns the availability of a complete, ordered replay. */
     status: () => state,
+    /** Describes the retained replay without exposing packet content. */
+    range() {
+      if (state !== 'recording' || frames.length === 0) return null;
+      return {
+        start: frameTimes[0],
+        end: frameTimes.at(-1),
+        packets: frames.length,
+        bytes: total,
+        maxPackets: 65536,
+        maxBytes,
+      };
+    },
+    /** Returns a bounded detached prefix ending at an observed host timestamp. */
+    snapshot(at) {
+      if (
+        !Number.isSafeInteger(at) ||
+        state !== 'recording' ||
+        frames.length === 0 ||
+        at < frameTimes[0] ||
+        at > frameTimes.at(-1)
+      )
+        return null;
+      const result = [];
+      for (let i = 0; i < frames.length && frameTimes[i] <= at; i++)
+        result.push(Uint8Array.from(frames[i]));
+      return result;
+    },
     /** Delivers replay then live frames to one trusted host-side consumer. */
     subscribe(subscriber) {
       if (typeof subscriber !== 'function') throw new Error('INVALID_MIRROR_SUBSCRIBER');

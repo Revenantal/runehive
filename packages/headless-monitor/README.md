@@ -47,6 +47,12 @@ Debug grants are off by default. To enable them, provide `RUNEHIVE_DEV_ACCOUNT` 
 
 Open **Dev tools → Give item**, then enter the server's internal item name (lowercase letters, digits and underscores) and count. The dialog shows the current bot account as the target. The target is always the current bot account. Trusted sample scripts receive `player.devGive(item, count)` only when the flag is enabled; agents must never be given this capability. Each attempt is recorded as `dev-grant`, and permanently marks that run as not clean agent evidence. `submitted` means the command was written, **not** that the server accepted it or that an item appeared; inspect separate inventory events. A failed or interrupted request may have an unknown outcome; do not automatically retry. No destroy, level or experience setting is provided.
 
+## Replay timeline
+
+The timeline below the game view and above Events covers the current session's in-memory server-packet replay. Hover the track to see the monitor time and the nearest retained event within five seconds; the association is temporal, not proof of causation. Drag and release the handle, or click a seekable event row, to reconstruct a historical view through that monitor timestamp. Events outside the available replay cannot be selected. Choose **Live** to return. Historical viewers never connect to the character-control channel. Script and debug-grant buttons are disabled while reviewing, but the status bar and Events table still show the live session.
+
+Each seek restarts the viewer and may take time to synchronize. The displayed history is what the viewer client received, not ground truth. Nothing is persisted: the replay disappears on session end, protocol failure or overflow, and the current bounds are 8 MiB or 65,536 packets, whichever is reached first. Long histories, replay retention, and exact visual synchronization remain under investigation.
+
 ## Choosing a script
 
 With `--monitor` the bot stays logged in until the host stops it, and the Script panel has a picker with **Start** and **Stop**. The choices are the committed sample scripts in `tools/headless-client/scripts/` (`idle.mjs`, `walk.mjs`, `walk-loop.mjs`, `tree.mjs`), listed by name in `script-catalogue.mjs`; nothing can be uploaded or named from the browser, and a request for any other name is refused. A viewer's request is a same-origin `POST /script` with a JSON body `{"action":"start","script":"walk.mjs"}` or `{"action":"stop"}`.
