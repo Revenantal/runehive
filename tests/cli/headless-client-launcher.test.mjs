@@ -230,6 +230,13 @@ test('CLI defaults to the walking loop and offers an explicit idle mode', () => 
   assert.equal(parseBotArguments(['--idle']).walkLoop, false);
   assert.equal(parseBotArguments(['--walk']).walkLoop, false);
   assert.equal(parseBotArguments(['--tree']).walkLoop, false);
+  assert.equal(parseBotArguments([]).debugEnabled, false);
+  assert.equal(parseBotArguments(['--dev']).monitorEnabled, true);
+  assert.equal(parseBotArguments(['--dev', '--debug']).debugEnabled, true);
+  assert.equal(parseBotArguments(['--dev', '--debug']).devGrants, false);
+  assert.equal(parseBotArguments(['--monitor', '--debug']).debugEnabled, true);
+  assert.throws(() => parseBotArguments(['--debug']), /INVALID_BOT_ARGUMENTS/);
+  assert.throws(() => parseBotArguments(['--dev', '--monitor']), /INVALID_BOT_ARGUMENTS/);
   assert.throws(() => parseBotArguments(['--idle', '--walk-loop']), /INVALID_BOT_ARGUMENTS/);
 });
 

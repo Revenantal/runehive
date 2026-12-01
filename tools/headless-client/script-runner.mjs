@@ -7,7 +7,7 @@ const stopGraceMs = 10000;
  * Stopping a script only aborts its signal; the session stays logged in and idle. A walk already
  * sent to the server may still complete, and the aborted action's outcome is reported as unknown.
  */
-export function createScriptRunner({ player, load, notify, signal, graceMs = stopGraceMs }) {
+export function createScriptRunner({ player, load, notify, signal, debug, graceMs = stopGraceMs }) {
   let current = null;
   let stuck = false;
   // Requests are handled strictly one after another so a start and a stop cannot interleave.
@@ -49,14 +49,37 @@ export function createScriptRunner({ player, load, notify, signal, graceMs = sto
     signal.addEventListener('abort', forward, { once: true });
     if (signal.aborted) controller.abort();
     const entry = { name, controller, requestedBy: null, done: null };
+    current = entry;
+    notify('setScript', { name, source: loaded.source });
+    let debuggerSession;
+    if (debug) {
+      try {
+        debuggerSession = await debug({
+          url: loaded.url,
+          source: loaded.source,
+          onSnapshot: (snapshot) => {
+            if (current === entry)
+              notify('setDebug', {
+                status: 'active',
+                line: snapshot.line,
+                variables: JSON.stringify(snapshot.locals, null, 2),
+              });
+          },
+        });
+        notify('setDebug', { status: 'active', line: null, variables: '' });
+      } catch {
+        notify('setDebug', { status: 'unavailable', line: null, variables: '' });
+      }
+    }
     entry.done = (async () => {
       try {
-        await loaded.run(player, controller.signal);
+        if (!controller.signal.aborted) await loaded.run(player, controller.signal);
         if (current === entry && !controller.signal.aborted)
           record('script-ended', name, 'bot', 'info', { reason: 'returned' });
       } catch {
         record('script-failed', name, 'bot', 'error');
       } finally {
+        debuggerSession?.close();
         signal.removeEventListener('abort', forward);
         if (current === entry) {
           current = null;
@@ -64,8 +87,6 @@ export function createScriptRunner({ player, load, notify, signal, graceMs = sto
         }
       }
     })();
-    current = entry;
-    notify('setScript', { name, source: loaded.source });
     record('script-started', name, source);
     return { done: entry.done };
   }

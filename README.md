@@ -54,6 +54,7 @@ A developer tool that shows what the bot is doing: the live game view, the runni
 
 ```sh
 npm run bot -- --monitor       # then open http://127.0.0.1:4310/
+npm run bot -- --dev --debug   # monitor with opt-in script tracing (can slow execution)
 npm run experiment:monitor:demo
 ```
 

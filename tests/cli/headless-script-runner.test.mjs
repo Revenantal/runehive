@@ -135,3 +135,72 @@ test('only committed sample scripts load', async () => {
   for (const bad of ['../run.mjs', 'run.mjs', '', 'walk.mjs/../x', 5, undefined])
     await assert.rejects(loadSampleScript(bad), /UNKNOWN_SCRIPT/);
 });
+
+test('debugger snapshots stop with the script and failed setup does not prevent gameplay', async () => {
+  const notes = [];
+  const callbacks = [];
+  let closed = 0;
+  const runner = createScriptRunner({
+    player: {},
+    load: fakeScripts([]),
+    signal: new AbortController().signal,
+    notify: (method, value) => notes.push([method, value]),
+    debug: async ({ onSnapshot }) => {
+      callbacks.push(onSnapshot);
+      return {
+        close() {
+          closed++;
+        },
+      };
+    },
+  });
+  await runner.start('walk.mjs');
+  callbacks[0]({ line: 1, locals: { start: 3 } });
+  assert.equal(notes.at(-1)[1].variables, '{\n  "start": 3\n}');
+  await runner.stop();
+  const length = notes.length;
+  callbacks[0]({ line: 1, locals: { start: 4 } });
+  assert.equal(notes.length, length);
+  assert.equal(closed, 1);
+
+  const failed = createScriptRunner({
+    player: {},
+    load: fakeScripts([]),
+    signal: new AbortController().signal,
+    notify: (method, value) => notes.push([method, value]),
+    debug: async () => {
+      throw new Error('debugger unavailable');
+    },
+  });
+  await failed.start('walk.mjs');
+  assert.equal(failed.running(), 'walk.mjs');
+  assert.ok(
+    notes.some(([method, value]) => method === 'setDebug' && value.status === 'unavailable'),
+  );
+  await failed.stop();
+});
+
+test('abort during debugger setup does not start the script', async () => {
+  const parent = new AbortController();
+  const log = [];
+  let finishSetup;
+  const runner = createScriptRunner({
+    player: {},
+    load: fakeScripts(log),
+    signal: parent.signal,
+    notify() {},
+    debug: () =>
+      new Promise((resolve) => {
+        finishSetup = resolve;
+      }),
+  });
+  const starting = runner.start('walk.mjs');
+  await new Promise((resolve) => setImmediate(resolve));
+  parent.abort();
+  finishSetup({ close() {} });
+  await (
+    await starting
+  ).done;
+  assert.deepEqual(log, []);
+  assert.equal(runner.running(), null);
+});

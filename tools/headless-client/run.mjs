@@ -11,6 +11,7 @@ import { sendDevGrant } from './dev-grant.mjs';
 /** Runs one trusted script against one formal host-owned ordinary-player session. */
 export async function runFormalClient({
   monitorEnabled = false,
+  debugEnabled = false,
   devGrants = false,
   walk = false,
   walkLoop = false,
@@ -18,6 +19,7 @@ export async function runFormalClient({
   env = process.env,
   services = {},
 } = {}) {
+  if (debugEnabled && !monitorEnabled) throw new Error('DEBUG_REQUIRES_MONITOR');
   const fetcher = services.fetcher ?? fetch;
   const connect = services.connect ?? net.createConnection;
   const makeTransport = services.makeTransport ?? createHostTransport;
@@ -75,6 +77,7 @@ export async function runFormalClient({
           sourceUrl: new URL(`./scripts/${scriptFile}`, import.meta.url),
           scriptChoices: scriptNames,
           devGrantsEnabled: devGrants,
+          debugEnabled,
           characterLabel: account,
           gameHost,
           bind,
@@ -287,6 +290,10 @@ export async function runFormalClient({
             load: loadScript,
             notify,
             signal: stop.signal,
+            debug: debugEnabled
+              ? (services.createDebugger ??
+                (await import('./script-debugger.mjs')).createScriptDebugger)
+              : undefined,
           });
           // Viewers choose among the fixed sample scripts; stopping leaves the bot logged in.
           notify('setScriptControl', async (action, name) => {

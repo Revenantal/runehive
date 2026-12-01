@@ -9,3 +9,13 @@ test('JavaScript highlighting escapes markup and includes syntax tokens', () => 
   assert.match(html, /&lt;img/);
   assert.doesNotMatch(html, /<img/i);
 });
+
+test('variable panel has a wide layout and a narrow stacked fallback', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const html = await readFile(new URL('../web/index.html', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../web/monitor.css', import.meta.url), 'utf8');
+  assert.match(html, /id="debug-variables"[^>]*aria-label="Script variables"/);
+  assert.match(css, /'view variables script'/);
+  assert.match(css, /'variables variables'/);
+  assert.match(css, /@media \(min-width: 1450px\)/);
+});

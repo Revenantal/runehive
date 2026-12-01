@@ -26,6 +26,12 @@ type RunView = {
   stopped: boolean;
   devGrantsEnabled: boolean;
   devGrantUsed: boolean;
+  debug: {
+    enabled: boolean;
+    status: 'off' | 'idle' | 'active' | 'unavailable';
+    line: number | null;
+    variables: string;
+  };
   droppedEvents: number;
   scriptName: string;
   hash: string;
@@ -72,6 +78,12 @@ function filterInput(): HTMLInputElement {
 }
 const selector = characterSelector();
 const connection = element('#connection');
+const modeDev = element('#mode-dev');
+const modeDebug = element('#mode-debug');
+const modeGrants = element('#mode-grants');
+const scriptDebug = element('#script-debug');
+const debugVariables = element('#debug-variables');
+const debugValues = element('#debug-values');
 const viewerCount = element('#viewer-count');
 const viewState = element('#view-state');
 const viewDetail = element('#view-detail');
@@ -128,7 +140,9 @@ let viewerRun = '';
 let fpsTimeout: ReturnType<typeof setTimeout> | undefined;
 let renderedEventsKey = '';
 let renderedSource = '';
+let followedLine = '';
 let renderedChoices = '';
+let renderedVariables = '';
 let renderedRunningScript = '';
 let scriptRequestBusy = false;
 // Position events fire on every movement, so they start hidden; every type can be toggled.
@@ -222,6 +236,20 @@ function applyState(value: Record<string, unknown>): boolean {
     else return false;
     const checkedLast = item.lastKnown === null ? null : readTile(item.lastKnown);
     if (item.lastKnown !== null && !checkedLast) return false;
+    const debug = item.debug;
+    if (
+      !record(debug) ||
+      typeof debug.enabled !== 'boolean' ||
+      (debug.status !== 'off' &&
+        debug.status !== 'idle' &&
+        debug.status !== 'active' &&
+        debug.status !== 'unavailable') ||
+      (debug.line !== null &&
+        (typeof debug.line !== 'number' || !Number.isSafeInteger(debug.line) || debug.line < 1)) ||
+      typeof debug.variables !== 'string' ||
+      debug.variables.length > 2000
+    )
+      return false;
     const choices = Array.isArray(script.choices) ? script.choices : [];
     if (choices.length > 32 || choices.some((choice) => typeof choice !== 'string')) return false;
     const key = `${item.id}#${item.run}`;
@@ -237,6 +265,12 @@ function applyState(value: Record<string, unknown>): boolean {
       stopped: item.stopped,
       devGrantsEnabled: item.devGrantsEnabled === true,
       devGrantUsed: item.devGrantUsed === true,
+      debug: {
+        enabled: debug.enabled,
+        status: debug.status,
+        line: debug.line,
+        variables: debug.variables,
+      },
       droppedEvents: item.droppedEvents,
       scriptName: script.name,
       hash: script.hash,
@@ -606,6 +640,46 @@ function renderEvents(): void {
   }
   scroller.scrollTop = scrollTop;
 }
+/** Renders bounded JSON snapshots as text-only tokens, preserving whitespace and escapes. */
+function renderVariables(value: string): void {
+  if (renderedVariables === value) return;
+  renderedVariables = value;
+  const pattern =
+    /"(?:\\.|[^"\\])*"\s*(?=:)|"(?:\\.|[^"\\])*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|\b(?:true|false|null)\b|[{}[\],:]/g;
+  const nodes: HTMLElement[] = [];
+  let offset = 0;
+  /** Adds literal text without allowing HTML interpretation. */
+  function add(text: string, className = ''): void {
+    if (!text) return;
+    const span = document.createElement('span');
+    span.textContent = text;
+    span.className = className;
+    nodes.push(span);
+  }
+  for (const match of value.matchAll(pattern)) {
+    const token = match[0];
+    add(value.slice(offset, match.index));
+    const isKey =
+      token.startsWith('"') &&
+      value
+        .slice(match.index + token.length)
+        .trimStart()
+        .startsWith(':');
+    const type = isKey
+      ? 'key'
+      : token.startsWith('"')
+        ? 'string'
+        : /^(true|false|null)$/.test(token)
+          ? 'literal'
+          : /^-?\d/.test(token)
+            ? 'number'
+            : 'punctuation';
+    add(token, `variable-${type}`);
+    offset = match.index + token.length;
+  }
+  add(value.slice(offset));
+  debugValues.replaceChildren(...nodes);
+}
 /** Renders the currently selected character; falling back when it has stopped. */
 function render(): void {
   if (!runs.has(selected))
@@ -629,6 +703,31 @@ function render(): void {
   selector.disabled = order.length === 0;
   selector.value = selected;
   const character = runs.get(selected);
+  modeDev.textContent = connected ? 'enabled' : 'unknown';
+  const debugStatus =
+    !connected || !character
+      ? 'unknown'
+      : character.debug.status === 'unavailable'
+        ? 'unavailable'
+        : character.debug.enabled
+          ? 'enabled'
+          : 'off';
+  modeDebug.textContent = debugStatus;
+  scriptDebug.textContent = `debug ${debugStatus}`;
+  debugVariables.hidden =
+    !connected || !character?.debug.enabled || character.debug.status !== 'active';
+  renderVariables(character?.debug.variables || 'No supported variables observed yet');
+  modeGrants.textContent =
+    !connected || !character
+      ? 'unknown'
+      : !character.devGrantsEnabled ||
+          character.stopped ||
+          character.session === 'closed' ||
+          character.session === 'error'
+        ? 'off'
+        : character.session === 'active'
+          ? 'enabled'
+          : 'pending';
   const available = character?.renderer === 'available';
   if (available && !character.stopped && viewerRun !== selected) {
     viewerRun = selected;
@@ -668,6 +767,23 @@ function render(): void {
   scriptName.textContent = character?.scriptName || '—';
   renderScriptControls(character);
   renderTimeline();
+  const debugLine = connected && character?.debug.status === 'active' ? character.debug.line : null;
+  source.dataset.debug = debugLine === null ? 'off' : 'observed';
+  source.style.setProperty('--debug-line', String(debugLine === null ? 0 : debugLine - 1));
+  const followKey = `${selected}:${character?.hash}:${debugLine}`;
+  if (debugLine !== null && followKey !== followedLine && sourceScroll.clientHeight > 0) {
+    const lineHeight = Number.parseFloat(window.getComputedStyle(sourceScroll).lineHeight);
+    const top = 12 + (debugLine - 1) * lineHeight;
+    if (
+      Number.isFinite(top) &&
+      (top < sourceScroll.scrollTop ||
+        top + lineHeight > sourceScroll.scrollTop + sourceScroll.clientHeight)
+    ) {
+      sourceScroll.scrollTop = Math.max(0, top - sourceScroll.clientHeight / 2);
+      lineNumbers.scrollTop = sourceScroll.scrollTop;
+    }
+  }
+  followedLine = followKey;
   const sourceText = character?.source || 'No script running';
   if (renderedSource !== `${selected}:${character?.hash}:${sourceText.length}`) {
     renderedSource = `${selected}:${character?.hash}:${sourceText.length}`;
@@ -721,6 +837,12 @@ stream.onopen = () => {
 };
 stream.onerror = () => {
   connected = false;
+  modeDev.textContent = 'unknown';
+  modeDebug.textContent = 'unknown';
+  modeGrants.textContent = 'unknown';
+  scriptDebug.textContent = 'debug unknown';
+  source.dataset.debug = 'off';
+  debugVariables.hidden = true;
   connection.dataset.state = 'disconnected';
   position.dataset.state = 'stale';
   viewerScreen.removeAttribute('src');

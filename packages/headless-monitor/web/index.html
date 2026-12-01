@@ -45,6 +45,21 @@
           <code class="status" title="Connected monitor streams, including this viewer"
             ><span>viewers</span> <span id="viewer-count">—</span></code
           >
+          <code
+            class="status"
+            title="The Character Monitor is enabled while this monitor connection is active"
+            ><span>dev</span> <span id="mode-dev">unknown</span></code
+          >
+          <code
+            class="status"
+            title="Line-by-line monitoring and bounded local-variable snapshots; tracing can slow scripts"
+            ><span>debug</span> <span id="mode-debug">off</span></code
+          >
+          <code
+            class="status"
+            title="Debug item grants are a separate, explicitly enabled capability"
+            ><span>dev grants</span> <span id="mode-grants">unknown</span></code
+          >
           <code id="connection" class="status" role="status" data-state="connecting"
             >Connecting…</code
           >
@@ -78,7 +93,14 @@
       <aside class="script" aria-label="Script">
         <div class="section-head">
           <h1>Script</h1>
-          <span id="script-name">—</span>
+          <span class="script-meta">
+            <span
+              id="script-debug"
+              title="Line-by-line monitoring and bounded local-variable snapshots; tracing can slow scripts"
+              >debug off</span
+            >
+            <span id="script-name">—</span>
+          </span>
         </div>
         <div id="script-controls" class="script-controls" hidden>
           <select id="script-choice" aria-label="Sample script"></select>
@@ -92,6 +114,10 @@
             id="source-scroll"
           ><code id="source" class="language-javascript">No script running</code></pre>
         </div>
+      </aside>
+      <aside id="debug-variables" class="debug-variables" aria-label="Script variables" hidden>
+        <strong>Variables · last observed</strong>
+        <code id="debug-values">—</code>
       </aside>
       <section id="timeline" class="timeline" aria-label="Replay timeline" hidden>
         <span id="timeline-mode">LIVE</span>

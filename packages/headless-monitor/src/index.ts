@@ -68,6 +68,7 @@ export type MonitorCharacter = Readonly<{
   droppedEvents: number;
   devGrantsEnabled: boolean;
   devGrantUsed: boolean;
+  debug: MonitorDebug;
   script: Readonly<{
     /** Empty when no script is running. */
     name: string;
@@ -78,6 +79,13 @@ export type MonitorCharacter = Readonly<{
     choices: readonly string[];
   }>;
   events: readonly MonitorEvent[];
+}>;
+/** Coalesced debugging observations, not proof of a currently executing line. */
+export type MonitorDebug = Readonly<{
+  enabled: boolean;
+  status: 'off' | 'idle' | 'active' | 'unavailable';
+  line: number | null;
+  variables: string;
 }>;
 /** The current supervised characters, for the host and tests. */
 export type MonitorSnapshot = Readonly<{
@@ -94,6 +102,9 @@ export type CharacterPublisher = Readonly<{
   setStep: (step: string) => void;
   /** Shows the running script, or `null` after it stops. */
   setScript: (script: Readonly<{ name: string; source: string }> | null) => void;
+  setDebug: (
+    value: Readonly<{ status: 'active' | 'unavailable'; line: number | null; variables: string }>,
+  ) => void;
   event: (input: MonitorEventInput) => void;
   record: (text: string, level?: MonitorEventLevel) => void;
 }>;
@@ -110,6 +121,7 @@ export type HeadlessMonitor = Readonly<{
       script: Readonly<{ name: string; source: string }>;
       scriptChoices?: readonly string[];
       devGrantsEnabled?: boolean;
+      debugEnabled?: boolean;
     }>,
     run: (publisher: CharacterPublisher) => Promise<T>,
   ) => Promise<T>;
@@ -217,6 +229,7 @@ type RunState = {
   nextSequence: number;
   devGrantsEnabled: boolean;
   devGrantUsed: boolean;
+  debug: MonitorDebug;
 };
 /** What a viewer has already received, so only changes are sent. */
 type Listener = {
@@ -258,6 +271,7 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
       droppedEvents: state.dropped,
       devGrantsEnabled: state.devGrantsEnabled,
       devGrantUsed: state.devGrantUsed,
+      debug: { ...state.debug },
       script: {
         name: state.scriptName,
         hash: state.hash,
@@ -350,6 +364,7 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
         droppedEvents: state.dropped,
         devGrantsEnabled: state.devGrantsEnabled,
         devGrantUsed: state.devGrantUsed,
+        debug: state.debug,
         script,
       };
     });
@@ -462,6 +477,7 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
       script: Readonly<{ name: string; source: string }>;
       scriptChoices?: readonly string[];
       devGrantsEnabled?: boolean;
+      debugEnabled?: boolean;
     }>,
     run: (publisher: CharacterPublisher) => Promise<T>,
   ): Promise<T> {
@@ -496,6 +512,12 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
       nextSequence: 1,
       devGrantsEnabled: character.devGrantsEnabled === true,
       devGrantUsed: false,
+      debug: {
+        enabled: character.debugEnabled === true,
+        status: character.debugEnabled ? 'idle' : 'off',
+        line: null,
+        variables: '',
+      },
     };
     active.set(id, state);
     let running = true;
@@ -556,6 +578,30 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
         state.scriptName = value ? bounded(value.name, 200) : '';
         state.source = value ? bounded(value.source, 65536) : '';
         state.hash = createHash('sha256').update(state.source).digest('hex').slice(0, 16);
+        state.debug = {
+          enabled: state.debug.enabled,
+          status: state.debug.enabled ? 'idle' : 'off',
+          line: null,
+          variables: '',
+        };
+        publish();
+      },
+      setDebug(value) {
+        requireActive();
+        if (
+          !state.debug.enabled ||
+          !state.scriptName ||
+          (value.status !== 'active' && value.status !== 'unavailable') ||
+          (value.line !== null &&
+            (!Number.isSafeInteger(value.line) ||
+              value.line < 1 ||
+              value.line > state.source.split('\n').length)) ||
+          typeof value.variables !== 'string' ||
+          value.variables.length > 2000 ||
+          (value.status === 'unavailable' && (value.line !== null || value.variables !== ''))
+        )
+          throw new Error('INVALID_MONITOR_DEBUG');
+        state.debug = { enabled: true, ...value };
         publish();
       },
       event(input: MonitorEventInput) {

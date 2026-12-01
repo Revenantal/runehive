@@ -42,6 +42,7 @@ export async function startFormalAttachment({
   port = 4310,
   scriptChoices = [],
   devGrantsEnabled = false,
+  debugEnabled = false,
 }) {
   if (!/^[A-Za-z0-9.:-]{1,253}$/.test(bind) || !Number.isInteger(port) || port < 0 || port > 65535)
     throw new Error('INVALID_MONITOR_ADDRESS');
@@ -172,6 +173,7 @@ export async function startFormalAttachment({
       script: { name, source },
       scriptChoices,
       devGrantsEnabled,
+      debugEnabled,
     },
     async (character) => {
       publisher = character;
@@ -253,6 +255,10 @@ export async function startFormalAttachment({
     /** Shows the running script, or null once it stops. */
     setScript: (script) => {
       if (running) publisher.setScript(script);
+    },
+    /** Publishes the latest bounded, advisory debugger snapshot. */
+    setDebug: (value) => {
+      if (running) publisher.setDebug(value);
     },
     /** Displays optional host-provided progress. */
     setStep: (step) => {

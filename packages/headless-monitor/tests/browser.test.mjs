@@ -26,6 +26,11 @@ function node() {
     className: '',
     title: '',
     dataset: {},
+    style: {
+      setProperty(name, value) {
+        this[name] = value;
+      },
+    },
     children: [],
     handlers: {},
     scrollTop: 0,
@@ -123,6 +128,10 @@ test('browser applies incremental updates, filters events and keeps stopped runs
   assert.equal(nodes.get('#position').textContent, '12, 34 · level 0');
   assert.equal(nodes.get('#position').dataset.state, 'known');
   assert.equal(nodes.get('#session').dataset.state, 'active');
+  assert.equal(nodes.get('#mode-dev').textContent, 'enabled');
+  assert.equal(nodes.get('#mode-debug').textContent, 'off');
+  assert.equal(nodes.get('#mode-grants').textContent, 'off');
+  assert.equal(nodes.get('#script-debug').textContent, 'debug off');
   assert.equal(nodes.get('#source').textContent, '<script>unsafe()</script>');
   assert.equal(nodes.get('#line-numbers').textContent, '1');
   nodes.get('#source-scroll').scrollTop = 17;
@@ -359,6 +368,8 @@ test('timeline seeks a read-only historical viewer and returns to live', async (
       label: 'Bot',
       script: { name: 'idle.mjs', source: 'idle' },
       scriptChoices: ['idle.mjs'],
+      devGrantsEnabled: true,
+      debugEnabled: true,
     },
     (p) => {
       publisher = p;
@@ -369,6 +380,11 @@ test('timeline seeks a read-only historical viewer and returns to live', async (
   );
   publisher.setSession('active');
   publisher.setViewerAvailable();
+  publisher.setDebug({
+    status: 'active',
+    line: 1,
+    variables: '{"start":{"x":10,"status":"<img>"}}',
+  });
   publisher.event({ type: 'message', name: 'sample-event' });
   now = 4000;
   publisher.event({ type: 'message', name: 'outside-range' });
@@ -378,6 +394,27 @@ test('timeline seeks a read-only historical viewer and returns to live', async (
   tick();
   await new Promise((resolve) => setImmediate(resolve));
   const position = nodes.get('#timeline-position');
+  assert.equal(nodes.get('#mode-grants').textContent, 'enabled');
+  assert.equal(nodes.get('#mode-debug').textContent, 'enabled');
+  assert.equal(nodes.get('#script-debug').textContent, 'debug enabled');
+  assert.equal(nodes.get('#source').dataset.debug, 'observed');
+  assert.equal(nodes.get('#source').style['--debug-line'], '0');
+  const variableTokens = nodes.get('#debug-values').children;
+  assert.ok(
+    variableTokens.some(
+      (token) => token.textContent === '"start"' && token.className === 'variable-key',
+    ),
+  );
+  assert.ok(
+    variableTokens.some(
+      (token) => token.textContent === '10' && token.className === 'variable-number',
+    ),
+  );
+  assert.ok(
+    variableTokens.some(
+      (token) => token.textContent === '"<img>"' && token.className === 'variable-string',
+    ),
+  );
   assert.equal(nodes.get('#timeline').hidden, false);
   position.value = '2000';
   position.handlers.input();

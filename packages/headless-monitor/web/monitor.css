@@ -27,6 +27,26 @@ main {
   padding: 12px;
   min-width: 1100px;
 }
+main:has(.debug-variables:not([hidden])) {
+  grid-template-areas:
+    'status status'
+    'dev dev'
+    'view script'
+    'variables variables'
+    'timeline timeline'
+    'events events';
+}
+@media (min-width: 1450px) {
+  main:has(.debug-variables:not([hidden])) {
+    grid-template-columns: 765px 220px minmax(320px, 1fr);
+    grid-template-areas:
+      'status status status'
+      'dev dev dev'
+      'view variables script'
+      'timeline timeline timeline'
+      'events events events';
+  }
+}
 .dev-tools {
   grid-area: dev;
   display: flex;
@@ -184,6 +204,14 @@ h2 {
 .section-head {
   justify-content: space-between;
   margin-bottom: 10px;
+}
+.script-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+}
+#script-debug {
+  color: #858585;
 }
 .scene {
   position: relative;
@@ -402,6 +430,56 @@ pre {
     Consolas,
     monospace;
   tab-size: 2;
+}
+#source {
+  display: block;
+  min-width: max-content;
+}
+#source[data-debug='observed'] {
+  background: linear-gradient(#3b3b25, #3b3b25) 0 calc(var(--debug-line) * 1.5em) / 100% 1.5em
+    no-repeat;
+}
+.debug-variables {
+  grid-area: variables;
+  min-width: 0;
+  max-height: 120px;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid #444444;
+  background: #111111;
+  color: #bcbcbc;
+  font:
+    0.7rem/1.4 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+}
+.debug-variables strong {
+  display: block;
+}
+.debug-variables code {
+  white-space: pre;
+}
+.variable-key {
+  color: #8fc2f2;
+}
+.variable-string {
+  color: #a6d89c;
+}
+.variable-number {
+  color: #e0a77b;
+}
+.variable-literal {
+  color: #c99ded;
+}
+.variable-punctuation {
+  color: #9a9a9a;
+}
+@media (min-width: 1450px) {
+  .debug-variables {
+    height: 503px;
+    max-height: 503px;
+  }
 }
 .events-header {
   display: flex;
@@ -645,6 +723,17 @@ pre {
       'timeline'
       'events';
     min-width: 789px;
+  }
+  main:has(.debug-variables:not([hidden])) {
+    grid-template-columns: 765px;
+    grid-template-areas:
+      'status'
+      'dev'
+      'view'
+      'script'
+      'variables'
+      'timeline'
+      'events';
   }
   .script {
     height: 420px;

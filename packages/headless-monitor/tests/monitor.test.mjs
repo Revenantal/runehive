@@ -415,3 +415,35 @@ test('trusted idle sample stops without a reporter', async () => {
   controller.abort();
   await running;
 });
+
+test('debug snapshots are opt-in, bounded and cleared when the script changes', async () => {
+  const monitor = create();
+  const normal = start(monitor);
+  assert.throws(
+    () => normal.publisher.setDebug({ status: 'active', line: 1, variables: '{}' }),
+    /INVALID_MONITOR_DEBUG/,
+  );
+  normal.finish();
+  await normal.task;
+  const traced = start(monitor, { ...character(), debugEnabled: true });
+  assert.throws(
+    () => traced.publisher.setDebug({ status: 'active', line: 2, variables: '{}' }),
+    /INVALID_MONITOR_DEBUG/,
+  );
+  assert.throws(
+    () => traced.publisher.setDebug({ status: 'active', line: 1, variables: 'x'.repeat(2001) }),
+    /INVALID_MONITOR_DEBUG/,
+  );
+  traced.publisher.setDebug({ status: 'active', line: 1, variables: '{"start":1}' });
+  assert.equal(monitor.snapshot().characters[0].debug.line, 1);
+  traced.publisher.setScript(null);
+  assert.deepEqual(monitor.snapshot().characters[0].debug, {
+    enabled: true,
+    status: 'idle',
+    line: null,
+    variables: '',
+  });
+  traced.finish();
+  await traced.task;
+  monitor.close();
+});

@@ -12,5 +12,5 @@ export async function loadSampleScript(name) {
   const url = new URL(`./scripts/${name}`, import.meta.url);
   const [module, source] = await Promise.all([import(url.href), readFile(url, 'utf8')]);
   if (typeof module.run !== 'function') throw new Error('INVALID_SCRIPT');
-  return { run: module.run, source };
+  return { run: module.run, source, url: url.href };
 }
