@@ -22,6 +22,7 @@ export type MonitorEventType =
   | 'inventory'
   | 'script'
   | 'renderer'
+  | 'human-input'
   | 'error';
 /** Bounded, sanitized key/value context for one event. */
 export type MonitorEventDetails = Readonly<Record<string, string | number | boolean>>;
@@ -108,6 +109,7 @@ const eventTypes = new Set<MonitorEventType>([
   'inventory',
   'script',
   'renderer',
+  'human-input',
   'error',
 ]);
 const levels = new Set<MonitorEventLevel>(['info', 'success', 'warning', 'error']);

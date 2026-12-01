@@ -64,6 +64,7 @@ export class HostInteraction {
   private readonly walking: HostWalking;
   private readonly session: InteractionSession;
   private state: 'idle' | 'active' | 'unknown' = 'idle';
+  private humanInput = false;
 
   /** Binds interaction to one session and its host-validated assets. */
   constructor(walking: HostWalking, session: InteractionSession) {
@@ -74,6 +75,11 @@ export class HostInteraction {
   /** Whether an interaction is active or unresolved. */
   get unresolved(): boolean {
     return this.state !== 'idle';
+  }
+
+  /** Records that a person acted through this session, so an active request cannot be confirmed. */
+  noteHumanInput(): void {
+    if (this.state === 'active') this.humanInput = true;
   }
 
   /** Lists interactive locations observed within the local perception square. */
@@ -181,6 +187,7 @@ export class HostInteraction {
       z: corner.z + scene.origin.z,
       level: start.level,
     }));
+    this.humanInput = false;
     const mark = this.session.evidence.mark();
     const journalBefore = this.session.sceneJournal();
     const eventsBefore = journalBefore.status === 'available' ? journalBefore.events.length : null;
@@ -284,6 +291,13 @@ export class HostInteraction {
         ));
     let last: readonly InteractionEvidence[] = [];
     while (true) {
+      if (this.humanInput)
+        return {
+          status: 'unknown',
+          reason: 'human-input-observed',
+          requestSent: true,
+          evidence: last,
+        };
       const evidence = build();
       if (evidence) last = evidence;
       else return { status: 'unknown', reason: 'evidence-lost', requestSent: true, evidence: last };

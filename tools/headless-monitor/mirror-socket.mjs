@@ -1,7 +1,8 @@
 /**
  * Builds an isolated browser-compatible socket for the renderer, not the game server.
  * It synthesizes a zero-seed login and delivers only independently rekeyed inbound
- * frames. All post-login client writes are discarded; no network socket is opened.
+ * frames. No network socket is opened. Post-login client writes are discarded unless the
+ * owner supplies `onSend`, which receives them in order (the viewer control channel).
  */
 export function createMirrorSocket(options = {}) {
   const maximumBytes = options.maximumBytes ?? 8 * 1024 * 1024;
@@ -70,6 +71,8 @@ export function createMirrorSocket(options = {}) {
         }
         this.stage = 1;
         queueMicrotask(() => message(new Uint8Array(17)));
+      } else if (this.stage >= 2) {
+        options.onSend?.(Uint8Array.from(input));
       } else if (this.stage === 1) {
         if (input.length < 2 || (input[0] !== 16 && input[0] !== 18)) {
           stop();

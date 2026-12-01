@@ -347,3 +347,34 @@ test('coordinates a synthetic safe scene with encoded movement and observed arri
   );
   assert.deepEqual(await movement, { status: 'completed', reason: 'arrival-observed' });
 });
+
+test('human input is framed with the session cipher in order with the bot keepalive', async () => {
+  const transport = fake();
+  const signal = new AbortController().signal;
+  const { session } = await openSession(transport, inputs, signal);
+  const cipher = new Isaac([1, 2, 3, 4]);
+  const loginWrites = transport.writes.length;
+  await session.keepAlive(signal);
+  await session.sendHumanInput([{ opcode: 51, payload: new Uint8Array(0) }], signal);
+  await session.keepAlive(signal);
+  assert.deepEqual(transport.writes.slice(loginWrites), [
+    [(120 + cipher.nextInt) & 255],
+    [(51 + cipher.nextInt) & 255],
+    [(120 + cipher.nextInt) & 255],
+  ]);
+});
+
+test('human input is refused after closing and rejects non-intent packets', async () => {
+  const transport = fake();
+  const signal = new AbortController().signal;
+  const { session } = await openSession(transport, inputs, signal);
+  await assert.rejects(
+    () => session.sendHumanInput([{ opcode: 224, payload: new Uint8Array(2) }], signal),
+    /INVALID_HUMAN_PACKET|SESSION_CLOSED/,
+  );
+  session.close();
+  await assert.rejects(
+    () => session.sendHumanInput([{ opcode: 51, payload: new Uint8Array(0) }], signal),
+    /SESSION_CLOSED/,
+  );
+});

@@ -115,6 +115,8 @@ export function createRendererHandler({
         `data: ${JSON.stringify({ type: 'frame', data: Buffer.from(event.bytes).toString('base64') })}\n\n`,
       );
     });
+    // The marker follows the whole replay, telling a viewer it is now receiving live packets.
+    if (viewerMode) send('data: {"type":"live"}\n\n');
     if (ended) unsubscribe();
   }
   /** Returns true for the only ordinary cache paths this client can request. */

@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createHeadlessMonitor } from '../../packages/headless-monitor/src/index.ts';
 import { createMirrorTransport } from './mirror-stream.mjs';
 import { attachAssetWebSocket } from './asset-websocket.mjs';
+import { attachViewerControl } from './viewer-control.mjs';
 import { createViewerResources } from './viewer-resources.mjs';
 
 /** Attaches a read-only viewer to one formal host-owned session. */
@@ -33,6 +34,15 @@ export async function startFormalAttachment({
     } else monitor.handle(request, response);
   });
   const assetProxy = attachAssetWebSocket(server, { gameHost });
+  const control = attachViewerControl(server, {
+    onEvent: (input) => {
+      if (running) publisher?.event(input);
+    },
+  });
+  // Unknown upgrade paths are closed here; known ones are handled by their own modules.
+  server.on('upgrade', (request, socket) => {
+    if (request.url !== '/on-demand' && request.url !== '/control') socket.destroy();
+  });
   let publisher;
   let finish;
   let mirror;
@@ -65,6 +75,7 @@ export async function startFormalAttachment({
     await task;
     monitor.close();
     assetProxy.close();
+    control.close();
     throw error;
   }
   server.on('error', () => {
@@ -73,7 +84,9 @@ export async function startFormalAttachment({
   const address = server.address();
   const shownBind = net.isIP(bind) === 6 ? `[${bind}]` : bind;
   const url = `http://${shownBind}:${address.port}/`;
-  console.log(`Character Monitor listening on ${url} (read-only, no authentication)`);
+  console.log(
+    `Character Monitor listening on ${url}. Anyone who can reach it can view and control this character; it has no authentication.`,
+  );
   return Object.freeze({
     url,
     snapshot: () => monitor.snapshot(),
@@ -105,6 +118,8 @@ export async function startFormalAttachment({
         details: position.status === 'known' ? { ...position.tile } : { status: position.status },
       });
     },
+    /** Supplies the session's human-input writer; pass null when the session ends. */
+    setControl: (writer) => control.setForward(writer),
     /** Displays optional host-provided progress. */
     setStep: (step) => {
       if (running) publisher.setStep(step);
@@ -142,6 +157,7 @@ export async function startFormalAttachment({
       await task;
       monitor.close();
       assetProxy.close();
+      control.close();
       server.closeAllConnections();
       if (server.listening) await new Promise((resolve) => server.close(resolve));
     },

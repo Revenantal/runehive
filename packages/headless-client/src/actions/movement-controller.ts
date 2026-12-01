@@ -29,6 +29,7 @@ export class MovementController {
   private activeTicket: SceneTicket | null = null;
   private awaitingSend = false;
   private pendingPosition: PositionObservation | null = null;
+  private invalidation = 'observation-invalidated';
 
   /** Uses one session's state and guarded packet writer. */
   constructor(adapters: MovementAdapters, gate: MovementGate = new MovementGate()) {
@@ -74,6 +75,7 @@ export class MovementController {
     )
       return { status: 'unknown', reason: 'state-changed-before-request' };
     if (!this.gate.begin(destination)) return { status: 'unknown', reason: 'action-unresolved' };
+    this.invalidation = 'observation-invalidated';
     this.activeTicket = scene.ticket;
     const waypoints = corners.map((corner) => ({
       x: corner.x + origin.x,
@@ -100,7 +102,7 @@ export class MovementController {
     if (this.gate.snapshot().status === 'completed')
       return { status: 'completed', reason: 'arrival-observed' };
     if (this.gate.snapshot().status === 'unknown')
-      return { status: 'unknown', reason: 'observation-invalidated' };
+      return { status: 'unknown', reason: this.invalidation };
     return new Promise((resolve) => {
       /** Resolves after the host reports arrival or an invalidation. */
       const wake = (): void => {
@@ -111,7 +113,7 @@ export class MovementController {
         resolve(
           status === 'completed'
             ? { status: 'completed', reason: 'arrival-observed' }
-            : { status: 'unknown', reason: 'observation-invalidated' },
+            : { status: 'unknown', reason: this.invalidation },
         );
       };
       /** Ends waiting without claiming that the game action was cancelled. */
@@ -152,8 +154,9 @@ export class MovementController {
   }
 
   /** Records loss of evidence without implying that the game action stopped. */
-  invalidate(): void {
+  invalidate(reason = 'observation-invalidated'): void {
     if (!this.activeTicket) return;
+    if (this.gate.snapshot().status === 'active') this.invalidation = reason;
     this.gate.invalidate();
     this.notify?.();
   }

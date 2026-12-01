@@ -118,6 +118,10 @@ export async function runFormalClient({
           session = result.session;
           console.log('Ordinary-player session accepted.');
           notify('connected');
+          // Viewers of the monitor act through this same session; the host validates their input.
+          notify('setControl', (packets) =>
+            session.sendHumanInput(packets, AbortSignal.timeout(2000)),
+          );
           if (walk || walkLoop || tree) await prepareWalking(session, stop.signal, notify);
           keepalive = setInterval(() => {
             void session.keepAlive(AbortSignal.timeout(2000)).catch(() => {
@@ -170,6 +174,7 @@ export async function runFormalClient({
           throw error;
         } finally {
           running = false;
+          notify('setControl', null);
           clearInterval(keepalive);
           clearInterval(positionPoll);
           session?.close();

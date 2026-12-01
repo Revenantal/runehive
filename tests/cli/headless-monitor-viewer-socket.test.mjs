@@ -50,3 +50,21 @@ test('only one viewer socket can exist and stopped viewers cannot reconnect', as
   assert.equal(socket.readyState, viewer.WebSocket.CLOSED);
   assert.throws(() => new viewer.WebSocket('ws://unused', 'binary'), /MIRROR_SOCKET_UNAVAILABLE/);
 });
+
+test('post-login client bytes reach onSend in order only when the owner asks for them', async () => {
+  const sent = [];
+  const viewer = createMirrorSocket({ onSend: (bytes) => sent.push([...bytes]) });
+  const socket = new viewer.WebSocket('ws://unused', 'binary');
+  await tick();
+  socket.send(Uint8Array.of(14, 3));
+  await tick();
+  socket.send(Uint8Array.of(16, 1, 2));
+  await tick();
+  assert.deepEqual(sent, []);
+  socket.send(Uint8Array.of(1, 2, 3));
+  socket.send(Uint8Array.of(4));
+  assert.deepEqual(sent, [[1, 2, 3], [4]]);
+  sent[0][0] = 99;
+  socket.send(Uint8Array.of(5));
+  assert.deepEqual(sent.at(-1), [5]);
+});

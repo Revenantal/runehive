@@ -40,6 +40,7 @@ const eventTypes: readonly MonitorEventType[] = [
   'inventory',
   'script',
   'renderer',
+  'human-input',
   'error',
 ];
 const eventLevels: readonly MonitorEventLevel[] = ['info', 'success', 'warning', 'error'];

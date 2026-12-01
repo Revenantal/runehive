@@ -9,6 +9,8 @@ import type { WalkOutcome } from './session/host-walking.ts';
 import type { ClientAssetSource } from './navigation/client-assets.ts';
 import type { ClientSession } from './session/client-session.ts';
 import { HostInteraction } from './session/host-interaction.ts';
+import { validateHumanPacket } from './protocol/human-input.ts';
+import type { HumanInputPacket } from './protocol/human-input.ts';
 import type {
   InteractionOutcome,
   NearbyLocation,
@@ -50,6 +52,11 @@ export type HostSession = Readonly<{
   prepareWalking: (signal: AbortSignal) => Promise<Readonly<{ status: 'ready' | 'unavailable' }>>;
   keepAlive: (signal: AbortSignal) => Promise<void>;
   requestLogout: (signal: AbortSignal) => Promise<Readonly<{ status: 'closed' | 'unknown' }>>;
+  /** Sends a person's validated packets; refuses anything outside the intent allow-list. */
+  sendHumanInput: (
+    packets: readonly HumanInputPacket[],
+    signal: AbortSignal,
+  ) => Promise<Readonly<{ status: 'sent' | 'refused' }>>;
   close: () => void;
 }>;
 /** One ordinary-player login result without credential material. */
@@ -57,6 +64,7 @@ export type HostLoginResult =
   | Readonly<{ status: 'accepted'; session: HostSession }>
   | Readonly<{ status: 'rejected'; code: number }>
   | Readonly<{ status: 'elevated-permission' }>;
+export type { HumanInputPacket } from './protocol/human-input.ts';
 export type { PositionObservation, Tile } from './state/position.ts';
 
 /** Transfers a Node duplex stream to a host-owned session transport. */
@@ -99,6 +107,7 @@ export async function openHostSession(
               internal.sendInteraction(start, waypoints, request, deadline),
           })
         : null;
+    internal.onHumanInput(() => interaction?.noteHumanInput());
     const player: PlayerView = Object.freeze({
       position: () => internal.position(),
       ...(walking
@@ -133,6 +142,12 @@ export async function openHostSession(
         }
       },
       requestLogout: (deadline: AbortSignal) => internal.requestLogout(deadline),
+      sendHumanInput: async (packets: readonly HumanInputPacket[], deadline: AbortSignal) => {
+        if (packets.length === 0 || !packets.every((packet) => validateHumanPacket(packet)))
+          return { status: 'refused' as const };
+        await internal.sendHumanInput(packets, deadline);
+        return { status: 'sent' as const };
+      },
       close: () => internal.close(),
     });
     return { status: 'accepted', session };

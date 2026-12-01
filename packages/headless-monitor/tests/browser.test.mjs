@@ -112,7 +112,7 @@ test('browser applies incremental updates, filters events and keeps stopped runs
   update();
   assert.equal(nodes.get('#character').disabled, true);
   assert.equal(nodes.get('#viewer-count').textContent, '1');
-  assert.equal(nodes.get('#type-chips').children.length, 10);
+  assert.equal(nodes.get('#type-chips').children.length, 11);
   assert.equal(nodes.get('#level-chips').children.length, 4);
   const first = start(monitor, 'first');
   first.publisher.setSession('active');

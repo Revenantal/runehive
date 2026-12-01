@@ -148,3 +148,22 @@ test('viewer mode serves a same-origin asset-proxy bootstrap without changing ho
   assert.match(module.chunks[0].toString(), /location\.host.*on-demand/);
   assert.doesNotMatch(module.chunks[0].toString(), /fetch\('\/renderer-config'\)/);
 });
+
+test('viewer mode marks the end of the replay; host mode never sends the marker', async () => {
+  const mirror = {
+    subscribe(fn) {
+      fn({ type: 'frame', bytes: Uint8Array.of(1) });
+      fn({ type: 'frame', bytes: Uint8Array.of(2) });
+      return () => {};
+    },
+  };
+  const options = { mirror, gameHost: '127.0.0.1', fetchAsset: async () => Buffer.alloc(0) };
+  const viewer = await request(createRendererHandler({ ...options, viewerMode: true }), '/packets');
+  const messages = viewer.chunks.map((chunk) => JSON.parse(chunk.toString().slice(6)).type);
+  assert.deepEqual(messages, ['frame', 'frame', 'live']);
+  const host = await request(createRendererHandler(options), '/packets');
+  assert.equal(
+    host.chunks.some((chunk) => chunk.toString().includes('live')),
+    false,
+  );
+});

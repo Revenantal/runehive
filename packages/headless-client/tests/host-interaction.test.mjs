@@ -126,3 +126,34 @@ test('unlisted locations and unavailable options are refused before sending', as
   }
   assert.equal(sends.length, 0);
 });
+
+test('human input while an interaction is active makes its outcome unknown, even with evidence', async () => {
+  const { interaction } = fixture(({ journal }) => {
+    // The person's own action would have produced the confirming change.
+    interaction.noteHumanInput();
+    journal.events.push({
+      kind: 'location',
+      change: { id: 2, x: 3230, z: 3230, level: 0, shape: 10, rotation: 0 },
+    });
+  });
+  const [tree] = interaction.nearby().locations;
+  const outcome = await interaction.interact(tree, 1, AbortSignal.timeout(2000));
+  assert.deepEqual(
+    [outcome.status, outcome.reason, outcome.requestSent],
+    ['unknown', 'human-input-observed', true],
+  );
+  assert.equal(interaction.unresolved, true);
+});
+
+test('human input with no active interaction changes nothing', async () => {
+  const { interaction } = fixture(({ journal }) =>
+    journal.events.push({
+      kind: 'location',
+      change: { id: 2, x: 3230, z: 3230, level: 0, shape: 10, rotation: 0 },
+    }),
+  );
+  interaction.noteHumanInput();
+  const [tree] = interaction.nearby().locations;
+  const outcome = await interaction.interact(tree, 1, AbortSignal.timeout(2000));
+  assert.equal(outcome.status, 'completed');
+});

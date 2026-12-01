@@ -22,9 +22,10 @@ export function attachAssetWebSocket(server, { gameHost, gamePort = 8888 }) {
   const host = gameHost.includes(':') ? `[${gameHost}]` : gameHost;
   /** Accepts only the fixed asset endpoint and binary protocol. */
   function upgrade(request, socket, head) {
+    // Other upgrade paths belong to other handlers; the host closes unknown ones.
+    if (request.url !== '/on-demand') return;
     if (
       stopped ||
-      request.url !== '/on-demand' ||
       connections.size >= maximumConnections ||
       request.headers['sec-websocket-protocol'] !== 'binary'
     ) {

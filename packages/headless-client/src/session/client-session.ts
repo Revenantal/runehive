@@ -6,6 +6,8 @@ import type { SceneJournalSnapshot } from '../navigation/scene-journal.ts';
 import type { Isaac } from '../protocol/isaac.ts';
 import { encodeLocationOption } from '../protocol/interaction.ts';
 import type { LocationOption } from '../protocol/interaction.ts';
+import { encodeHumanPacket } from '../protocol/human-input.ts';
+import type { HumanInputPacket } from '../protocol/human-input.ts';
 import { encodeWalk } from '../protocol/walk.ts';
 import type { GameEvidence } from '../state/evidence.ts';
 import { loginSession } from './login-session.ts';
@@ -30,6 +32,7 @@ export class ClientSession {
   private writing = false;
   private loggingOut = false;
   private logoutObserver: ((reason: string) => void) | null = null;
+  private humanInputListener: (() => void) | null = null;
 
   /** Attaches fresh session observations and invalidates them if transport fails. */
   constructor(
@@ -148,6 +151,36 @@ export class ClientSession {
       throw error;
     } finally {
       this.writing = false;
+    }
+  }
+
+  /** Registers the host's reaction to a person acting through this session. */
+  onHumanInput(listener: () => void): void {
+    this.humanInputListener = listener;
+  }
+
+  /**
+   * Forwards validated packets from a person's graphical client. Pending bot actions become
+   * unknown first, so a human's effects can never confirm them. Packets are framed and written
+   * in one synchronous step, so they cannot interleave with the bot's own cipher-ordered writes.
+   */
+  async sendHumanInput(packets: readonly HumanInputPacket[], signal: AbortSignal): Promise<void> {
+    if (this.closed || this.loggingOut || signal.aborted || packets.length === 0)
+      throw new Error('SESSION_CLOSED');
+    this.movement.invalidate('human-input-observed');
+    this.humanInputListener?.();
+    try {
+      const frames = packets.map((packet) => encodeHumanPacket(this.outgoing, packet));
+      const bytes = new Uint8Array(frames.reduce((sum, frame) => sum + frame.length, 0));
+      let at = 0;
+      for (const frame of frames) {
+        bytes.set(frame, at);
+        at += frame.length;
+      }
+      await this.transport.write(bytes, signal);
+    } catch (error) {
+      this.close();
+      throw error;
     }
   }
 

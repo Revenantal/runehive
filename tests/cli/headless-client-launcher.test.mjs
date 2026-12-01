@@ -18,6 +18,10 @@ function fixture(attachment) {
     },
     close: () => calls.push('session-close'),
     keepAlive: async () => {},
+    sendHumanInput: async (packets) => {
+      calls.push(`human-input:${packets.length}`);
+      return { status: 'sent' };
+    },
   };
   const services = {
     fetcher: async () => ({ ok: true, arrayBuffer: async () => new Uint8Array(40).buffer }),
@@ -221,4 +225,33 @@ test('CLI defaults to the walking loop and offers an explicit idle mode', () => 
   assert.equal(parseBotArguments(['--walk']).walkLoop, false);
   assert.equal(parseBotArguments(['--tree']).walkLoop, false);
   assert.throws(() => parseBotArguments(['--idle', '--walk-loop']), /INVALID_BOT_ARGUMENTS/);
+});
+
+test('the monitor receives the session writer for viewers and loses it when the run ends', async () => {
+  let writer;
+  const { services, calls } = fixture(({ calls, wrapped }) => ({
+    wrapTransport: () => wrapped,
+    connected: () => {},
+    setPosition: () => {},
+    setStep: () => {},
+    record: () => {},
+    event: () => {},
+    setSession: () => {},
+    setControl: (given) => {
+      writer = given;
+      calls.push(given ? 'control-on' : 'control-off');
+    },
+    stop: async () => {},
+  }));
+  services.runScript = async () => {
+    assert.equal(typeof writer, 'function');
+    assert.deepEqual(await writer([{ opcode: 51, payload: new Uint8Array(0) }]), {
+      status: 'sent',
+    });
+  };
+  await runFormalClient({ monitorEnabled: true, env: {}, services });
+  assert.ok(calls.includes('control-on'));
+  assert.ok(calls.includes('human-input:1'));
+  assert.equal(calls.filter((call) => call === 'control-off').length, 1);
+  assert.equal(writer, null);
 });

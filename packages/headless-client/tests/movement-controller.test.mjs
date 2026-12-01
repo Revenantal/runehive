@@ -223,3 +223,27 @@ test('scene invalidation remains unknown even if arrival is reported simultaneou
     'action-unresolved',
   );
 });
+
+test('human input makes an active walk unknown and a later arrival cannot confirm it', async () => {
+  const { controller } = fixture();
+  const action = controller.moveTo(destination, new AbortController().signal);
+  await Promise.resolve();
+  controller.invalidate('human-input-observed');
+  assert.deepEqual(await action, { status: 'unknown', reason: 'human-input-observed' });
+  controller.update({ status: 'known', tile: destination });
+  assert.equal(
+    (await controller.moveTo({ ...destination, z: 3202 }, new AbortController().signal)).reason,
+    'action-unresolved',
+  );
+});
+
+test('a later action reports the default invalidation reason again', async () => {
+  const { controller } = fixture();
+  const first = controller.moveTo(destination, new AbortController().signal);
+  await Promise.resolve();
+  controller.invalidate('human-input-observed');
+  await first;
+  const abort = new AbortController();
+  controller.update({ status: 'known', tile: destination });
+  assert.equal((await controller.moveTo(destination, abort.signal)).reason, 'action-unresolved');
+});
