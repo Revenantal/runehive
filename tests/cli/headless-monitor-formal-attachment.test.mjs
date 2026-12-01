@@ -26,26 +26,14 @@ function fakeTransport() {
 }
 
 test('formal attachment mirrors one ordinary session without owning its transport', async () => {
-  let rendererStarted = 0;
-  let rendererStopped = 0;
   const attachment = await startFormalAttachment({
     sourceUrl: import.meta.url,
     gameHost: '127.0.0.1',
     port: 0,
-    startRenderer: async ({ mirror }) => {
-      rendererStarted++;
-      assert.equal(mirror.status(), 'recording');
-      return {
-        stop: async () => {
-          rendererStopped++;
-        },
-      };
-    },
   });
   const base = fakeTransport();
   const seed = new Uint8Array(8).fill(1);
   try {
-    assert.equal(rendererStarted, 0);
     const transport = attachment.wrapTransport(base, seed);
     const result = await openHostSession(
       transport,
@@ -62,7 +50,7 @@ test('formal attachment mirrors one ordinary session without owning its transpor
     attachment.connected();
     attachment.setPosition({ status: 'known', tile: { x: 1, z: 2, level: 0 } });
     await Promise.resolve();
-    assert.equal(rendererStarted, 1);
+    assert.equal(attachment.snapshot().characters[0].renderer, 'available');
     assert.equal(attachment.snapshot().characters[0].session, 'active');
     assert.equal(attachment.snapshot().characters[0].position.status, 'known');
     assert.match(await (await fetch(attachment.url)).text(), /Character Monitor/);
@@ -74,6 +62,26 @@ test('formal attachment mirrors one ordinary session without owning its transpor
   } finally {
     await attachment.stop();
   }
-  assert.equal(rendererStopped, 1);
   assert.equal(base.closeCount, 1);
+});
+
+test('browser viewer serves resources while leaving the bot transport alone', async () => {
+  const attachment = await startFormalAttachment({
+    sourceUrl: import.meta.url,
+    gameHost: '127.0.0.1',
+    port: 0,
+  });
+  const base = fakeTransport();
+  try {
+    assert.equal((await fetch(new URL('/viewer', attachment.url))).status, 404);
+    const wrapped = attachment.wrapTransport(base, new Uint8Array(8).fill(1));
+    const page = await fetch(new URL('/viewer', attachment.url));
+    assert.equal(page.status, 200);
+    assert.match(await page.text(), /<canvas/);
+    assert.equal((await fetch(new URL('/unapproved', attachment.url))).status, 404);
+    assert.equal(base.closeCount, 0);
+    wrapped.close();
+  } finally {
+    await attachment.stop();
+  }
 });

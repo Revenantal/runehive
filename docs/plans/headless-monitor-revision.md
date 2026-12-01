@@ -88,6 +88,8 @@ Measurements come from one idle bot on a shared four-CPU workspace with software
 
 **Recommendation.** Define the event schema and the incremental protocol before building the table. This is the largest and most shared change.
 
+**Slice 2 implementation note.** The stream sends incremental per-run sequences while connected, but reconnects and backpressure resynchronize the bounded retained window rather than using SSE `id` / `Last-Event-ID`. The browser deduplicates by run and sequence; events evicted before resynchronization are unrecoverable. Details wrap in the table rather than expanding, and the local monitor clock is labeled in the column header.
+
 ### 6. About 30 FPS
 
 **Superseded by 6A.** The screenshot pipeline cannot reach 30 FPS by polling (about 10 per second measured), and a pushed screencast would cost 2 to 8 MB/s per viewer. The client in the viewer's browser runs at the game's own rate (about 37 to 50 frames per second measured), so no frame-rate work is needed. The measurements are in [research note 37](../research/headless-client/37-character-monitor.md) and the spike note.

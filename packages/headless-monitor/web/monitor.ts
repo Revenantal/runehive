@@ -1,8 +1,9 @@
 import type {
-  MonitorCharacter,
+  MonitorEvent,
+  MonitorEventDetails,
   MonitorEventLevel,
+  MonitorEventType,
   MonitorPosition,
-  MonitorSnapshot,
 } from '../src/index.ts';
 
 /** The locally served Prism script highlights text without evaluating it. */
@@ -11,6 +12,39 @@ declare global {
     Prism?: { highlightElement: (element: Element) => void };
   }
 }
+
+/** What the page keeps per run: small state from the stream, plus its source and events. */
+type RunView = {
+  id: string;
+  label: string;
+  run: number;
+  session: string;
+  position: MonitorPosition;
+  lastKnown: Readonly<{ x: number; z: number; level: number }> | null;
+  renderer: 'loading' | 'available' | 'unavailable';
+  stopped: boolean;
+  droppedEvents: number;
+  scriptName: string;
+  hash: string;
+  source: string;
+  events: MonitorEvent[];
+};
+
+const eventTypes: readonly MonitorEventType[] = [
+  'session',
+  'position',
+  'movement',
+  'interaction',
+  'message',
+  'experience',
+  'inventory',
+  'script',
+  'renderer',
+  'error',
+];
+const eventLevels: readonly MonitorEventLevel[] = ['info', 'success', 'warning', 'error'];
+const maximumEvents = 2000;
+const maximumRows = 500;
 
 /** Locates a required monitor element. */
 function element(selector: string): HTMLElement {
@@ -24,33 +58,43 @@ function characterSelector(): HTMLSelectElement {
   if (!found) throw new Error('MONITOR_MARKUP_MISSING');
   return found;
 }
-const selector = characterSelector();
-const connection = element('#connection');
-const viewState = element('#view-state');
-const viewDetail = element('#view-detail');
-const sceneMessage = element('#scene-message');
-/** Locates the image element used exclusively for host-rendered PNG frames. */
-function screenElement(): HTMLImageElement {
-  const found = document.querySelector<HTMLImageElement>('#screen');
+/** Locates the event filter input. */
+function filterInput(): HTMLInputElement {
+  const found = document.querySelector<HTMLInputElement>('#event-filter');
   if (!found) throw new Error('MONITOR_MARKUP_MISSING');
   return found;
 }
-const screen = screenElement();
+const selector = characterSelector();
+const connection = element('#connection');
+const viewerCount = element('#viewer-count');
+const viewState = element('#view-state');
+const viewDetail = element('#view-detail');
+const sceneMessage = element('#scene-message');
+const viewerScreen = element('#viewer-screen');
 const session = element('#session');
 const position = element('#position');
-const overlayBar = element('#overlay-bar');
-const barToggle = element('#bar-toggle');
 const refreshRate = element('#refresh-rate');
 const scriptName = element('#script-name');
 const source = element('#source');
+const lineNumbers = element('#line-numbers');
+const sourceScroll = element('#source-scroll');
 const events = element('#events');
+const scroller = element('#events-scroll');
 const eventCount = element('#event-count');
-let current: MonitorSnapshot | null = null;
+const typeChips = element('#type-chips');
+const levelChips = element('#level-chips');
+const textFilter = filterInput();
+const runs = new Map<string, RunView>();
+let order: string[] = [];
 let selected = '';
-let frameCharacter = '';
-let frameRequested = '';
 let connected = false;
+let viewerRun = '';
+let fpsTimeout: ReturnType<typeof setTimeout> | undefined;
 let renderedEventsKey = '';
+let renderedSource = '';
+// Position events fire on every movement, so they start hidden; every type can be toggled.
+const hiddenTypes = new Set<string>(['position']);
+const hiddenLevels = new Set<string>();
 
 /** Checks an unknown value is a record before reading its fields. */
 function record(value: unknown): value is Record<string, unknown> {
@@ -70,135 +114,276 @@ function readTile(input: unknown): Readonly<{ x: number; z: number; level: numbe
     return null;
   return { x: input.x, z: input.z, level: input.level };
 }
-/** Parses one character at the event-stream boundary. */
-function parseCharacter(value: unknown): MonitorCharacter | null {
+/** Reads one event, accepting only the known shape, type and level. */
+function parseEvent(item: unknown): MonitorEvent | null {
   if (
-    !record(value) ||
-    !record(value.position) ||
-    !record(value.script) ||
-    !Array.isArray(value.events)
+    !record(item) ||
+    typeof item.sequence !== 'number' ||
+    typeof item.time !== 'number' ||
+    typeof item.name !== 'string' ||
+    !eventTypes.includes(item.type as MonitorEventType) ||
+    !eventLevels.includes(item.level as MonitorEventLevel) ||
+    !record(item.details)
   )
     return null;
-  const { position: pos, script, events: rows } = value;
-  if (
-    typeof value.id !== 'string' ||
-    typeof value.label !== 'string' ||
-    (value.renderer !== 'loading' &&
-      value.renderer !== 'available' &&
-      value.renderer !== 'unavailable') ||
-    (value.session !== 'waiting' &&
-      value.session !== 'connecting' &&
-      value.session !== 'active' &&
-      value.session !== 'closed' &&
-      value.session !== 'error')
-  )
-    return null;
-  if (
-    typeof script.name !== 'string' ||
-    typeof script.source !== 'string' ||
-    typeof script.step !== 'string'
-  )
-    return null;
-  let checkedPosition: MonitorPosition;
-  if (pos.status === 'known') {
-    const known = readTile(pos.tile);
-    if (!known) return null;
-    checkedPosition = { status: 'known', tile: known };
-  } else if (pos.status === 'unknown' || pos.status === 'stale')
-    checkedPosition = { status: pos.status };
-  else return null;
-  const checkedLast = value.lastKnown === null ? null : readTile(value.lastKnown);
-  if (value.lastKnown !== null && !checkedLast) return null;
-  const checkedEvents: Array<{ sequence: number; text: string; level: MonitorEventLevel }> = [];
-  for (const item of rows) {
-    if (
-      !record(item) ||
-      typeof item.sequence !== 'number' ||
-      typeof item.text !== 'string' ||
-      (item.level !== 'info' &&
-        item.level !== 'success' &&
-        item.level !== 'warning' &&
-        item.level !== 'error')
-    )
+  const details: Record<string, string | number | boolean> = {};
+  for (const [key, value] of Object.entries(item.details)) {
+    if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean')
       return null;
-    checkedEvents.push({ sequence: item.sequence, text: item.text, level: item.level });
+    details[key] = value;
   }
   return {
-    id: value.id,
-    label: value.label,
-    session: value.session,
-    position: checkedPosition,
-    lastKnown: checkedLast,
-    renderer: value.renderer,
-    script: { name: script.name, source: script.source, step: script.step },
-    events: checkedEvents,
+    sequence: item.sequence,
+    time: item.time,
+    type: item.type as MonitorEventType,
+    name: item.name,
+    details,
+    level: item.level as MonitorEventLevel,
   };
 }
-/** Validates the full supervisor update before rendering any part of it. */
-function parseSnapshot(value: unknown): MonitorSnapshot | null {
+/** Applies one `state` message: small run state, plus a script only when it is new to this page. */
+function applyState(value: Record<string, unknown>): boolean {
   if (
-    !record(value) ||
-    typeof value.version !== 'number' ||
-    typeof value.refreshIntervalMs !== 'number' ||
-    !Number.isSafeInteger(value.refreshIntervalMs) ||
-    value.refreshIntervalMs < 100 ||
-    value.refreshIntervalMs > 60000 ||
+    typeof value.viewerCount !== 'number' ||
+    !Number.isSafeInteger(value.viewerCount) ||
+    value.viewerCount < 0 ||
+    value.viewerCount > 16 ||
     !Array.isArray(value.characters)
   )
-    return null;
-  const characters: MonitorCharacter[] = [];
+    return false;
+  const seen: string[] = [];
+  const parsed: RunView[] = [];
   for (const item of value.characters) {
-    const character = parseCharacter(item);
-    if (!character) return null;
-    characters.push(character);
+    if (!record(item) || !record(item.position) || !record(item.script)) return false;
+    const { position: pos, script } = item;
+    if (
+      typeof item.id !== 'string' ||
+      typeof item.label !== 'string' ||
+      typeof item.run !== 'number' ||
+      typeof item.stopped !== 'boolean' ||
+      typeof item.droppedEvents !== 'number' ||
+      (item.renderer !== 'loading' &&
+        item.renderer !== 'available' &&
+        item.renderer !== 'unavailable') ||
+      typeof item.session !== 'string' ||
+      typeof script.name !== 'string' ||
+      typeof script.hash !== 'string'
+    )
+      return false;
+    let checkedPosition: MonitorPosition;
+    if (pos.status === 'known') {
+      const known = readTile(pos.tile);
+      if (!known) return false;
+      checkedPosition = { status: 'known', tile: known };
+    } else if (pos.status === 'unknown' || pos.status === 'stale')
+      checkedPosition = { status: pos.status };
+    else return false;
+    const checkedLast = item.lastKnown === null ? null : readTile(item.lastKnown);
+    if (item.lastKnown !== null && !checkedLast) return false;
+    const key = `${item.id}#${item.run}`;
+    const previous = runs.get(key);
+    parsed.push({
+      id: item.id,
+      label: item.label,
+      run: item.run,
+      session: item.session,
+      position: checkedPosition,
+      lastKnown: checkedLast,
+      renderer: item.renderer,
+      stopped: item.stopped,
+      droppedEvents: item.droppedEvents,
+      scriptName: script.name,
+      hash: script.hash,
+      source: typeof script.source === 'string' ? script.source : (previous?.source ?? ''),
+      events: previous?.events ?? [],
+    });
+    seen.push(key);
   }
-  return { version: value.version, refreshIntervalMs: value.refreshIntervalMs, characters };
+  for (const key of [...runs.keys()]) if (!seen.includes(key)) runs.delete(key);
+  for (const view of parsed) runs.set(`${view.id}#${view.run}`, view);
+  order = seen;
+  viewerCount.textContent = String(value.viewerCount);
+  return true;
+}
+/** Applies one `events` message by appending only events this page has not seen. */
+function applyEvents(value: Record<string, unknown>): boolean {
+  if (
+    typeof value.id !== 'string' ||
+    typeof value.run !== 'number' ||
+    typeof value.droppedEvents !== 'number' ||
+    !Array.isArray(value.events)
+  )
+    return false;
+  const fresh: MonitorEvent[] = [];
+  for (const item of value.events) {
+    const parsed = parseEvent(item);
+    if (!parsed) return false;
+    fresh.push(parsed);
+  }
+  const view = runs.get(`${value.id}#${value.run}`);
+  if (!view) return true;
+  const last = view.events.at(-1)?.sequence ?? 0;
+  for (const parsed of fresh) if (parsed.sequence > last) view.events.push(parsed);
+  if (view.events.length > maximumEvents) view.events.splice(0, view.events.length - maximumEvents);
+  view.droppedEvents = value.droppedEvents;
+  return true;
 }
 /** Formats an observed coordinate without assuming its location name. */
 function tile(value: Readonly<{ x: number; z: number; level: number }>): string {
   return `${value.x}, ${value.z} · level ${value.level}`;
 }
+/** Pads a clock field to two digits. */
+function two(value: number): string {
+  return String(value).padStart(2, '0');
+}
+/** Formats monitor time (not game time) as a local clock with milliseconds. */
+function clock(time: number): string {
+  const date = new Date(time);
+  return `${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}.${String(date.getMilliseconds()).padStart(3, '0')}`;
+}
+/** Flattens event details to compact key=value text. */
+function detailText(details: MonitorEventDetails): string {
+  return Object.entries(details)
+    .map(([key, value]) => `${key}=${value}`)
+    .join(' ');
+}
+/** Applies the text filter: plain words must all match, and words starting with `-` must not. */
+function matches(event: MonitorEvent, words: readonly string[]): boolean {
+  const haystack = `${event.type} ${event.name} ${detailText(event.details)}`.toLowerCase();
+  for (const word of words) {
+    if (word.startsWith('-')) {
+      if (word.length > 1 && haystack.includes(word.slice(1))) return false;
+    } else if (!haystack.includes(word)) return false;
+  }
+  return true;
+}
+/** Builds an accessible checkbox for one event filter. */
+function chip(label: string, hidden: Set<string>): HTMLElement {
+  const wrapper = document.createElement('label');
+  wrapper.className = 'filter-option';
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.checked = !hidden.has(label);
+  const text = document.createElement('span');
+  text.textContent = label;
+  input.addEventListener('change', () => {
+    if (input.checked) hidden.delete(label);
+    else hidden.add(label);
+    renderedEventsKey = '';
+    renderEvents();
+  });
+  wrapper.append(input, text);
+  return wrapper;
+}
+/** Builds the type and level filter options. */
+function renderChips(): void {
+  typeChips.replaceChildren(...eventTypes.map((type) => chip(type, hiddenTypes)));
+  levelChips.replaceChildren(...eventLevels.map((level) => chip(level, hiddenLevels)));
+}
+/** Shows the selected run's events, newest first, after the chips and text filter. */
+function renderEvents(): void {
+  const view = runs.get(selected);
+  const all = view?.events ?? [];
+  const words = textFilter.value.toLowerCase().split(/\s+/).filter(Boolean);
+  const key = JSON.stringify([
+    selected,
+    all.at(-1)?.sequence ?? 0,
+    textFilter.value,
+    [...hiddenTypes],
+    [...hiddenLevels],
+  ]);
+  if (key === renderedEventsKey) return;
+  renderedEventsKey = key;
+  const visible = all.filter(
+    (event) =>
+      !hiddenTypes.has(event.type) && !hiddenLevels.has(event.level) && matches(event, words),
+  );
+  const shown = visible.slice(-maximumRows).reverse();
+  const dropped = view?.droppedEvents ? ` · ${view.droppedEvents} older dropped` : '';
+  eventCount.textContent = `${visible.length} of ${all.length} ${all.length === 1 ? 'event' : 'events'}${dropped} · latest first`;
+  const scrollTop = scroller.scrollTop;
+  events.replaceChildren();
+  if (shown.length === 0) {
+    const row = document.createElement('tr');
+    row.className = 'event-empty';
+    const cell = document.createElement('td');
+    cell.textContent = all.length === 0 ? 'No events yet' : 'No events match the filters';
+    row.append(cell);
+    events.append(row);
+  } else {
+    for (const event of shown) {
+      const row = document.createElement('tr');
+      row.className = `event event--${event.level}`;
+      const cells = [
+        ['event-time', clock(event.time)],
+        ['event-level', event.level],
+        ['event-type', event.type],
+        ['event-name', event.name],
+        ['event-details', detailText(event.details)],
+      ] as const;
+      for (const [className, text] of cells) {
+        const cell = document.createElement('td');
+        cell.className = className;
+        cell.textContent = text;
+        if (className === 'event-details') cell.title = text;
+        row.append(cell);
+      }
+      events.append(row);
+    }
+  }
+  scroller.scrollTop = scrollTop;
+}
 /** Renders the currently selected character; falling back when it has stopped. */
-function render(snapshot: MonitorSnapshot): void {
-  if (!snapshot.characters.some((character) => character.id === selected))
-    selected = snapshot.characters[0]?.id ?? '';
+function render(): void {
+  if (!runs.has(selected))
+    selected = order.find((key) => key.startsWith(`${selected.split('#')[0]}#`)) ?? order[0] ?? '';
   selector.replaceChildren();
-  if (snapshot.characters.length === 0) {
+  if (order.length === 0) {
     const option = document.createElement('option');
     option.textContent = 'No characters running';
     option.value = '';
     selector.append(option);
   } else {
-    for (const character of snapshot.characters) {
+    for (const key of order) {
+      const view = runs.get(key);
+      if (!view) continue;
       const option = document.createElement('option');
-      option.value = character.id;
-      option.textContent = character.label;
+      option.value = key;
+      option.textContent = view.stopped ? `${view.label} (stopped)` : view.label;
       selector.append(option);
     }
   }
-  selector.disabled = snapshot.characters.length === 0;
+  selector.disabled = order.length === 0;
   selector.value = selected;
-  const character = snapshot.characters.find((entry) => entry.id === selected);
+  const character = runs.get(selected);
   const available = character?.renderer === 'available';
-  if (!available || frameCharacter !== character?.id) {
-    screen.hidden = true;
+  if (available && !character.stopped && viewerRun !== selected) {
+    viewerRun = selected;
+    refreshRate.textContent = '—';
+    viewerScreen.setAttribute('src', '/viewer');
+    viewerScreen.hidden = false;
+    sceneMessage.hidden = true;
+  } else if (!available || character?.stopped) {
+    viewerRun = '';
+    viewerScreen.removeAttribute('src');
+    viewerScreen.hidden = true;
     sceneMessage.hidden = false;
-    screen.removeAttribute('src');
-    frameCharacter = character?.id ?? '';
-    frameRequested = '';
   }
-  if (available && !screen.hidden) sceneMessage.hidden = true;
   viewState.textContent = !character
     ? 'Waiting for a character'
-    : character.renderer !== 'unavailable'
-      ? 'Loading game view'
-      : 'Game view unavailable';
+    : character.stopped
+      ? 'Run ended'
+      : character.renderer !== 'unavailable'
+        ? 'Loading game view'
+        : 'Game view unavailable';
   viewDetail.textContent = !character
     ? 'Characters appear here automatically when started by the shared host.'
-    : character.renderer !== 'unavailable'
-      ? 'Starting the host-side graphical renderer.'
-      : 'The renderer or its packet replay is unavailable.';
-  session.textContent = character?.session ?? '—';
+    : character.stopped
+      ? 'The session has ended. Its events stay here until a new run starts.'
+      : character.renderer !== 'unavailable'
+        ? 'Starting your browser’s graphical client.'
+        : 'The renderer or its packet replay is unavailable.';
+  session.textContent = character?.stopped ? 'stopped' : (character?.session ?? '—');
   session.dataset.state = character?.session ?? 'none';
   position.textContent = character
     ? character.position.status === 'known'
@@ -206,90 +391,53 @@ function render(snapshot: MonitorSnapshot): void {
       : `${character.position.status}${character.lastKnown ? ` · last ${tile(character.lastKnown)}` : ''}`
     : 'Unknown';
   position.dataset.state = character?.position.status ?? 'unknown';
-  refreshRate.textContent = available
-    ? `target ${Number((1000 / snapshot.refreshIntervalMs).toFixed(2))} fps`
-    : '—';
-  scriptName.textContent = character?.script.name ?? '—';
-  const sourceText = character?.script.source ?? 'No script running';
-  if (source.textContent !== sourceText) {
+  if (!available) refreshRate.textContent = '—';
+  scriptName.textContent = character?.scriptName ?? '—';
+  const sourceText = character?.source || 'No script running';
+  if (renderedSource !== `${selected}:${character?.hash}:${sourceText.length}`) {
+    renderedSource = `${selected}:${character?.hash}:${sourceText.length}`;
     source.textContent = sourceText;
+    lineNumbers.textContent = sourceText
+      .split('\n')
+      .map((_, index) => String(index + 1))
+      .join('\n');
     try {
       window.Prism?.highlightElement(source);
     } catch {
       source.textContent = sourceText;
     }
   }
-  const entries = character?.events ?? [];
-  eventCount.textContent = `${entries.length} ${entries.length === 1 ? 'event' : 'events'} · latest first`;
-  const eventKey = JSON.stringify([character?.id ?? '', entries]);
-  if (eventKey !== renderedEventsKey) {
-    renderedEventsKey = eventKey;
-    const scrollTop = events.scrollTop;
-    events.replaceChildren();
-    if (entries.length === 0) {
-      const row = document.createElement('li');
-      row.className = 'event-empty';
-      row.textContent = 'No events yet';
-      events.append(row);
-    } else {
-      for (const event of entries.slice().reverse()) {
-        const row = document.createElement('li');
-        row.className = `event event--${event.level}`;
-        const sequence = document.createElement('span');
-        sequence.className = 'event-sequence';
-        sequence.textContent = `#${event.sequence}`;
-        const message = document.createElement('span');
-        message.className = 'event-message';
-        message.textContent = event.text;
-        const level = document.createElement('span');
-        level.className = 'event-level';
-        level.textContent = event.level;
-        row.append(sequence, message, level);
-        events.append(row);
-      }
-    }
-    events.scrollTop = scrollTop;
-  }
+  renderEvents();
 }
-barToggle.addEventListener('click', () => {
-  const collapsed = overlayBar.dataset.collapsed !== 'true';
-  overlayBar.dataset.collapsed = String(collapsed);
-  barToggle.setAttribute('aria-pressed', String(collapsed));
-  barToggle.textContent = collapsed ? 'show' : 'hide';
+window.addEventListener('message', (event: MessageEvent<unknown>) => {
+  if (
+    !connected ||
+    event.origin !== window.location.origin ||
+    event.source !== (viewerScreen as HTMLIFrameElement).contentWindow ||
+    !record(event.data) ||
+    event.data.type !== 'runehive-viewer-fps' ||
+    typeof event.data.fps !== 'number' ||
+    !Number.isInteger(event.data.fps) ||
+    event.data.fps < 0 ||
+    event.data.fps > 1000
+  )
+    return;
+  refreshRate.textContent = String(event.data.fps);
+  clearTimeout(fpsTimeout);
+  fpsTimeout = setTimeout(() => {
+    refreshRate.textContent = '—';
+  }, 2000);
+});
+sourceScroll.addEventListener('scroll', () => {
+  lineNumbers.scrollTop = sourceScroll.scrollTop;
 });
 selector.addEventListener('change', () => {
   selected = selector.value;
-  if (current) render(current);
+  renderedEventsKey = '';
+  render();
 });
-let frameVersion = 0;
-screen.onload = () => {
-  if (
-    connected &&
-    selected === frameRequested &&
-    current?.characters.some(
-      (character) => character.id === selected && character.renderer === 'available',
-    )
-  ) {
-    screen.hidden = false;
-    sceneMessage.hidden = true;
-  }
-};
-screen.onerror = () => {
-  if (selected === frameRequested) {
-    screen.hidden = true;
-    sceneMessage.hidden = false;
-    viewState.textContent = 'Game view unavailable';
-    viewDetail.textContent = 'The latest image could not be loaded.';
-  }
-};
-setInterval(() => {
-  const character = current?.characters.find((entry) => entry.id === selected);
-  if (connected && character?.renderer === 'available') {
-    frameVersion++;
-    frameRequested = character.id;
-    screen.src = `/frame?id=${encodeURIComponent(character.id)}&v=${frameVersion}`;
-  }
-}, 1000);
+textFilter.addEventListener('input', () => renderEvents());
+renderChips();
 const stream = new EventSource('/events');
 stream.onopen = () => {
   connection.textContent = 'Connected';
@@ -299,31 +447,35 @@ stream.onerror = () => {
   connected = false;
   connection.dataset.state = 'disconnected';
   position.dataset.state = 'stale';
-  frameRequested = '';
-  screen.removeAttribute('src');
+  viewerScreen.removeAttribute('src');
+  viewerScreen.hidden = true;
+  viewerRun = '';
   connection.textContent = 'Disconnected';
+  viewerCount.textContent = '—';
   refreshRate.textContent = '—';
   position.textContent = 'Unknown (monitor disconnected)';
   viewState.textContent = 'Monitor disconnected';
   viewDetail.textContent = 'The last received character state may be stale.';
-  screen.hidden = true;
   sceneMessage.hidden = false;
 };
 stream.onmessage = (message: MessageEvent<string>) => {
-  let snapshot: MonitorSnapshot | null;
+  let ok = false;
   try {
-    snapshot = parseSnapshot(JSON.parse(message.data));
+    const value: unknown = JSON.parse(message.data);
+    if (record(value)) {
+      if (value.type === 'state') ok = applyState(value);
+      else if (value.type === 'events') ok = applyEvents(value);
+    }
   } catch {
-    snapshot = null;
+    ok = false;
   }
-  if (!snapshot) {
+  if (!ok) {
     connection.textContent = 'Invalid monitor update';
     connection.dataset.state = 'invalid';
     return;
   }
-  current = snapshot;
   connected = true;
   connection.textContent = 'Connected';
   connection.dataset.state = 'connected';
-  render(snapshot);
+  render();
 };

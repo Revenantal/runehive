@@ -9,7 +9,12 @@ import { SERVER_PACKETS } from '../../packages/headless-client/src/protocol/serv
  * uses four 50s. Real login seeds and all outgoing bytes stay with the host.
  * The replay is bounded and discarded on overflow, framing loss or disconnect.
  */
-export function createMirrorTransport(transport, clientSeed, maxBytes = 8 * 1024 * 1024) {
+export function createMirrorTransport(
+  transport,
+  clientSeed,
+  maxBytes = 8 * 1024 * 1024,
+  options = {},
+) {
   if (!(clientSeed instanceof Uint8Array) || clientSeed.length !== 8)
     throw new Error('INVALID_MIRROR_SEED');
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 32 * 1024 * 1024)
@@ -52,6 +57,8 @@ export function createMirrorTransport(transport, clientSeed, maxBytes = 8 * 1024
         return;
       }
       for (const packet of packets) {
+        // The viewer can omit the login notice without consuming a viewer cipher value.
+        if (options.omitLastLogin && packet.opcode === 91) continue;
         const definition = SERVER_PACKETS.get(packet.opcode);
         if (!definition) {
           invalidate();

@@ -9,7 +9,7 @@ const port = Number(rawPort);
 if (!/^\d{1,5}$/.test(rawPort) || !Number.isInteger(port) || port < 1 || port > 65535)
   throw new Error('INVALID_RUNEHIVE_MONITOR_PORT');
 const source = readFileSync(new URL('./demo.mjs', import.meta.url), 'utf8');
-const monitor = createHeadlessMonitor();
+const monitor = createHeadlessMonitor({ now: () => Date.now() });
 const stop = new AbortController();
 const server = createServer(monitor.handle);
 server.listen(port, '127.0.0.1', () =>
@@ -30,7 +30,11 @@ async function character(id, wait) {
       async (publisher) => {
         publisher.setRendererUnavailable();
         publisher.setStep('Synthetic demo: no game session or renderer is connected');
-        publisher.record('Demo only; no login or game actions');
+        publisher.event({
+          type: 'script',
+          name: 'demo',
+          details: { note: 'no login or game actions' },
+        });
         await delay(9000, undefined, { signal: stop.signal });
       },
     );

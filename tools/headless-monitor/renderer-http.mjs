@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 const clientHash = 'aba25aa99964b46c6be746d8e9814e20cc6b1c8d8270e6f2b398d1db9f89d3d4';
 const workerHash = 'e37e53106c6b819903a38ac888f5100c8723154647b1fe59f4f14120f9c4b906';
 const bootstrap = readFileSync(new URL('./renderer-bootstrap.mjs', import.meta.url));
+const viewerBootstrap = readFileSync(new URL('./viewer-bootstrap.mjs', import.meta.url));
 const clientLicense = readFileSync(new URL('./LOSTCITY-LICENSE', import.meta.url), 'utf8');
 const socketModule = readFileSync(new URL('./mirror-socket.mjs', import.meta.url));
 const page = Buffer.from(
@@ -31,18 +32,27 @@ export function patchRendererClient(input) {
 }
 
 /** Creates the loopback-only renderer HTTP handler; callers own the listening socket. */
-export function createRendererHandler({ mirror, gameHost, fetchAsset, onAssetError = () => {} }) {
+export function createRendererHandler({
+  mirror,
+  gameHost,
+  fetchAsset,
+  onAssetError = () => {},
+  maxPacketViewers = 1,
+  viewerMode = false,
+}) {
+  if (!Number.isInteger(maxPacketViewers) || maxPacketViewers < 1 || maxPacketViewers > 16)
+    throw new Error('INVALID_RENDERER_VIEWER_LIMIT');
   const host = gameHost.includes(':') ? `[${gameHost}]:8888` : `${gameHost}:8888`;
   const config = Buffer.from(JSON.stringify({ host, secured: false }));
-  let packetAttached = false;
+  let packetViewers = 0;
   /** Pipes an ordered replay to the isolated renderer with bounded backpressure. */
   function packets(response) {
-    if (packetAttached) {
+    if (packetViewers >= maxPacketViewers) {
       response.writeHead(503);
       response.end();
       return;
     }
-    packetAttached = true;
+    packetViewers++;
     response.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
       'Cache-Control': 'no-store',
@@ -58,7 +68,7 @@ export function createRendererHandler({ mirror, gameHost, fetchAsset, onAssetErr
     function end() {
       if (ended) return;
       ended = true;
-      packetAttached = false;
+      packetViewers--;
       pending = [];
       pendingOffset = 0;
       pendingBytes = 0;
@@ -128,7 +138,7 @@ export function createRendererHandler({ mirror, gameHost, fetchAsset, onAssetErr
       packets(response);
       return;
     }
-    if (path === '/') {
+    if (path === '/' || (viewerMode && path === '/viewer')) {
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       response.end(page);
       return;
@@ -140,7 +150,13 @@ export function createRendererHandler({ mirror, gameHost, fetchAsset, onAssetErr
     }
     if (path === '/renderer-bootstrap.mjs' || path === '/mirror-socket.mjs') {
       response.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
-      response.end(path === '/renderer-bootstrap.mjs' ? bootstrap : socketModule);
+      response.end(
+        path === '/renderer-bootstrap.mjs'
+          ? viewerMode
+            ? viewerBootstrap
+            : bootstrap
+          : socketModule,
+      );
       return;
     }
     if (path === '/client/client.js' || path === '/client/ondemandworker.js' || cachePath(path)) {

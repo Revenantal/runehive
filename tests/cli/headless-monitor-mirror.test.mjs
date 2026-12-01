@@ -105,6 +105,30 @@ test('mirrors fragmented ordered packets with a separate cipher and replay for l
   assert.equal(early.at(-1).type, 'unavailable');
 });
 
+test('omitting the last-login notice preserves the viewer cipher and bot stream', async () => {
+  const original = fake();
+  const mirror = createMirrorTransport(original, client, 8 * 1024 * 1024, { omitLastLogin: true });
+  const received = [];
+  await begin(mirror, received);
+  const cipher = sourceCipher();
+  const loginLength = SERVER_PACKETS.get(91).length;
+  assert.ok(loginLength >= 0);
+  const wire = Buffer.concat([
+    encode(cipher, 91, new Uint8Array(loginLength)),
+    encode(cipher, 231, Uint8Array.of(1, 2, 3, 4)),
+  ]);
+  original.receive(wire);
+  assert.deepEqual(received, [...wire]);
+  const frames = [];
+  mirror.subscribe((event) => frames.push(event));
+  const decoder = new PacketStream(new Isaac([50, 50, 50, 50]), SERVER_PACKETS, 65535);
+  assert.deepEqual(
+    frames.flatMap((event) => decoder.push(event.bytes)).map((packet) => packet.opcode),
+    [231],
+  );
+  assert.ok(!decoder.error);
+});
+
 test('overflow and unsupported packets disable the mirror without interfering with the session', async () => {
   for (const mode of ['overflow', 'unknown']) {
     const original = fake();

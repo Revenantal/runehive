@@ -5,16 +5,16 @@ import { basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHeadlessMonitor } from '../../packages/headless-monitor/src/index.ts';
 import { createMirrorTransport } from './mirror-stream.mjs';
-import { startGameRenderer } from './game-renderer.mjs';
-import { rendererFailureText } from './renderer-diagnostics.mjs';
+import { attachAssetWebSocket } from './asset-websocket.mjs';
+import { createViewerResources } from './viewer-resources.mjs';
 
 /** Attaches a read-only viewer to one formal host-owned session. */
 export async function startFormalAttachment({
   sourceUrl,
+  characterLabel = 'Character 1',
   gameHost,
   bind = '127.0.0.1',
   port = 4310,
-  startRenderer = startGameRenderer,
 }) {
   if (!/^[A-Za-z0-9.:-]{1,253}$/.test(bind) || !Number.isInteger(port) || port < 0 || port > 65535)
     throw new Error('INVALID_MONITOR_ADDRESS');
@@ -22,20 +22,29 @@ export async function startFormalAttachment({
   const name = basename(fileURLToPath(sourceUrl));
   if (!source.trim() || source.length > 65536 || !name.trim() || name.length > 200)
     throw new Error('INVALID_MONITOR_SCRIPT');
-  const monitor = createHeadlessMonitor();
-  const server = createServer(monitor.handle);
+  const monitor = createHeadlessMonitor({ now: () => Date.now() });
+  let viewerResources;
+  const server = createServer((request, response) => {
+    if (viewerResources?.accepts(request.url)) {
+      void viewerResources.handle(request, response).catch(() => {
+        if (!response.headersSent) response.writeHead(500);
+        response.destroy();
+      });
+    } else monitor.handle(request, response);
+  });
+  const assetProxy = attachAssetWebSocket(server, { gameHost });
   let publisher;
   let finish;
   let mirror;
   let unsubscribe;
-  let rendererPromise;
   let rendererAllowed = true;
+  let lastPositionKey = '';
   let running = true;
   const lifetime = new Promise((resolve) => {
     finish = resolve;
   });
   const task = monitor.runCharacter(
-    { id: 'character-1', label: 'Character 1', script: { name, source } },
+    { id: 'character-1', label: characterLabel, script: { name, source } },
     async (character) => {
       publisher = character;
       character.setSession('connecting');
@@ -43,15 +52,6 @@ export async function startFormalAttachment({
       await lifetime;
     },
   );
-  /** Reports renderer failure without interrupting the bot session. */
-  function unavailable(reason) {
-    if (!running || !rendererAllowed) return;
-    rendererAllowed = false;
-    publisher.setRendererUnavailable();
-    const message = rendererFailureText(reason);
-    publisher.record(`Graphical renderer unavailable: ${message}`, 'error');
-    console.error(`Character Monitor: ${message}`);
-  }
   try {
     await new Promise((resolve, reject) => {
       server.once('error', reject);
@@ -64,9 +64,12 @@ export async function startFormalAttachment({
     finish();
     await task;
     monitor.close();
+    assetProxy.close();
     throw error;
   }
-  server.on('error', () => unavailable('UNKNOWN'));
+  server.on('error', () => {
+    if (running) publisher.setRendererUnavailable();
+  });
   const address = server.address();
   const shownBind = net.isIP(bind) === 6 ? `[${bind}]` : bind;
   const url = `http://${shownBind}:${address.port}/`;
@@ -76,53 +79,55 @@ export async function startFormalAttachment({
     snapshot: () => monitor.snapshot(),
     /** Taps only the bot's incoming transport and keeps outgoing traffic private. */
     wrapTransport(transport, clientSeed) {
-      mirror = createMirrorTransport(transport, clientSeed);
+      mirror = createMirrorTransport(transport, clientSeed, undefined, {
+        omitLastLogin: true,
+      });
+      viewerResources = createViewerResources({ mirror, gameHost });
       unsubscribe = mirror.subscribe((event) => {
         if (event.type === 'unavailable' && running) {
           rendererAllowed = false;
           publisher.setRendererUnavailable();
-          publisher.record('Viewer packet replay unavailable', 'warning');
+          publisher.event({ type: 'renderer', name: 'replay-unavailable', level: 'warning' });
         }
       });
       return mirror.transport;
     },
-    /** Publishes an observation already obtained by the bot. */
+    /** Publishes an observation already obtained by the bot, noting each new tile. */
     setPosition: (position) => {
-      if (running) publisher.setPosition(position);
+      if (!running) return;
+      publisher.setPosition(position);
+      const key = position.status === 'known' ? JSON.stringify(position.tile) : position.status;
+      if (key === lastPositionKey) return;
+      lastPositionKey = key;
+      publisher.event({
+        type: 'position',
+        name: 'observed',
+        details: position.status === 'known' ? { ...position.tile } : { status: position.status },
+      });
     },
     /** Displays optional host-provided progress. */
     setStep: (step) => {
       if (running) publisher.setStep(step);
     },
-    /** Records optional host-provided events. */
+    /** Records optional host-provided narrative events. */
     record: (text, level) => {
       if (running) publisher.record(text, level);
+    },
+    /** Records one structured host-provided event. */
+    event: (input) => {
+      if (running) publisher.event(input);
     },
     /** Starts the renderer asynchronously after the existing login is accepted. */
     connected() {
       if (!running) return;
       publisher.setSession('active');
-      publisher.record('Ordinary-player session accepted', 'success');
+      publisher.event({ type: 'session', name: 'accepted', level: 'success' });
       if (!mirror || mirror.status() !== 'recording' || !rendererAllowed) {
         publisher.setRendererUnavailable();
         return;
       }
-      publisher.record('Viewer packet replay recording; renderer not connected');
-      rendererPromise = Promise.resolve()
-        .then(() =>
-          startRenderer({
-            mirror,
-            gameHost,
-            onFrame: (png) => {
-              if (running && rendererAllowed) publisher.setFrame(png);
-            },
-            onUnavailable: unavailable,
-          }),
-        )
-        .catch((error) => {
-          unavailable(error instanceof Error ? error.message : 'UNKNOWN');
-          return null;
-        });
+      publisher.event({ type: 'renderer', name: 'replay-recording' });
+      publisher.setViewerAvailable();
     },
     /** Marks game-session continuity unavailable without stopping the bot. */
     setSession(status) {
@@ -133,15 +138,12 @@ export async function startFormalAttachment({
       if (!running) return;
       running = false;
       unsubscribe?.();
-      try {
-        const renderer = await rendererPromise;
-        await renderer?.stop();
-      } finally {
-        finish();
-        await task;
-        monitor.close();
-        if (server.listening) await new Promise((resolve) => server.close(resolve));
-      }
+      finish();
+      await task;
+      monitor.close();
+      assetProxy.close();
+      server.closeAllConnections();
+      if (server.listening) await new Promise((resolve) => server.close(resolve));
     },
   });
 }

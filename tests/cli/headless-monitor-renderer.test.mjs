@@ -100,3 +100,51 @@ test('private packet endpoint preserves queued frame order and closes on lost re
   assert.equal(response.destroyed, true);
   assert.equal(context.removed(), true);
 });
+
+test('viewer replay streams are independent and capped', async () => {
+  const subscribers = new Set();
+  const mirror = {
+    subscribe(fn) {
+      subscribers.add(fn);
+      fn({ type: 'frame', bytes: Uint8Array.of(7) });
+      return () => subscribers.delete(fn);
+    },
+  };
+  const handle = createRendererHandler({
+    mirror,
+    gameHost: '127.0.0.1',
+    fetchAsset: async () => Buffer.alloc(0),
+    maxPacketViewers: 2,
+  });
+  const first = await request(handle, '/packets');
+  const second = await request(handle, '/packets');
+  assert.equal((await request(handle, '/packets')).status, 503);
+  assert.equal(first.chunks.length, 1);
+  assert.equal(second.chunks.length, 1);
+  first.destroy();
+  assert.equal(subscribers.size, 1);
+  for (const send of subscribers) send({ type: 'frame', bytes: Uint8Array.of(8) });
+  assert.equal(first.chunks.length, 1);
+  assert.equal(second.chunks.length, 2);
+  const replacement = await request(handle, '/packets');
+  assert.equal(replacement.status, 200);
+  second.destroy();
+  replacement.destroy();
+  assert.equal(subscribers.size, 0);
+});
+
+test('viewer mode serves a same-origin asset-proxy bootstrap without changing host mode', async () => {
+  const mirror = { subscribe: () => () => {} };
+  const handle = createRendererHandler({
+    mirror,
+    gameHost: '127.0.0.1',
+    fetchAsset: async () => Buffer.alloc(0),
+    maxPacketViewers: 2,
+    viewerMode: true,
+  });
+  const page = await request(handle, '/viewer');
+  assert.match(page.chunks[0].toString(), /<canvas/);
+  const module = await request(handle, '/renderer-bootstrap.mjs');
+  assert.match(module.chunks[0].toString(), /location\.host.*on-demand/);
+  assert.doesNotMatch(module.chunks[0].toString(), /fetch\('\/renderer-config'\)/);
+});

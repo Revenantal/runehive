@@ -12,35 +12,13 @@
     <main>
       <section class="view" aria-label="Character view">
         <div class="scene">
-          <div class="overlay-bar" id="overlay-bar">
-            <div class="overlay-items">
-              <select id="character" aria-label="Character" disabled>
-                <option>No characters running</option>
-              </select>
-              <code class="status" data-label="state"
-                ><span>state</span> <span id="session" data-state="none">—</span></code
-              >
-              <code class="status" data-label="position"
-                ><span>position</span> <span id="position" data-state="unknown">unknown</span></code
-              >
-              <code class="status" title="Target screenshot refresh rate, not measured game FPS"
-                ><span>fps</span> <span id="refresh-rate">—</span></code
-              >
-              <code id="connection" class="status" role="status" data-state="connecting"
-                >Connecting…</code
-              >
-            </div>
-            <button id="bar-toggle" type="button" aria-pressed="false" title="Hide or show the bar">
-              hide
-            </button>
-          </div>
-          <img
-            id="screen"
-            alt="Rendered view of the selected character"
+          <iframe
+            id="viewer-screen"
+            title="Live graphical client"
             width="765"
             height="503"
             hidden
-          />
+          ></iframe>
           <div id="scene-message">
             <strong id="view-state">Waiting for a character</strong>
             <p id="view-detail">
@@ -49,21 +27,89 @@
           </div>
         </div>
       </section>
+      <aside class="status-panel" aria-label="Character status">
+        <div class="status-items">
+          <select id="character" aria-label="Character" disabled>
+            <option>No characters running</option>
+          </select>
+          <code class="status" data-label="state"
+            ><span>state</span> <span id="session" data-state="none">—</span></code
+          >
+          <code class="status" data-label="position"
+            ><span>position</span> <span id="position" data-state="unknown">unknown</span></code
+          >
+          <code class="status" title="Graphical client FPS estimate in this browser"
+            ><span>fps</span> <span id="refresh-rate">—</span></code
+          >
+          <code class="status" title="Connected monitor streams, including this viewer"
+            ><span>viewers</span> <span id="viewer-count">—</span></code
+          >
+          <code id="connection" class="status" role="status" data-state="connecting"
+            >Connecting…</code
+          >
+        </div>
+      </aside>
       <aside class="script" aria-label="Script">
         <div class="section-head">
           <h1>Script</h1>
           <span id="script-name">—</span>
         </div>
-        <pre><code id="source" class="language-javascript">No script running</code></pre>
+        <div class="code-view">
+          <div id="line-numbers" aria-hidden="true"></div>
+          <pre
+            id="source-scroll"
+          ><code id="source" class="language-javascript">No script running</code></pre>
+        </div>
       </aside>
       <section class="events-panel" aria-label="Session events">
         <div class="events-header">
           <h2>Events</h2>
+          <input
+            id="event-filter"
+            type="search"
+            placeholder="Filter: words match, -word excludes"
+            aria-label="Filter events"
+          />
+          <details class="filter-menu">
+            <summary>Filters</summary>
+            <div class="filter-options">
+              <fieldset>
+                <legend>Event types</legend>
+                <div id="type-chips"></div>
+              </fieldset>
+              <fieldset>
+                <legend>Levels</legend>
+                <div id="level-chips"></div>
+              </fieldset>
+            </div>
+          </details>
           <span id="event-count">0 events · latest first</span>
         </div>
-        <ol id="events" aria-label="Session events, latest first">
-          <li>No events yet</li>
-        </ol>
+        <div id="events-scroll" class="events-scroll">
+          <table class="events-table" aria-label="Session events, latest first">
+            <colgroup>
+              <col class="column-time" />
+              <col class="column-level" />
+              <col class="column-type" />
+              <col class="column-event" />
+              <col />
+            </colgroup>
+            <thead>
+              <tr>
+                <th title="Monitor clock, local time">Time (local)</th>
+                <th>Level</th>
+                <th>Type</th>
+                <th>Event</th>
+                <th>Details</th>
+              </tr>
+            </thead>
+            <tbody id="events">
+              <tr class="event-empty">
+                <td colspan="5">No events yet</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
     </main>
   </body>

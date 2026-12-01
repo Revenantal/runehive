@@ -3,67 +3,81 @@ import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { runInNewContext } from 'node:vm';
 import { createHeadlessMonitor } from '../src/index.ts';
+
 class Response extends EventEmitter {
-  setHeader() {}
+  headers = {};
+  chunks = [];
+  setHeader(name, value) {
+    this.headers[name] = value;
+  }
   writeHead() {}
+  write(value) {
+    this.chunks.push(value);
+    return true;
+  }
   end(value) {
     this.body = value;
   }
 }
-function start(monitor, id) {
+function node() {
+  return {
+    textContent: '',
+    value: '',
+    className: '',
+    title: '',
+    dataset: {},
+    children: [],
+    handlers: {},
+    scrollTop: 0,
+    replaceChildren(...children) {
+      this.children = [...children];
+    },
+    append(...children) {
+      this.children.push(...children);
+    },
+    setAttribute(name, value) {
+      this[`attr:${name}`] = value;
+    },
+    removeAttribute(name) {
+      if (name === 'src') this.src = '';
+    },
+    addEventListener(event, fn) {
+      this.handlers[event] = fn;
+    },
+  };
+}
+function start(monitor, id, source = '<script>unsafe()</script>') {
   let publisher;
   let finish;
-  const task = monitor.runCharacter(
-    { id, label: id, script: { name: id, source: '<script>unsafe()</script>' } },
-    (value) => {
-      publisher = value;
-      return new Promise((resolve) => {
-        finish = resolve;
-      });
-    },
-  );
+  const task = monitor.runCharacter({ id, label: id, script: { name: id, source } }, (value) => {
+    publisher = value;
+    return new Promise((resolve) => {
+      finish = resolve;
+    });
+  });
   return { publisher, finish, task };
 }
-test('browser updates character choices and preserves selection until that character stops', async () => {
-  const monitor = createHeadlessMonitor();
-  const response = new Response();
-  monitor.handle({ method: 'GET', url: '/monitor.js' }, response);
+function rows(nodes) {
+  return nodes.get('#events').children.filter((row) => row.className.startsWith('event '));
+}
+function cells(row) {
+  return row.children.map((cell) => cell.textContent);
+}
+
+test('browser applies incremental updates, filters events and keeps stopped runs', async () => {
+  let time = 1_700_000_000_000;
+  const monitor = createHeadlessMonitor({ now: () => (time += 1000) });
+  const viewer = new Response();
+  const scriptResponse = new Response();
+  monitor.handle({ method: 'GET', url: '/monitor.js' }, scriptResponse);
+  monitor.handle({ method: 'GET', url: '/events' }, viewer);
   const nodes = new Map();
   const document = {
     querySelector(selector) {
-      if (!nodes.has(selector))
-        nodes.set(selector, {
-          textContent: '',
-          value: '',
-          dataset: {},
-          children: [],
-          handlers: {},
-          replaceChildren() {
-            this.children = [];
-          },
-          append(...children) {
-            this.children.push(...children);
-          },
-          setAttribute() {},
-          removeAttribute(name) {
-            if (name === 'src') this.src = '';
-          },
-          addEventListener(event, fn) {
-            this.handlers[event] = fn;
-          },
-        });
+      if (!nodes.has(selector)) nodes.set(selector, node());
       return nodes.get(selector);
     },
-    createElement() {
-      return {
-        textContent: '',
-        value: '',
-        children: [],
-        append(...children) {
-          this.children.push(...children);
-        },
-      };
-    },
+    createElement: node,
   };
   let stream;
   class EventSource {
@@ -71,78 +85,168 @@ test('browser updates character choices and preserves selection until that chara
       stream = this;
     }
   }
-  let poll;
+  let messageHandler;
   let highlights = 0;
-  runInNewContext(response.body.toString(), {
+  runInNewContext(scriptResponse.body.toString(), {
     document,
     EventSource,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
     window: {
+      addEventListener(name, handler) {
+        if (name === 'message') messageHandler = handler;
+      },
+      location: { origin: 'http://localhost' },
       Prism: {
         highlightElement: () => {
           highlights++;
         },
       },
     },
-    setInterval: (callback) => {
-      poll = callback;
-    },
   });
-  const update = () => stream.onmessage({ data: JSON.stringify(monitor.snapshot()) });
+  let delivered = 0;
+  const update = () => {
+    while (delivered < viewer.chunks.length)
+      stream.onmessage({ data: viewer.chunks[delivered++].slice(6) });
+  };
   update();
   assert.equal(nodes.get('#character').disabled, true);
+  assert.equal(nodes.get('#viewer-count').textContent, '1');
+  assert.equal(nodes.get('#type-chips').children.length, 10);
+  assert.equal(nodes.get('#level-chips').children.length, 4);
   const first = start(monitor, 'first');
   first.publisher.setSession('active');
   first.publisher.setPosition({ status: 'known', tile: { x: 12, z: 34, level: 0 } });
   update();
   assert.equal(nodes.get('#position').textContent, '12, 34 · level 0');
+  assert.equal(nodes.get('#position').dataset.state, 'known');
+  assert.equal(nodes.get('#session').dataset.state, 'active');
   assert.equal(nodes.get('#source').textContent, '<script>unsafe()</script>');
+  assert.equal(nodes.get('#line-numbers').textContent, '1');
+  nodes.get('#source-scroll').scrollTop = 17;
+  nodes.get('#source-scroll').handlers.scroll();
+  assert.equal(nodes.get('#line-numbers').scrollTop, 17);
   assert.equal(nodes.get('#view-state').textContent, 'Loading game view');
   const highlightCount = highlights;
-  first.publisher.record('<img onerror=bad()>', 'error');
+  first.publisher.event({
+    type: 'inventory',
+    name: '<img onerror=bad()>',
+    details: { slot: 3, item: 1511 },
+    level: 'error',
+  });
   update();
   assert.equal(highlights, highlightCount);
-  assert.equal(nodes.get('#event-count').textContent, '1 event · latest first');
-  const row = nodes.get('#events').children[0];
+  assert.equal(nodes.get('#event-count').textContent, '1 of 1 event · latest first');
+  const row = rows(nodes)[0];
   assert.equal(row.className, 'event event--error');
-  assert.equal(row.children[1].textContent, '<img onerror=bad()>');
-  assert.equal(row.children[2].textContent, 'error');
+  assert.match(cells(row)[0], /^\d\d:\d\d:\d\d\.\d{3}$/);
+  assert.deepEqual(cells(row).slice(1), [
+    'error',
+    'inventory',
+    '<img onerror=bad()>',
+    'slot=3 item=1511',
+  ]);
   update();
-  assert.equal(nodes.get('#events').children[0], row);
-  const frame = Buffer.alloc(45);
-  frame.set([137, 80, 78, 71, 13, 10, 26, 10]);
-  frame.writeUInt32BE(13, 8);
-  frame.write('IHDR', 12);
-  frame.writeUInt32BE(765, 16);
-  frame.writeUInt32BE(503, 20);
-  frame.write('IEND', frame.length - 8);
-  first.publisher.setFrame(frame);
+  assert.equal(rows(nodes)[0], row);
+  // Position events start hidden but can be shown; the text filter includes and excludes words.
+  first.publisher.event({
+    type: 'position',
+    name: 'observed',
+    details: { x: 12, z: 34, level: 0 },
+  });
   update();
-  poll();
-  assert.equal(nodes.get('#refresh-rate').textContent, 'target 1 fps');
-  assert.match(nodes.get('#screen').src, /^\/frame\?id=first&v=/);
-  nodes.get('#screen').onload();
-  assert.equal(nodes.get('#screen').hidden, false);
-  const second = start(monitor, 'second');
+  assert.equal(rows(nodes).length, 1);
+  assert.equal(nodes.get('#event-count').textContent, '1 of 2 events · latest first');
+  const positionChip = nodes
+    .get('#type-chips')
+    .children.find((chip) => chip.children[1].textContent === 'position').children[0];
+  assert.equal(positionChip.checked, false);
+  positionChip.checked = true;
+  positionChip.handlers.change();
+  assert.equal(rows(nodes).length, 2);
+  const filter = nodes.get('#event-filter');
+  filter.value = 'slot=3';
+  filter.handlers.input();
+  assert.equal(rows(nodes).length, 1);
+  filter.value = 'observed -x=12';
+  filter.handlers.input();
+  assert.equal(rows(nodes).length, 0);
+  assert.equal(
+    nodes.get('#events').children[0].children[0].textContent,
+    'No events match the filters',
+  );
+  filter.value = '-observed';
+  filter.handlers.input();
+  assert.equal(rows(nodes).length, 1);
+  filter.value = '';
+  filter.handlers.input();
+  const errorChip = nodes
+    .get('#level-chips')
+    .children.find((chip) => chip.children[1].textContent === 'error').children[0];
+  errorChip.checked = false;
+  errorChip.handlers.change();
+  assert.equal(
+    rows(nodes).every((entry) => !entry.className.includes('error')),
+    true,
+  );
+  errorChip.checked = true;
+  errorChip.handlers.change();
+  first.publisher.setViewerAvailable();
+  update();
+  const iframe = nodes.get('#viewer-screen');
+  assert.equal(iframe['attr:src'], '/viewer');
+  assert.equal(iframe.hidden, false);
+  iframe.contentWindow = {};
+  messageHandler({
+    origin: 'http://evil',
+    source: iframe.contentWindow,
+    data: { type: 'runehive-viewer-fps', fps: 42 },
+  });
+  assert.equal(nodes.get('#refresh-rate').textContent, '—');
+  messageHandler({
+    origin: 'http://localhost',
+    source: iframe.contentWindow,
+    data: { type: 'runehive-viewer-fps', fps: 42 },
+  });
+  assert.equal(nodes.get('#refresh-rate').textContent, '42');
+  const second = start(monitor, 'second', 'export const two = 2;');
   update();
   const selector = nodes.get('#character');
   assert.equal(selector.children.length, 2);
-  selector.value = 'second';
+  selector.value = selector.children[1].value;
   selector.handlers.change();
   assert.equal(nodes.get('#script-name').textContent, 'second');
-  assert.equal(nodes.get('#screen').hidden, true);
-  assert.equal(nodes.get('#screen').src, '');
+  assert.equal(nodes.get('#source').textContent, 'export const two = 2;');
+  assert.equal(iframe.hidden, true);
+  assert.equal(iframe.src, '');
+  assert.equal(nodes.get('#event-count').textContent.startsWith('0 of 0 events'), true);
   first.finish();
   await first.task;
   update();
-  assert.equal(selector.value, 'second');
+  assert.equal(selector.value, 'second#2');
+  assert.equal(selector.children[1].textContent, 'first (stopped)');
   second.finish();
   await second.task;
   update();
-  assert.equal(selector.disabled, true);
-  assert.equal(nodes.get('#view-state').textContent, 'Waiting for a character');
+  // Both runs stay visible, marked stopped, instead of leaving an empty page.
+  assert.equal(selector.disabled, false);
+  assert.equal(selector.children[1].textContent, 'second (stopped)');
+  assert.equal(nodes.get('#session').textContent, 'stopped');
+  assert.equal(nodes.get('#view-state').textContent, 'Run ended');
+  selector.value = selector.children[0].value;
+  selector.handlers.change();
+  assert.equal(nodes.get('#source').textContent, '<script>unsafe()</script>');
+  assert.equal(rows(nodes).length >= 2, true);
+  assert.equal(nodes.get('#position').textContent, 'stale · last 12, 34 · level 0');
   stream.onerror();
   assert.equal(nodes.get('#position').textContent, 'Unknown (monitor disconnected)');
+  assert.equal(nodes.get('#connection').dataset.state, 'disconnected');
+  assert.equal(nodes.get('#viewer-count').textContent, '—');
   stream.onmessage({ data: '{bad json' });
+  assert.equal(nodes.get('#connection').textContent, 'Invalid monitor update');
+  stream.onmessage({
+    data: JSON.stringify({ type: 'events', id: 'x', run: 1, droppedEvents: 0, events: [{}] }),
+  });
   assert.equal(nodes.get('#connection').textContent, 'Invalid monitor update');
   monitor.close();
 });
