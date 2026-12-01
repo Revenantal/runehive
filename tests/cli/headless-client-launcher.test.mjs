@@ -181,6 +181,7 @@ test('tree flag also grants interaction and cannot be combined with walk', async
     seen.push(options);
     const result = await open(transport, inputs, signal);
     result.session.prepareWalking = async () => ({ status: 'ready' });
+    result.session.player.position = () => ({ status: 'known', tile: { x: 1, z: 1, level: 0 } });
     return result;
   };
   services.assetSource = {};

@@ -6,11 +6,11 @@ depends_on: [M1]
 design: []
 builds:
   - { name: "Existing server SQLite diagnostic monitor", system: lostcity-and-headless-client, status: done }
-  - { name: "Disposable headless client discovery prototype", system: lostcity-and-headless-client, status: in-design }
-  - { name: "Protocol and session layer (login, maintenance, reconnect)", system: headless-client-modules, status: in-design }
-  - { name: "Client state (position, nearby targets, inventory, skills, interfaces)", system: headless-client-modules, status: in-design }
-  - { name: "Generic interact action", system: headless-client-modules, status: in-design }
-  - { name: "Typed CLI and scripting interface", system: headless-client-modules, status: in-design }
+  - { name: "Disposable headless client discovery prototype", system: lostcity-and-headless-client, status: in-progress }
+  - { name: "Protocol and session layer (login, maintenance, reconnect)", system: headless-client-modules, status: in-progress }
+  - { name: "Client state (position, nearby targets, inventory, skills, interfaces)", system: headless-client-modules, status: in-progress }
+  - { name: "Generic interact action", system: headless-client-modules, status: in-progress }
+  - { name: "Typed CLI and scripting interface", system: headless-client-modules, status: in-progress }
 ---
 # Build the Headless Client
 
@@ -25,11 +25,11 @@ builds:
 | Component | System doc | Status |
 |---|---|---|
 | Existing server SQLite diagnostic monitor | [LostCity and the Headless Client](../system/lostcity-and-headless-client.md) | Done |
-| Disposable headless client discovery prototype | [LostCity and the Headless Client](../system/lostcity-and-headless-client.md) | In design |
-| Protocol and session layer (login, maintenance, reconnect) | [Headless client modules](../system/headless-client-modules.md) | In design |
-| Client state (position, nearby targets, inventory, skills, interfaces) | [Headless client modules](../system/headless-client-modules.md) | In design |
-| Generic interact action | [Headless client modules](../system/headless-client-modules.md) | In design |
-| Typed CLI and scripting interface | [Headless client modules](../system/headless-client-modules.md) | In design |
+| Disposable headless client discovery prototype | [LostCity and the Headless Client](../system/lostcity-and-headless-client.md) | In progress |
+| Protocol and session layer (login, maintenance, reconnect) | [Headless client modules](../system/headless-client-modules.md) | In progress |
+| Client state (position, nearby targets, inventory, skills, interfaces) | [Headless client modules](../system/headless-client-modules.md) | In progress |
+| Generic interact action | [Headless client modules](../system/headless-client-modules.md) | In progress |
+| Typed CLI and scripting interface | [Headless client modules](../system/headless-client-modules.md) | In progress |
 
 **Plans** (revisions to this milestone's builds)
 
