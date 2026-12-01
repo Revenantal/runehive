@@ -291,11 +291,10 @@ pre {
   width: 80px;
 }
 .filter-note {
-  margin: 6px 0 0;
+  margin: 0 0 6px;
   color: #858585;
   font-size: 0.7rem;
   line-height: 1.4;
-  max-width: 280px;
 }
 .column-source {
   width: 70px;
