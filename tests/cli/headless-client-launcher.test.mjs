@@ -280,3 +280,46 @@ test('runehive bot validates arguments and prints help without starting a sessio
   assert.match(bad.stderr, /runehive bot/);
   assert.equal(run('--walk', '--tree').status, 2);
 });
+
+test('dev give is absent by default and available only with host credentials and flag', async () => {
+  for (const enabled of [false, true]) {
+    const { services } = fixture('fail');
+    const sent = [];
+    services.sendDevGrant = async (options) => {
+      sent.push({ target: options.target, item: options.item, count: options.count });
+      return { status: 'submitted' };
+    };
+    services.runScript = async (player) => {
+      if (!enabled) assert.equal(player.devGive, undefined);
+      else {
+        assert.deepEqual(await player.devGive('bronze_axe', 1), { status: 'submitted' });
+        await assert.rejects(player.devGive('axe\ninvalid', 1));
+      }
+    };
+    await runFormalClient({
+      devGrants: enabled,
+      env: {
+        RUNEHIVE_EXPERIMENT_ACCOUNT: 'test',
+        RUNEHIVE_DEV_ACCOUNT: 'staff',
+        RUNEHIVE_DEV_PASSWORD: 'synthetic',
+      },
+      services,
+    });
+    assert.deepEqual(sent, enabled ? [{ target: 'test', item: 'bronze_axe', count: 1 }] : []);
+  }
+  await assert.rejects(
+    runFormalClient({ devGrants: true, env: {} }),
+    /DEV_GRANT_CONFIGURATION_REQUIRED/,
+  );
+  await assert.rejects(
+    runFormalClient({
+      devGrants: true,
+      env: {
+        RUNEHIVE_EXPERIMENT_ACCOUNT: 'test',
+        RUNEHIVE_DEV_ACCOUNT: 'test',
+        RUNEHIVE_DEV_PASSWORD: 'synthetic',
+      },
+    }),
+    /DEV_GRANT_CONFIGURATION_REQUIRED/,
+  );
+});

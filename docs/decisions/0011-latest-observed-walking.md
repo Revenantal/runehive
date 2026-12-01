@@ -13,6 +13,10 @@ Design ordinary walking around supported, sufficiently fresh **last-observed** p
 
 Distinguish request submission, observed arrival, and a safe follow-on. Report timeout, disconnect, scene invalidation and uncertain sends as unknown, not blockage or cancellation; block unsafe follow-on actions until independently resolved. Preserve the owner's session and per-action approval boundaries. This decision does not itself approve a new live test, prove any particular coverage algorithm, implement public walking, or authorize game actions outside ordinary protocol.
 
+## Human-interrupted walks
+
+A viewer's input during a walk leaves that walk's outcome unknown. A later ordinary walk may supersede that specific unknown once the earlier write has settled and fresh position and scene evidence pass the usual checks. It is a new request, not proof that the earlier walk completed or that the server accepted either click. Other uncertain outcomes, including timeouts and failed writes, remain gated. The pinned server replaces its waypoint queue for accepted ordinary move clicks, but may refuse a click, so a new walk still needs its own observed arrival. Unknown interactions are not covered by this exception.
+
 ## Consequences
 
 The contract is achievable without server modification but does not promise a hazard-free world or server-side collision accuracy. Perception rules, refresh semantics, action recovery across sessions, map-information side channels, and validation against the actual running revision still need work before public movement is enabled. See [synchronization research](../research/headless-client/34-scene-synchronization.md) and the [action coordinator](../system/headless-client/engines/action-coordinator.md).

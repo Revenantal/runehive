@@ -151,3 +151,41 @@ test('viewers change scripts only through the fixed, same-origin, JSON endpoint'
     await attachment.stop();
   }
 });
+
+test('dev grant endpoint is gated, validated and marks the run persistently', async () => {
+  for (const enabled of [false, true]) {
+    const attachment = await startFormalAttachment({
+      sourceUrl: import.meta.url,
+      gameHost: '127.0.0.1',
+      port: 0,
+      devGrantsEnabled: enabled,
+    });
+    const calls = [];
+    const post = (body, origin) =>
+      fetch(new URL('/dev-grant', attachment.url), {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(origin ? { origin } : {}) },
+        body: JSON.stringify(body),
+      });
+    try {
+      attachment.setGrantControl(async (item, count) => {
+        calls.push([item, count]);
+        attachment.markDevGrant();
+        return { status: 'submitted' };
+      });
+      assert.equal(
+        (await post({ item: 'bronze_axe', count: 1 }, 'http://evil.example')).status,
+        403,
+      );
+      assert.equal((await post({ item: 'bronze_axe', count: 1 })).status, enabled ? 200 : 503);
+      if (enabled) {
+        assert.equal((await post({ item: 'axe\nother', count: 1 })).status, 400);
+        assert.equal((await post({ item: 'axe', count: 0 })).status, 400);
+        assert.deepEqual(calls, [['bronze_axe', 1]]);
+        assert.equal(attachment.snapshot().characters[0].devGrantUsed, true);
+      } else assert.equal(calls.length, 0);
+    } finally {
+      await attachment.stop();
+    }
+  }
+});

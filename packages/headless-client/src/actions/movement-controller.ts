@@ -30,6 +30,7 @@ export class MovementController {
   private awaitingSend = false;
   private pendingPosition: PositionObservation | null = null;
   private invalidation = 'observation-invalidated';
+  private humanInterrupted = false;
 
   /** Uses one session's state and guarded packet writer. */
   constructor(adapters: MovementAdapters, gate: MovementGate = new MovementGate()) {
@@ -39,7 +40,11 @@ export class MovementController {
 
   /** Admits and observes a bounded same-region walk, stopping on uncertainty. */
   async moveTo(destination: Tile, signal: AbortSignal): Promise<MovementOutcome> {
-    if (this.gate.snapshot().status === 'active' || this.gate.snapshot().status === 'unknown')
+    const previous = this.gate.snapshot().status;
+    if (
+      previous === 'active' ||
+      (previous === 'unknown' && (!this.humanInterrupted || this.awaitingSend || this.notify))
+    )
       return { status: 'unknown', reason: 'action-unresolved' };
     if (signal.aborted) return { status: 'unknown', reason: 'cancelled-before-request' };
     const observed = this.adapters.position();
@@ -74,7 +79,9 @@ export class MovementController {
       latest.tile.level !== start.level
     )
       return { status: 'unknown', reason: 'state-changed-before-request' };
-    if (!this.gate.begin(destination)) return { status: 'unknown', reason: 'action-unresolved' };
+    if (!this.gate.begin(destination, this.humanInterrupted))
+      return { status: 'unknown', reason: 'action-unresolved' };
+    this.humanInterrupted = false;
     this.invalidation = 'observation-invalidated';
     this.activeTicket = scene.ticket;
     const waypoints = corners.map((corner) => ({
@@ -156,7 +163,10 @@ export class MovementController {
   /** Records loss of evidence without implying that the game action stopped. */
   invalidate(reason = 'observation-invalidated'): void {
     if (!this.activeTicket) return;
-    if (this.gate.snapshot().status === 'active') this.invalidation = reason;
+    if (this.gate.snapshot().status === 'active') {
+      this.invalidation = reason;
+      this.humanInterrupted = reason === 'human-input-observed';
+    }
     this.gate.invalidate();
     this.notify?.();
   }

@@ -49,6 +49,31 @@
           >
         </div>
       </aside>
+      <nav id="dev-tools" class="dev-tools" aria-label="Dev tools" hidden>
+        <strong>Dev tools</strong>
+        <button id="dev-grant-open" type="button">Give item</button>
+        <span id="dev-grant-evidence" hidden>Debug grant attempted · not clean agent evidence</span>
+      </nav>
+      <dialog id="dev-grant-dialog" aria-labelledby="dev-grant-title">
+        <form id="dev-grant-controls">
+          <h2 id="dev-grant-title">Give debug item</h2>
+          <p>Target: <strong id="dev-grant-target">current character</strong></p>
+          <label
+            >Internal item name
+            <input id="dev-grant-item" placeholder="bronze_axe" pattern="[a-z0-9_]{1,80}" required
+          /></label>
+          <label
+            >Count
+            <input id="dev-grant-count" type="number" min="1" max="2147483647" value="1" required
+          /></label>
+          <p>Sending a grant marks this run as not clean agent evidence.</p>
+          <div class="dev-dialog-actions">
+            <button id="dev-grant-submit" type="submit">Give</button>
+            <button id="dev-grant-cancel" type="button">Close</button>
+          </div>
+          <span id="dev-grant-status" role="status"></span>
+        </form>
+      </dialog>
       <aside class="script" aria-label="Script">
         <div class="section-head">
           <h1>Script</h1>

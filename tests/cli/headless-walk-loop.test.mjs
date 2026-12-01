@@ -2,23 +2,24 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { run } from '../../tools/headless-client/scripts/walk-loop.mjs';
 
-test('walk loop uses north and exact origin and stops on uncertainty', async () => {
+test('walk loop alternates destinations even after uncertainty', async () => {
   const destinations = [];
   const controller = new AbortController();
   const player = {
     position: () => ({ status: 'known', tile: { x: 100, z: 200, level: 0 } }),
     walkTo: async (destination) => {
       destinations.push(destination);
-      if (destinations.length === 2) controller.abort();
+      if (destinations.length === 3) controller.abort();
       return destinations.length === 1
-        ? { status: 'completed', reason: 'arrival-observed', requestSent: true }
-        : { status: 'unknown', reason: 'timeout', requestSent: true };
+        ? { status: 'unknown', reason: 'human-input-observed', requestSent: true }
+        : { status: 'completed', reason: 'arrival-observed', requestSent: true };
     },
   };
   await run(player, controller.signal);
   assert.deepEqual(destinations, [
     { x: 100, z: 202, level: 0 },
     { x: 100, z: 200, level: 0 },
+    { x: 100, z: 202, level: 0 },
   ]);
 });
 

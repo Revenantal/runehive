@@ -224,17 +224,49 @@ test('scene invalidation remains unknown even if arrival is reported simultaneou
   );
 });
 
-test('human input makes an active walk unknown and a later arrival cannot confirm it', async () => {
-  const { controller } = fixture();
+test('human interruption leaves the old walk unknown but permits a new walk', async () => {
+  const { controller, sent } = fixture();
   const action = controller.moveTo(destination, new AbortController().signal);
   await Promise.resolve();
   controller.invalidate('human-input-observed');
   assert.deepEqual(await action, { status: 'unknown', reason: 'human-input-observed' });
   controller.update({ status: 'known', tile: destination });
+  const nextDestination = { ...destination, z: 3202 };
+  const next = controller.moveTo(nextDestination, new AbortController().signal);
+  await Promise.resolve();
+  assert.equal(sent.length, 2);
+  controller.update({ status: 'known', tile: nextDestination });
+  assert.deepEqual(await next, { status: 'completed', reason: 'arrival-observed' });
+});
+
+test('human interruption cannot replace a walk while its write is pending', async () => {
+  const f = fixture();
+  let finishWrite;
+  const write = new Promise((resolve) => {
+    finishWrite = resolve;
+  });
+  let sends = 0;
+  const controller = new MovementController({
+    position: () => ({ status: 'known', tile: { x: 3201, z: 3201, level: 0 } }),
+    scene: () => f.scene,
+    send: async () => {
+      sends++;
+      if (sends === 1) await write;
+    },
+  });
+  const first = controller.moveTo(destination, new AbortController().signal);
+  controller.invalidate('human-input-observed');
   assert.equal(
-    (await controller.moveTo({ ...destination, z: 3202 }, new AbortController().signal)).reason,
+    (await controller.moveTo(destination, new AbortController().signal)).reason,
     'action-unresolved',
   );
+  finishWrite();
+  assert.equal((await first).reason, 'human-input-observed');
+  const second = controller.moveTo(destination, new AbortController().signal);
+  await Promise.resolve();
+  assert.equal(sends, 2);
+  controller.update({ status: 'known', tile: destination });
+  assert.equal((await second).status, 'completed');
 });
 
 test('a later action reports the default invalidation reason again', async () => {
@@ -244,6 +276,8 @@ test('a later action reports the default invalidation reason again', async () =>
   controller.invalidate('human-input-observed');
   await first;
   const abort = new AbortController();
-  controller.update({ status: 'known', tile: destination });
-  assert.equal((await controller.moveTo(destination, abort.signal)).reason, 'action-unresolved');
+  const second = controller.moveTo({ ...destination, z: 3202 }, abort.signal);
+  await Promise.resolve();
+  abort.abort();
+  assert.equal((await second).reason, 'observation-invalidated');
 });

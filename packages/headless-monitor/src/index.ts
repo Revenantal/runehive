@@ -66,6 +66,8 @@ export type MonitorCharacter = Readonly<{
   stopped: boolean;
   stoppedAt: number | null;
   droppedEvents: number;
+  devGrantsEnabled: boolean;
+  devGrantUsed: boolean;
   script: Readonly<{
     /** Empty when no script is running. */
     name: string;
@@ -84,6 +86,7 @@ export type MonitorSnapshot = Readonly<{
 }>;
 /** Host-only publisher scoped to a running character. */
 export type CharacterPublisher = Readonly<{
+  markDevGrant: () => void;
   setSession: (status: MonitorSessionStatus) => void;
   setPosition: (position: MonitorPosition) => void;
   setRendererUnavailable: () => void;
@@ -106,6 +109,7 @@ export type HeadlessMonitor = Readonly<{
       label: string;
       script: Readonly<{ name: string; source: string }>;
       scriptChoices?: readonly string[];
+      devGrantsEnabled?: boolean;
     }>,
     run: (publisher: CharacterPublisher) => Promise<T>,
   ) => Promise<T>;
@@ -211,6 +215,8 @@ type RunState = {
   events: MonitorEvent[];
   dropped: number;
   nextSequence: number;
+  devGrantsEnabled: boolean;
+  devGrantUsed: boolean;
 };
 /** What a viewer has already received, so only changes are sent. */
 type Listener = {
@@ -250,6 +256,8 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
       stopped: state.stopped,
       stoppedAt: state.stoppedAt,
       droppedEvents: state.dropped,
+      devGrantsEnabled: state.devGrantsEnabled,
+      devGrantUsed: state.devGrantUsed,
       script: {
         name: state.scriptName,
         hash: state.hash,
@@ -340,6 +348,8 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
         stopped: state.stopped,
         stoppedAt: state.stoppedAt,
         droppedEvents: state.dropped,
+        devGrantsEnabled: state.devGrantsEnabled,
+        devGrantUsed: state.devGrantUsed,
         script,
       };
     });
@@ -451,6 +461,7 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
       label: string;
       script: Readonly<{ name: string; source: string }>;
       scriptChoices?: readonly string[];
+      devGrantsEnabled?: boolean;
     }>,
     run: (publisher: CharacterPublisher) => Promise<T>,
   ): Promise<T> {
@@ -483,6 +494,8 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
       events: [],
       dropped: 0,
       nextSequence: 1,
+      devGrantsEnabled: character.devGrantsEnabled === true,
+      devGrantUsed: false,
     };
     active.set(id, state);
     let running = true;
@@ -491,6 +504,11 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
       if (!running || closed) throw new Error('MONITOR_CHARACTER_STOPPED');
     }
     const publisher: CharacterPublisher = Object.freeze({
+      markDevGrant() {
+        requireActive();
+        state.devGrantUsed = true;
+        publish();
+      },
       setSession(status: MonitorSessionStatus) {
         requireActive();
         if (!statuses.has(status)) throw new Error('INVALID_MONITOR_SESSION');

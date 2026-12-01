@@ -6,10 +6,12 @@ import { evidenceEvent, monitorPlayer } from './monitor-player.mjs';
 import { createInventoryLabels, loadClientDefinitions } from './inventory-labels.mjs';
 import { loadSampleScript, scriptNames } from './script-catalogue.mjs';
 import { createScriptRunner } from './script-runner.mjs';
+import { sendDevGrant } from './dev-grant.mjs';
 
 /** Runs one trusted script against one formal host-owned ordinary-player session. */
 export async function runFormalClient({
   monitorEnabled = false,
+  devGrants = false,
   walk = false,
   walkLoop = false,
   tree = false,
@@ -41,6 +43,16 @@ export async function runFormalClient({
   const account = suppliedAccount || `m${randomBytes(5).toString('hex')}`;
   const password =
     suppliedPassword || (suppliedAccount ? account : randomBytes(10).toString('hex'));
+  const devAccount = env.RUNEHIVE_DEV_ACCOUNT;
+  const devPassword = env.RUNEHIVE_DEV_PASSWORD;
+  if (
+    devGrants &&
+    (!devAccount ||
+      !devPassword ||
+      devAccount.toLowerCase() === account.toLowerCase() ||
+      !/^[A-Za-z0-9_]{1,12}$/.test(account))
+  )
+    throw new Error('DEV_GRANT_CONFIGURATION_REQUIRED');
   const gameHost = env.RUNEHIVE_EXPERIMENT_HOST || '127.0.0.1';
   if (!/^[A-Za-z0-9.:-]{1,253}$/.test(gameHost)) throw new Error('INVALID_GAME_HOST');
   const stop = new AbortController();
@@ -62,6 +74,7 @@ export async function runFormalClient({
         return startAttachment({
           sourceUrl: new URL(`./scripts/${scriptFile}`, import.meta.url),
           scriptChoices: scriptNames,
+          devGrantsEnabled: devGrants,
           characterLabel: account,
           gameHost,
           bind,
@@ -210,7 +223,65 @@ export async function runFormalClient({
               });
             });
           }
-          const player = monitor ? monitorPlayer(session.player, notify) : session.player;
+          const observedPlayer = monitor ? monitorPlayer(session.player, notify) : session.player;
+          let grantBusy = false;
+          /** Runs one dev grant at a time and never attributes observed inventory to the request. */
+          async function grant(source, item, count) {
+            if (
+              !devGrants ||
+              grantBusy ||
+              stop.signal.aborted ||
+              typeof item !== 'string' ||
+              !/^[a-z0-9_]{1,80}$/.test(item) ||
+              !Number.isSafeInteger(count) ||
+              count < 1 ||
+              count > 2147483647
+            )
+              throw new Error('DEV_GRANT_UNAVAILABLE');
+            grantBusy = true;
+            notify('markDevGrant');
+            notify('event', {
+              type: 'script',
+              source,
+              name: 'dev-grant',
+              level: 'warning',
+              details: { item, count, status: 'attempted', cleanEvidence: false },
+            });
+            try {
+              const result = await (services.sendDevGrant ?? sendDevGrant)({
+                host: gameHost,
+                account: devAccount,
+                password: devPassword,
+                target: account,
+                item,
+                count,
+                checksums,
+                signal: AbortSignal.any([stop.signal, AbortSignal.timeout(15000)]),
+              });
+              notify('event', {
+                type: 'script',
+                source,
+                name: 'dev-grant-outcome',
+                level: 'warning',
+                details: {
+                  item,
+                  count,
+                  status: result.status,
+                  ...(result.stage ? { stage: result.stage } : {}),
+                },
+              });
+              return result;
+            } finally {
+              grantBusy = false;
+            }
+          }
+          const player = devGrants
+            ? Object.freeze({
+                ...observedPlayer,
+                devGive: (item, count) => grant('script', item, count),
+              })
+            : observedPlayer;
+          if (devGrants) notify('setGrantControl', (item, count) => grant('viewer', item, count));
           const runner = createScriptRunner({
             player,
             load: loadScript,
@@ -245,6 +316,7 @@ export async function runFormalClient({
           running = false;
           notify('setControl', null);
           notify('setScriptControl', null);
+          if (devGrants) notify('setGrantControl', null);
           clearInterval(keepalive);
           clearInterval(positionPoll);
           session?.close();

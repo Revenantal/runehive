@@ -19,11 +19,76 @@ main {
   grid-template-columns: 765px minmax(320px, 1fr);
   grid-template-areas:
     'status status'
+    'dev dev'
     'view script'
     'events events';
   gap: 12px;
   padding: 12px;
   min-width: 1100px;
+}
+.dev-tools {
+  grid-area: dev;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 15px;
+  border: 1px solid #444;
+  background: #111;
+  font-size: 0.75rem;
+}
+.dev-tools[hidden],
+.dev-tools span[hidden] {
+  display: none;
+}
+.dev-tools span {
+  color: #d5a86e;
+}
+.dev-tools button,
+#dev-grant-dialog button {
+  padding: 4px 12px;
+  border: 1px solid #555;
+  background: #111;
+  color: #eee;
+  font: inherit;
+  cursor: pointer;
+}
+#dev-grant-dialog {
+  width: min(420px, 90vw);
+  border: 1px solid #555;
+  background: #111;
+  color: #eee;
+  padding: 20px;
+}
+#dev-grant-dialog::backdrop {
+  background: rgb(0 0 0 / 75%);
+}
+#dev-grant-dialog form,
+#dev-grant-dialog label {
+  display: grid;
+  gap: 8px;
+}
+#dev-grant-dialog form {
+  gap: 14px;
+}
+#dev-grant-dialog p {
+  margin: 0;
+  color: #aaa;
+  font-size: 0.8rem;
+}
+#dev-grant-dialog input {
+  background: #090909;
+  border: 1px solid #555;
+  color: #eee;
+  padding: 8px;
+  font: inherit;
+}
+.dev-dialog-actions {
+  display: flex;
+  gap: 8px;
+}
+#dev-grant-status {
+  color: #d5a86e;
+  font-size: 0.75rem;
 }
 .view {
   grid-area: view;
@@ -453,6 +518,7 @@ pre {
     grid-template-columns: 765px;
     grid-template-areas:
       'status'
+      'dev'
       'view'
       'script'
       'events';

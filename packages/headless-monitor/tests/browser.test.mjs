@@ -252,3 +252,65 @@ test('browser applies incremental updates, filters events and keeps stopped runs
   assert.equal(nodes.get('#connection').textContent, 'Invalid monitor update');
   monitor.close();
 });
+
+test('script picker tracks running script but preserves a pending choice', async () => {
+  const monitor = createHeadlessMonitor({ now: () => 1700000000000 });
+  const response = new Response();
+  const script = new Response();
+  monitor.handle({ method: 'GET', url: '/monitor.js' }, script);
+  monitor.handle({ method: 'GET', url: '/events' }, response);
+  const nodes = new Map();
+  const document = {
+    querySelector(key) {
+      if (!nodes.has(key)) nodes.set(key, node());
+      return nodes.get(key);
+    },
+    createElement: node,
+  };
+  let stream;
+  class EventSource {
+    constructor() {
+      stream = this;
+    }
+  }
+  runInNewContext(script.body.toString(), {
+    document,
+    EventSource,
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    window: { addEventListener() {}, location: { origin: 'http://localhost' } },
+  });
+  let publisher;
+  let finish;
+  const task = monitor.runCharacter(
+    {
+      id: 'bot',
+      label: 'Bot',
+      script: { name: 'idle.mjs', source: 'idle' },
+      scriptChoices: ['walk-loop.mjs', 'idle.mjs'],
+    },
+    (p) => {
+      publisher = p;
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    },
+  );
+  let delivered = 0;
+  const update = () => {
+    while (delivered < response.chunks.length)
+      stream.onmessage({ data: response.chunks[delivered++].slice(6) });
+  };
+  update();
+  assert.equal(nodes.get('#script-choice').value, 'idle.mjs');
+  nodes.get('#script-choice').value = 'walk-loop.mjs';
+  publisher.setPosition({ status: 'known', tile: { x: 1, z: 1, level: 0 } });
+  update();
+  assert.equal(nodes.get('#script-choice').value, 'walk-loop.mjs');
+  publisher.setScript({ name: 'walk-loop.mjs', source: 'walk' });
+  update();
+  assert.equal(nodes.get('#script-choice').value, 'walk-loop.mjs');
+  finish();
+  await task;
+  monitor.close();
+});

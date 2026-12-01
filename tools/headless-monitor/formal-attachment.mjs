@@ -41,6 +41,7 @@ export async function startFormalAttachment({
   bind = '127.0.0.1',
   port = 4310,
   scriptChoices = [],
+  devGrantsEnabled = false,
 }) {
   if (!/^[A-Za-z0-9.:-]{1,253}$/.test(bind) || !Number.isInteger(port) || port < 0 || port > 65535)
     throw new Error('INVALID_MONITOR_ADDRESS');
@@ -51,6 +52,7 @@ export async function startFormalAttachment({
   const monitor = createHeadlessMonitor({ now: () => Date.now() });
   let viewerResources;
   let scriptControl = null;
+  let grantControl = null;
   /** Handles a viewer's request to start or stop one of the fixed sample scripts. */
   async function handleScriptRequest(request, response) {
     response.setHeader('Cache-Control', 'no-store');
@@ -86,8 +88,52 @@ export async function startFormalAttachment({
       return reply(500, { error: 'the script did not change' });
     }
   }
+  /** Handles a bounded dev-only grant request without accepting a target account. */
+  async function handleGrantRequest(request, response) {
+    response.setHeader('Cache-Control', 'no-store');
+    const reply = (status, body) => {
+      response.writeHead(status, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify(body));
+    };
+    if (request.method !== 'POST') return reply(405, { error: 'POST only' });
+    if (
+      crossOrigin(request) ||
+      !String(request.headers['content-type']).startsWith('application/json')
+    )
+      return reply(403, { error: 'refused' });
+    if (!devGrantsEnabled || !grantControl) return reply(503, { error: 'dev grants unavailable' });
+    let message;
+    try {
+      const text = await readSmallBody(request);
+      if (text === null) return reply(413, { error: 'too large' });
+      message = JSON.parse(text);
+    } catch {
+      return reply(400, { error: 'invalid request' });
+    }
+    if (
+      !message ||
+      typeof message !== 'object' ||
+      typeof message.item !== 'string' ||
+      !/^[a-z0-9_]{1,80}$/.test(message.item) ||
+      !Number.isSafeInteger(message.count) ||
+      message.count < 1 ||
+      message.count > 2147483647
+    )
+      return reply(400, { error: 'invalid item or count' });
+    try {
+      const result = await grantControl(message.item, message.count);
+      return reply(200, result);
+    } catch {
+      return reply(503, { error: 'grant unavailable' });
+    }
+  }
   const server = createServer((request, response) => {
-    if (request.url === '/script') {
+    if (request.url === '/dev-grant') {
+      void handleGrantRequest(request, response).catch(() => {
+        if (!response.headersSent) response.writeHead(500);
+        response.end();
+      });
+    } else if (request.url === '/script') {
       void handleScriptRequest(request, response).catch(() => {
         if (!response.headersSent) response.writeHead(500);
         response.end();
@@ -120,7 +166,13 @@ export async function startFormalAttachment({
     finish = resolve;
   });
   const task = monitor.runCharacter(
-    { id: 'character-1', label: characterLabel, script: { name, source }, scriptChoices },
+    {
+      id: 'character-1',
+      label: characterLabel,
+      script: { name, source },
+      scriptChoices,
+      devGrantsEnabled,
+    },
     async (character) => {
       publisher = character;
       character.setSession('connecting');
@@ -189,6 +241,14 @@ export async function startFormalAttachment({
     /** Supplies the handler for viewer start and stop requests; pass null when the session ends. */
     setScriptControl: (handler) => {
       scriptControl = handler;
+    },
+    /** Enables the host-owned dev grant handler only during the session. */
+    setGrantControl: (handler) => {
+      grantControl = handler;
+    },
+    /** Marks this run as unsuitable for clean agent evidence. */
+    markDevGrant: () => {
+      if (running) publisher.markDevGrant();
     },
     /** Shows the running script, or null once it stops. */
     setScript: (script) => {

@@ -10,9 +10,13 @@ export type MovementStatus =
 export class MovementGate {
   private current: MovementStatus = { status: 'idle' };
 
-  /** Admits one validated destination only when no previous request is unresolved. */
-  begin(destination: Tile): boolean {
-    if (this.current.status === 'active' || this.current.status === 'unknown') return false;
+  /** Admits one destination, optionally superseding an unknown request. */
+  begin(destination: Tile, supersedeUnknown = false): boolean {
+    if (
+      this.current.status === 'active' ||
+      (this.current.status === 'unknown' && !supersedeUnknown)
+    )
+      return false;
     if (![destination.x, destination.z, destination.level].every(Number.isSafeInteger))
       throw new RangeError('INVALID_DESTINATION');
     this.current = { status: 'active', destination: { ...destination } };

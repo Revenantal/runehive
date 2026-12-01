@@ -24,6 +24,8 @@ type RunView = {
   lastKnown: Readonly<{ x: number; z: number; level: number }> | null;
   renderer: 'loading' | 'available' | 'unavailable';
   stopped: boolean;
+  devGrantsEnabled: boolean;
+  devGrantUsed: boolean;
   droppedEvents: number;
   scriptName: string;
   hash: string;
@@ -84,6 +86,18 @@ const scriptChoice = document.querySelector<HTMLSelectElement>('#script-choice')
 const scriptStart = document.querySelector<HTMLButtonElement>('#script-start');
 const scriptStop = document.querySelector<HTMLButtonElement>('#script-stop');
 const scriptStatus = element('#script-status');
+const devTools = document.querySelector<HTMLElement>('#dev-tools');
+const grantDialog = document.querySelector<HTMLDialogElement>('#dev-grant-dialog');
+const grantOpen = document.querySelector<HTMLButtonElement>('#dev-grant-open');
+const grantCancel = document.querySelector<HTMLButtonElement>('#dev-grant-cancel');
+const grantTarget = document.querySelector<HTMLElement>('#dev-grant-target');
+const grantForm = document.querySelector<HTMLFormElement>('#dev-grant-controls');
+const grantItem = document.querySelector<HTMLInputElement>('#dev-grant-item');
+const grantCount = document.querySelector<HTMLInputElement>('#dev-grant-count');
+const grantSubmit = document.querySelector<HTMLButtonElement>('#dev-grant-submit');
+const grantStatus = document.querySelector<HTMLElement>('#dev-grant-status');
+const grantEvidence = document.querySelector<HTMLElement>('#dev-grant-evidence');
+let grantBusy = false;
 const source = element('#source');
 const lineNumbers = element('#line-numbers');
 const sourceScroll = element('#source-scroll');
@@ -103,6 +117,7 @@ let fpsTimeout: ReturnType<typeof setTimeout> | undefined;
 let renderedEventsKey = '';
 let renderedSource = '';
 let renderedChoices = '';
+let renderedRunningScript = '';
 let scriptRequestBusy = false;
 // Position events fire on every movement, so they start hidden; every type can be toggled.
 const hiddenTypes = new Set<string>(['position']);
@@ -208,6 +223,8 @@ function applyState(value: Record<string, unknown>): boolean {
       lastKnown: checkedLast,
       renderer: item.renderer,
       stopped: item.stopped,
+      devGrantsEnabled: item.devGrantsEnabled === true,
+      devGrantUsed: item.devGrantUsed === true,
       droppedEvents: item.droppedEvents,
       scriptName: script.name,
       hash: script.hash,
@@ -225,6 +242,14 @@ function applyState(value: Record<string, unknown>): boolean {
 }
 /** Shows the sample-script picker, enabled only while the selected run's session is active. */
 function renderScriptControls(character: RunView | undefined): void {
+  if (devTools) devTools.hidden = !character?.devGrantsEnabled;
+  if (grantTarget) grantTarget.textContent = character?.label ?? 'current character';
+  if (grantOpen)
+    grantOpen.disabled = !character || character.stopped || character.session !== 'active';
+  if (grantEvidence) grantEvidence.hidden = !character?.devGrantUsed;
+  if (grantSubmit)
+    grantSubmit.disabled =
+      grantBusy || !character || character.stopped || character.session !== 'active';
   if (!scriptChoice || !scriptStart || !scriptStop) return;
   const choices = character?.choices ?? [];
   scriptControls.hidden = choices.length === 0;
@@ -239,6 +264,10 @@ function renderScriptControls(character: RunView | undefined): void {
         return option;
       }),
     );
+  }
+  const runningKey = `${selected}:${character?.scriptName ?? ''}`;
+  if (renderedRunningScript !== runningKey || renderedChoices !== key) {
+    renderedRunningScript = runningKey;
     if (character?.scriptName && choices.includes(character.scriptName))
       scriptChoice.value = character.scriptName;
   }
@@ -270,6 +299,34 @@ scriptStart?.addEventListener('click', () => {
   if (scriptChoice?.value) void requestScript({ action: 'start', script: scriptChoice.value });
 });
 scriptStop?.addEventListener('click', () => void requestScript({ action: 'stop' }));
+grantOpen?.addEventListener('click', () => grantDialog?.showModal());
+grantCancel?.addEventListener('click', () => grantDialog?.close());
+grantForm?.addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (!grantItem || !grantCount || !grantStatus || grantBusy) return;
+  grantBusy = true;
+  grantStatus.textContent = 'Sending…';
+  render();
+  void (async () => {
+    try {
+      const response = await fetch('/dev-grant', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ item: grantItem.value, count: Number(grantCount.value) }),
+      });
+      const result: unknown = await response.json();
+      grantStatus.textContent =
+        response.ok && record(result) && result.status === 'submitted'
+          ? 'Request sent; item change not confirmed'
+          : 'Grant outcome unknown or refused';
+    } catch {
+      grantStatus.textContent = 'Grant outcome unknown';
+    } finally {
+      grantBusy = false;
+      render();
+    }
+  })();
+});
 /** Applies one `events` message by appending only events this page has not seen. */
 function applyEvents(value: Record<string, unknown>): boolean {
   if (
