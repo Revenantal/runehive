@@ -1,0 +1,273 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  background: #0e1014;
+  color: #e6e9ef;
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(450px, 570px);
+  min-height: 100vh;
+}
+.view,
+aside {
+  padding: 12px;
+  min-width: 0;
+}
+aside {
+  border-left: 1px solid #303641;
+  background: #15181e;
+}
+.character-bar,
+.section-head,
+.events-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.character-bar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  white-space: nowrap;
+  padding-bottom: 5px;
+  margin-bottom: 5px;
+}
+.character-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.character-bar label,
+.section-head span,
+.step span,
+.events-header span {
+  color: #929cab;
+  font-size: 0.8rem;
+}
+#connection {
+  margin-left: auto;
+  flex: none;
+}
+select {
+  max-width: 220px;
+  background: #1e232b;
+  color: #e6e9ef;
+  border: 1px solid #363e4a;
+  border-radius: 4px;
+  padding: 5px;
+}
+h1,
+h2 {
+  font-size: 0.95rem;
+  margin: 0;
+}
+.section-head {
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.scene {
+  min-height: 280px;
+  aspect-ratio: 765 / 503;
+  display: grid;
+  place-items: center;
+  border: 1px solid #303641;
+  background: #08090c;
+  text-align: center;
+  padding: 28px;
+}
+.scene:has(img:not([hidden])) {
+  padding: 0;
+}
+.scene img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+}
+.scene img[hidden] {
+  display: none;
+}
+.scene div {
+  max-width: 360px;
+}
+.scene p {
+  color: #939ba9;
+  line-height: 1.5;
+}
+.position {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 6px;
+  margin-inline: auto;
+}
+.status {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.45em;
+  padding: 3px 6px;
+  border: 1px solid #343b46;
+  border-radius: 3px;
+  background: #1b2027;
+  color: #c5ccd7;
+  font:
+    0.72rem/1.3 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  white-space: nowrap;
+  flex: none;
+}
+.status span:first-child:not(:last-child) {
+  color: #8792a1;
+}
+.step {
+  display: grid;
+  gap: 5px;
+  background: #1d222a;
+  border: 1px solid #303844;
+  border-radius: 4px;
+  padding: 10px;
+}
+.step strong {
+  font-size: 0.85rem;
+  font-weight: 500;
+  color: #d8dee9;
+}
+pre {
+  min-height: 180px;
+  max-height: 48vh;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid #303641;
+  border-radius: 4px;
+  background: #0c0f14;
+  color: #d4dbe5;
+  white-space: pre;
+  font:
+    0.78rem/1.5 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  tab-size: 2;
+}
+.token.comment,
+.token.prolog,
+.token.doctype,
+.token.cdata {
+  color: #808c9d;
+}
+.token.punctuation {
+  color: #b6bfcb;
+}
+.token.property,
+.token.constant,
+.token.symbol,
+.token.deleted {
+  color: #f0a5ad;
+}
+.token.boolean,
+.token.number,
+.token.operator {
+  color: #e6b180;
+}
+.token.selector,
+.token.attr-name,
+.token.string,
+.token.char,
+.token.builtin,
+.token.inserted {
+  color: #a9d49a;
+}
+.token.atrule,
+.token.attr-value,
+.token.keyword {
+  color: #c9a7f4;
+}
+.token.function,
+.token.class-name {
+  color: #8cbef1;
+}
+.token.regex,
+.token.important,
+.token.variable {
+  color: #e7c581;
+}
+.events-header {
+  justify-content: space-between;
+  margin: 16px 0 8px;
+}
+#events {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 35vh;
+  overflow: auto;
+  border: 1px solid #303641;
+  border-radius: 4px;
+  background: #101319;
+}
+.event {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  padding: 9px 10px;
+  border-bottom: 1px solid #272d36;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+.event:last-child {
+  border-bottom: 0;
+}
+.event-sequence {
+  color: #778394;
+  font:
+    0.72rem/1.5 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+}
+.event-message {
+  color: #d2d8e1;
+  overflow-wrap: anywhere;
+}
+.event-level {
+  color: #9ba9ba;
+  font:
+    0.65rem/1.4 ui-monospace,
+    SFMono-Regular,
+    Consolas,
+    monospace;
+  text-transform: uppercase;
+}
+.event--success .event-level {
+  color: #90ca9f;
+}
+.event--warning .event-level {
+  color: #e0bf7f;
+}
+.event--error .event-level {
+  color: #f199a0;
+}
+.event-empty {
+  padding: 12px;
+  color: #8994a2;
+  font-size: 0.8rem;
+}
+@media (max-width: 800px) {
+  main {
+    grid-template-columns: 1fr;
+  }
+  aside {
+    border-left: 0;
+    border-top: 1px solid #303641;
+  }
+}

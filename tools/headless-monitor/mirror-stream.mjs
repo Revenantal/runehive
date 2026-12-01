@@ -1,0 +1,150 @@
+import { Buffer } from 'node:buffer';
+import { Isaac } from '../../packages/headless-client/src/protocol/isaac.ts';
+import { PacketStream } from '../../packages/headless-client/src/protocol/packet-stream.ts';
+import { SERVER_PACKETS } from '../../packages/headless-client/src/protocol/server-packets.ts';
+
+/**
+ * Mirrors one accepted session's server packets with an independent viewer cipher.
+ * The browser's synthetic login uses four zero seed words, so its incoming ISAAC
+ * uses four 50s. Real login seeds and all outgoing bytes stay with the host.
+ * The replay is bounded and discarded on overflow, framing loss or disconnect.
+ */
+export function createMirrorTransport(transport, clientSeed, maxBytes = 8 * 1024 * 1024) {
+  if (!(clientSeed instanceof Uint8Array) || clientSeed.length !== 8)
+    throw new Error('INVALID_MIRROR_SEED');
+  if (!Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > 32 * 1024 * 1024)
+    throw new Error('INVALID_MIRROR_LIMIT');
+  const client = Buffer.from(clientSeed);
+  let serverSeed;
+  let readNumber = 0;
+  let state = 'waiting';
+  let total = 0;
+  let frames = [];
+  let decoder;
+  let viewerCipher;
+  const subscribers = new Set();
+  /** Discards unusable replay and explicitly tells viewers not to treat it as current. */
+  function invalidate() {
+    if (state === 'unavailable') return;
+    state = 'unavailable';
+    frames = [];
+    total = 0;
+    client.fill(0);
+    serverSeed?.fill(0);
+    serverSeed = undefined;
+    decoder = undefined;
+    viewerCipher = undefined;
+    for (const subscriber of subscribers) {
+      try {
+        subscriber({ type: 'unavailable' });
+      } catch {
+        subscribers.delete(subscriber);
+      }
+    }
+  }
+  /** Publishes copied, re-encoded frames without exposing the real ISAAC key. */
+  function receive(chunk) {
+    if (state !== 'recording') return;
+    try {
+      const packets = decoder.push(chunk);
+      if (decoder.error) {
+        invalidate();
+        return;
+      }
+      for (const packet of packets) {
+        const definition = SERVER_PACKETS.get(packet.opcode);
+        if (!definition) {
+          invalidate();
+          return;
+        }
+        const prefix = definition.length === -1 ? 1 : definition.length === -2 ? 2 : 0;
+        const bytes = Buffer.alloc(1 + prefix + packet.payload.length);
+        bytes[0] = (packet.opcode + viewerCipher.nextInt) & 255;
+        if (prefix === 1) bytes[1] = packet.payload.length;
+        if (prefix === 2) bytes.writeUInt16BE(packet.payload.length, 1);
+        bytes.set(packet.payload, 1 + prefix);
+        if (total + bytes.length > maxBytes || frames.length >= 65536) {
+          invalidate();
+          return;
+        }
+        frames.push(bytes);
+        total += bytes.length;
+        for (const subscriber of subscribers) {
+          try {
+            subscriber({ type: 'frame', bytes: Uint8Array.from(bytes) });
+          } catch {
+            subscribers.delete(subscriber);
+          }
+        }
+      }
+    } catch {
+      invalidate();
+    }
+  }
+  const wrapped = {
+    async readExactly(count, signal) {
+      const bytes = await transport.readExactly(count, signal);
+      if (readNumber === 1 && count === 8 && bytes.length === 8) serverSeed = Buffer.from(bytes);
+      readNumber++;
+      return bytes;
+    },
+    write(data, signal) {
+      return transport.write(data, signal);
+    },
+    close() {
+      invalidate();
+      transport.close();
+    },
+    watchFailure(listener) {
+      transport.watchFailure((reason) => {
+        invalidate();
+        listener(reason);
+      });
+    },
+    startStreaming(receiver) {
+      if (serverSeed && state === 'waiting') {
+        const words = [
+          client.readInt32BE(0),
+          client.readInt32BE(4),
+          serverSeed.readInt32BE(0),
+          serverSeed.readInt32BE(4),
+        ];
+        decoder = new PacketStream(
+          new Isaac(words.map((word) => (word + 50) | 0)),
+          SERVER_PACKETS,
+          65535,
+        );
+        viewerCipher = new Isaac([50, 50, 50, 50]);
+        state = 'recording';
+        serverSeed.fill(0);
+        serverSeed = undefined;
+        client.fill(0);
+      } else invalidate();
+      transport.startStreaming((chunk) => {
+        receive(chunk);
+        receiver(chunk);
+      });
+    },
+  };
+  return Object.freeze({
+    transport: Object.freeze(wrapped),
+    /** Returns the availability of a complete, ordered replay. */
+    status: () => state,
+    /** Delivers replay then live frames to one trusted host-side consumer. */
+    subscribe(subscriber) {
+      if (typeof subscriber !== 'function') throw new Error('INVALID_MIRROR_SUBSCRIBER');
+      if (state === 'unavailable') {
+        subscriber({ type: 'unavailable' });
+        return () => {};
+      }
+      subscribers.add(subscriber);
+      try {
+        for (const frame of frames) subscriber({ type: 'frame', bytes: Uint8Array.from(frame) });
+      } catch (error) {
+        subscribers.delete(subscriber);
+        throw error;
+      }
+      return () => subscribers.delete(subscriber);
+    },
+  });
+}

@@ -1,0 +1,128 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { runFormalClient } from '../../tools/headless-client/run.mjs';
+
+/** Supplies a synthetic host without connecting to a game server. */
+function fixture(attachment) {
+  const calls = [];
+  const player = { position: () => ({ status: 'unknown' }) };
+  const base = { close: () => calls.push('transport-close') };
+  const wrapped = { close: () => calls.push('wrapped-close') };
+  const session = {
+    player,
+    requestLogout: async () => {
+      calls.push('logout');
+      return { status: 'unknown' };
+    },
+    close: () => calls.push('session-close'),
+    keepAlive: async () => {},
+  };
+  const services = {
+    fetcher: async () => ({ ok: true, arrayBuffer: async () => new Uint8Array(40).buffer }),
+    connect: () => {
+      calls.push('connect');
+      return {};
+    },
+    makeTransport: () => base,
+    openSession: async (transport) => {
+      calls.push(
+        transport === base
+          ? 'open-base'
+          : transport === wrapped
+            ? 'open-wrapped'
+            : 'open-unexpected',
+      );
+      return { status: 'accepted', session };
+    },
+    runScript: async (given, reporter) => {
+      assert.equal(given, player);
+      calls.push('script');
+      reporter.setPosition({ status: 'unknown' });
+      reporter.setStep('Test step');
+      reporter.record('Synthetic observation');
+    },
+    startAttachment: async () => {
+      calls.push('attach');
+      if (attachment === 'fail') throw new Error('unavailable');
+      return attachment({ calls, wrapped });
+    },
+  };
+  return { services, calls };
+}
+
+test('formal bot runs without importing or starting a monitor by default', async () => {
+  const { services, calls } = fixture(() => {
+    throw new Error('unexpected monitor');
+  });
+  await runFormalClient({ env: { RUNEHIVE_MONITOR_PORT: 'invalid' }, services });
+  assert.deepEqual(calls, [
+    'connect',
+    'open-base',
+    'script',
+    'logout',
+    'session-close',
+    'transport-close',
+  ]);
+});
+
+test('flag attaches to the same session and releases only monitor resources', async () => {
+  const { services, calls } = fixture(({ calls, wrapped }) => ({
+    wrapTransport: () => {
+      calls.push('wrap');
+      return wrapped;
+    },
+    connected: () => calls.push('monitor-connected'),
+    setPosition: () => calls.push('position'),
+    setStep: () => calls.push('step'),
+    record: () => calls.push('event'),
+    setSession: () => calls.push('status'),
+    stop: async () => calls.push('monitor-stop'),
+  }));
+  await runFormalClient({ monitorEnabled: true, env: {}, services });
+  assert.equal(calls.filter((call) => call === 'connect').length, 1);
+  assert.equal(calls.filter((call) => call === 'open-wrapped').length, 1);
+  assert.ok(calls.includes('script'));
+  assert.ok(calls.includes('position'));
+  assert.equal(calls.at(-1), 'monitor-stop');
+});
+
+test('monitor startup failure does not prevent the formal bot from running', async () => {
+  const { services, calls } = fixture('fail');
+  await runFormalClient({ monitorEnabled: true, env: {}, services });
+  assert.ok(calls.includes('open-base'));
+  assert.ok(calls.includes('script'));
+  assert.ok(calls.includes('logout'));
+});
+
+test('observer update and cleanup errors do not change the bot outcome', async () => {
+  const { services, calls } = fixture(({ calls, wrapped }) => ({
+    wrapTransport: () => wrapped,
+    connected: () => {
+      throw new Error('viewer failed');
+    },
+    setPosition: () => {
+      throw new Error('viewer failed');
+    },
+    setStep: () => {},
+    record: () => {},
+    setSession: () => {},
+    stop: async () => {
+      calls.push('monitor-stop');
+      throw new Error('viewer cleanup failed');
+    },
+  }));
+  await runFormalClient({ monitorEnabled: true, env: {}, services });
+  assert.ok(calls.includes('script'));
+  assert.ok(calls.includes('logout'));
+  assert.ok(calls.includes('monitor-stop'));
+});
+
+test('bot CLI rejects unknown flags without starting a session', () => {
+  const result = spawnSync(process.execPath, ['tools/headless-client/cli.mjs', '--bad'], {
+    encoding: 'utf8',
+    timeout: 5000,
+  });
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /npm run bot/);
+});

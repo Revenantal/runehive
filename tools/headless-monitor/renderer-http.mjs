@@ -1,0 +1,182 @@
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+
+// Bundles from Engine-TS 5522cd0cd82f0df07d99c142574d4706815f1c9c.
+const clientHash = 'aba25aa99964b46c6be746d8e9814e20cc6b1c8d8270e6f2b398d1db9f89d3d4';
+const workerHash = 'e37e53106c6b819903a38ac888f5100c8723154647b1fe59f4f14120f9c4b906';
+const bootstrap = readFileSync(new URL('./renderer-bootstrap.mjs', import.meta.url));
+const clientLicense = readFileSync(new URL('./LOSTCITY-LICENSE', import.meta.url), 'utf8');
+const socketModule = readFileSync(new URL('./mirror-socket.mjs', import.meta.url));
+const page = Buffer.from(
+  '<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;background:#000}canvas{display:block}#state{position:absolute;color:white}</style></head><body><div id="state">Loading renderer…</div><canvas id="canvas" width="765" height="503"></canvas><script type="module" src="/renderer-bootstrap.mjs"></script></body></html>',
+);
+
+/** Patches only the verified pinned client bundle, refusing any unfamiliar revision. */
+export function patchRendererClient(input) {
+  const data = Buffer.from(input);
+  if (createHash('sha256').update(data).digest('hex') !== clientHash)
+    throw new Error('RENDERER_CLIENT_REVISION_MISMATCH');
+  let script = data.toString('utf8');
+  const seeds =
+    'new Int32Array([Math.floor(99999999*Math.random()),Math.floor(99999999*Math.random()),';
+  const ready = 'await this.Tj();let N=0,s=0,A=256,t=1,d=0;';
+  if (script.split(seeds).length !== 2 || script.split(ready).length !== 2)
+    throw new Error('RENDERER_CLIENT_PATCH_MISMATCH');
+  script = script.replace(seeds, 'new Int32Array([0,0,');
+  script = script.replace(
+    ready,
+    'await this.Tj();globalThis.__runehiveReady(this);let N=0,s=0,A=256,t=1,d=0;',
+  );
+  return Buffer.from(`/*\n${clientLicense}\n*/\n${script}`);
+}
+
+/** Creates the loopback-only renderer HTTP handler; callers own the listening socket. */
+export function createRendererHandler({ mirror, gameHost, fetchAsset, onAssetError = () => {} }) {
+  const host = gameHost.includes(':') ? `[${gameHost}]:8888` : `${gameHost}:8888`;
+  const config = Buffer.from(JSON.stringify({ host, secured: false }));
+  let packetAttached = false;
+  /** Pipes an ordered replay to the isolated renderer with bounded backpressure. */
+  function packets(response) {
+    if (packetAttached) {
+      response.writeHead(503);
+      response.end();
+      return;
+    }
+    packetAttached = true;
+    response.writeHead(200, {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-store',
+      Connection: 'keep-alive',
+    });
+    let blocked = false;
+    let pending = [];
+    let pendingOffset = 0;
+    let pendingBytes = 0;
+    let ended = false;
+    let unsubscribe = () => {};
+    /** Closes an incomplete stream instead of silently skipping frames. */
+    function end() {
+      if (ended) return;
+      ended = true;
+      packetAttached = false;
+      pending = [];
+      pendingOffset = 0;
+      pendingBytes = 0;
+      unsubscribe();
+      response.destroy();
+    }
+    /** Writes one frame or retains it until the socket drains. */
+    function send(data) {
+      if (ended) return;
+      if (blocked) {
+        pendingBytes += Buffer.byteLength(data);
+        if (pendingBytes > 12 * 1024 * 1024 || pending.length - pendingOffset >= 65536) {
+          end();
+          return;
+        }
+        pending.push(data);
+        return;
+      }
+      blocked = !response.write(data);
+    }
+    response.on('drain', () => {
+      blocked = false;
+      while (!ended && !blocked && pendingOffset < pending.length) {
+        const data = pending[pendingOffset++];
+        pendingBytes -= Buffer.byteLength(data);
+        send(data);
+      }
+      if (pendingOffset === pending.length) {
+        pending = [];
+        pendingOffset = 0;
+      } else if (pendingOffset > 1024 && pendingOffset * 2 > pending.length) {
+        pending = pending.slice(pendingOffset);
+        pendingOffset = 0;
+      }
+    });
+    response.once('close', end);
+    response.once('error', end);
+    unsubscribe = mirror.subscribe((event) => {
+      if (event.type === 'unavailable') {
+        end();
+        return;
+      }
+      send(
+        `data: ${JSON.stringify({ type: 'frame', data: Buffer.from(event.bytes).toString('base64') })}\n\n`,
+      );
+    });
+    if (ended) unsubscribe();
+  }
+  /** Returns true for the only ordinary cache paths this client can request. */
+  function cachePath(path) {
+    return (
+      path === '/crc' ||
+      /^\/(title|config|interface|media|textures|wordenc|sounds|versionlist)-?\d+$/.test(path)
+    );
+  }
+  /** Handles only the private renderer page, verified client and ordinary assets. */
+  return async function handle(request, response) {
+    response.setHeader('Cache-Control', 'no-store');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    if (request.method !== 'GET') {
+      response.writeHead(405);
+      response.end();
+      return;
+    }
+    const path = request.url;
+    if (path === '/packets') {
+      packets(response);
+      return;
+    }
+    if (path === '/') {
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      response.end(page);
+      return;
+    }
+    if (path === '/renderer-config') {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(config);
+      return;
+    }
+    if (path === '/renderer-bootstrap.mjs' || path === '/mirror-socket.mjs') {
+      response.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8' });
+      response.end(path === '/renderer-bootstrap.mjs' ? bootstrap : socketModule);
+      return;
+    }
+    if (path === '/client/client.js' || path === '/client/ondemandworker.js' || cachePath(path)) {
+      try {
+        const asset = await fetchAsset(path);
+        if (
+          path === '/client/ondemandworker.js' &&
+          createHash('sha256').update(asset).digest('hex') !== workerHash
+        )
+          throw new Error('RENDERER_WORKER_REVISION_MISMATCH');
+        const bytes =
+          path === '/client/client.js'
+            ? patchRendererClient(asset)
+            : path === '/client/ondemandworker.js'
+              ? Buffer.concat([Buffer.from(`/*\n${clientLicense}\n*/\n`), asset])
+              : asset;
+        response.writeHead(200, {
+          'Content-Type': path.endsWith('.js')
+            ? 'text/javascript; charset=utf-8'
+            : 'application/octet-stream',
+        });
+        response.end(bytes);
+      } catch (error) {
+        const known = new Set([
+          'RENDERER_CLIENT_REVISION_MISMATCH',
+          'RENDERER_CLIENT_PATCH_MISMATCH',
+          'RENDERER_WORKER_REVISION_MISMATCH',
+          'RENDERER_ASSET_TOO_LARGE',
+        ]);
+        onAssetError(known.has(error?.message) ? error.message : 'RENDERER_ASSET_UNAVAILABLE');
+        response.writeHead(502);
+        response.end('Renderer asset unavailable');
+      }
+      return;
+    }
+    response.writeHead(404);
+    response.end();
+  };
+}

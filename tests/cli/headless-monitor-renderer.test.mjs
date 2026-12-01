@@ -1,0 +1,102 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import {
+  createRendererHandler,
+  patchRendererClient,
+} from '../../tools/headless-monitor/renderer-http.mjs';
+
+class Response extends EventEmitter {
+  headers = {};
+  chunks = [];
+  status = 200;
+  destroyed = false;
+  writable = true;
+  setHeader(name, value) {
+    this.headers[name] = value;
+  }
+  writeHead(status, headers = {}) {
+    this.status = status;
+    Object.assign(this.headers, headers);
+  }
+  write(value) {
+    this.chunks.push(value);
+    return this.writable;
+  }
+  end(value) {
+    if (value !== undefined) this.chunks.push(value);
+    this.ended = true;
+  }
+  destroy() {
+    if (!this.destroyed) {
+      this.destroyed = true;
+      this.emit('close');
+    }
+  }
+}
+function setup() {
+  let receiver;
+  let removed = false;
+  const paths = [];
+  const reasons = [];
+  const mirror = {
+    subscribe(fn) {
+      receiver = fn;
+      return () => {
+        removed = true;
+      };
+    },
+  };
+  const handle = createRendererHandler({
+    mirror,
+    gameHost: '127.0.0.1',
+    fetchAsset: async (path) => {
+      paths.push(path);
+      return Buffer.from('fixture');
+    },
+    onAssetError: (reason) => reasons.push(reason),
+  });
+  return { handle, paths, reasons, send: (event) => receiver(event), removed: () => removed };
+}
+async function request(handle, url, method = 'GET', response = new Response()) {
+  await handle({ method, url }, response);
+  return response;
+}
+
+test('private renderer proxies only approved assets and rejects unverified client bundles', async () => {
+  const { handle, paths, reasons } = setup();
+  const home = await request(handle, '/');
+  assert.match(home.chunks[0].toString(), /<canvas/);
+  assert.equal((await request(handle, '/renderer-config')).status, 200);
+  assert.equal((await request(handle, '/crc')).status, 200);
+  assert.equal((await request(handle, '/config123')).status, 200);
+  assert.equal((await request(handle, '/client/client.js')).status, 502);
+  assert.equal((await request(handle, '/worldmap.jag')).status, 404);
+  assert.equal((await request(handle, '/packets', 'POST')).status, 405);
+  assert.deepEqual(paths, ['/crc', '/config123', '/client/client.js']);
+  assert.deepEqual(reasons, ['RENDERER_CLIENT_REVISION_MISMATCH']);
+  assert.throws(
+    () => patchRendererClient(Buffer.from('wrong revision')),
+    /RENDERER_CLIENT_REVISION_MISMATCH/,
+  );
+});
+
+test('private packet endpoint preserves queued frame order and closes on lost replay', async () => {
+  const context = setup();
+  const response = new Response();
+  response.writable = false;
+  await request(context.handle, '/packets', 'GET', response);
+  context.send({ type: 'frame', bytes: Uint8Array.of(1) });
+  context.send({ type: 'frame', bytes: Uint8Array.of(2) });
+  context.send({ type: 'frame', bytes: Uint8Array.of(3) });
+  assert.equal(response.chunks.length, 1);
+  response.writable = true;
+  response.emit('drain');
+  assert.deepEqual(
+    response.chunks.map((chunk) => JSON.parse(chunk.slice(6)).data),
+    ['AQ==', 'Ag==', 'Aw=='],
+  );
+  context.send({ type: 'unavailable' });
+  assert.equal(response.destroyed, true);
+  assert.equal(context.removed(), true);
+});

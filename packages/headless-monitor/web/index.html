@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Character Monitor</title>
+    <link rel="stylesheet" href="/monitor.css" />
+    <script src="/prism.js" data-manual defer></script>
+    <script src="/monitor.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <section class="view" aria-label="Character view">
+        <div class="character-bar">
+          <div class="character-choice">
+            <label for="character">Character</label>
+            <select id="character" disabled>
+              <option>No characters running</option>
+            </select>
+          </div>
+          <div class="position">
+            <code class="status"><span>session</span> <span id="session">—</span></code>
+            <code class="status"><span>position</span> <span id="position">unknown</span></code>
+            <code class="status"><span>last known</span> <span id="last-known">none</span></code>
+            <code class="status" title="Target screenshot refresh rate, not measured game FPS"
+              ><span>view</span> <span id="refresh-rate">—</span></code
+            >
+          </div>
+          <code id="connection" class="status" role="status">Connecting…</code>
+        </div>
+        <div class="scene">
+          <img id="screen" alt="Rendered view of the selected character" hidden />
+          <div id="scene-message">
+            <strong id="view-state">Waiting for a character</strong>
+            <p id="view-detail">
+              Characters appear here automatically when started by the shared host.
+            </p>
+          </div>
+        </div>
+      </section>
+      <aside aria-label="Script and session status">
+        <div class="section-head">
+          <h1>Script</h1>
+          <span id="script-name">—</span>
+        </div>
+        <div class="step">
+          <span>Current step</span><strong id="step">Waiting for a character</strong>
+        </div>
+        <pre><code id="source" class="language-javascript">No script running</code></pre>
+        <div class="events-header">
+          <h2>Events</h2>
+          <span id="event-count">0 events · latest first</span>
+        </div>
+        <ol id="events" aria-label="Session events, latest first">
+          <li>No events yet</li>
+        </ol>
+      </aside>
+    </main>
+  </body>
+</html>

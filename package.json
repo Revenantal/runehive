@@ -17,6 +17,9 @@
   "scripts": {
     "runehive": "node tools/runehive.mjs",
     "experiment:headless": "node tools/headless-experiment/cli.mjs",
+    "bot": "node tools/headless-client/cli.mjs",
+    "experiment:monitor": "node tools/headless-monitor/run.mjs",
+    "experiment:monitor:demo": "node tools/headless-monitor/demo.mjs",
     "start": "node tools/runehive.mjs start",
     "stop": "node tools/runehive.mjs stop",
     "test": "node --test \"tests/**/*.test.mjs\" \"packages/**/*.test.mjs\"",
@@ -29,7 +32,7 @@
     "docs:check": "node tools/docs-sync.mjs --check",
     "hooks:install": "node tools/install-hooks.mjs",
     "prepare": "node tools/install-hooks.mjs",
-    "typecheck": "tsc -p packages/headless-client/tsconfig.json"
+    "typecheck": "tsc -p packages/headless-client/tsconfig.json && tsc -p packages/headless-monitor/tsconfig.json"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",

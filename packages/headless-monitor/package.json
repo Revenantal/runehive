@@ -1,0 +1,11 @@
+{
+  "name": "@runehive/headless-monitor",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Experimental read-only monitor for a host-controlled headless client.",
+  "type": "module",
+  "exports": "./src/index.ts",
+  "dependencies": {
+    "prismjs": "1.30.0"
+  }
+}
