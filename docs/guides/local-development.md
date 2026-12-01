@@ -5,6 +5,7 @@
 ## Prerequisites
 
 - **Node.js 24 or newer.** The LostCity engine requires it.
+- **Linux.** The only supported platform. Generated scripts will run in a Linux-only sandbox ([decision 0018](../decisions/0018-sealed-child-process-for-generated-scripts.md)); other platforms are untested.
 - **npm** (bundled with Node.js).
 - **Git.**
 - Network access to GitHub for the first fetch.

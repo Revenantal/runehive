@@ -8,7 +8,7 @@ Runehive runs on a privately hosted [LostCity](https://github.com/LostCityRS) se
 
 ## Quick setup
 
-Requires Node.js 24 or newer and Git.
+Requires Node.js 24 or newer and Git. Linux is the only supported platform: the planned sandbox for generated scripts uses Linux namespaces ([decision 0018](docs/decisions/0018-sealed-child-process-for-generated-scripts.md)).
 
 ```sh
 npm install                # dev tooling and Git hooks
