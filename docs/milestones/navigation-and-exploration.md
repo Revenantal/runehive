@@ -1,11 +1,11 @@
 ---
 id: M4
 title: "Add map navigation and exploration"
-delivers: "An agent can reach and investigate a supplied location."
+delivers: "An agent can chart observed areas and investigate a discovered destination."
 depends_on: [M3]
 design: []
 builds:
-  - { name: "Map, collision, and point-of-interest access", system: lostcity-and-headless-client, status: in-design }
+  - { name: "Observed map, fog, and point-of-interest discovery", system: discovered-map, status: in-design }
   - { name: "Route planning and blocked-movement detection", system: architecture, status: in-design }
   - { name: "Shop investigation hand-off to Execution", system: architecture, status: in-design }
 ---
@@ -21,7 +21,7 @@ builds:
 
 | Component | System doc | Status |
 |---|---|---|
-| Map, collision, and point-of-interest access | [LostCity and the Headless Client](../system/lostcity-and-headless-client.md) | In design |
+| Observed map, fog, and point-of-interest discovery | [Discovered world map](../system/discovered-map.md) | In design |
 | Route planning and blocked-movement detection | [Architecture and Repository](../system/architecture.md) | In design |
 | Shop investigation hand-off to Execution | [Architecture and Repository](../system/architecture.md) | In design |
 
@@ -32,14 +32,16 @@ No plans yet. Add one in `docs/plans/` when something needs to change (see the [
 
 ## Goal
 
-Make the agent able to reach and investigate a supplied location using its map and ordinary player observations.
+Make the agent able to chart ordinary observations, explore unknown areas and investigate an evidence-backed destination without an injected starting map.
 
 ## Objectives and plan
 
-- Verify which Revision 274 map, collision, and point-of-interest data the agent can access. Use locally observed clues where map labels are unavailable.
-- Plan and follow a route, detect blocked movement, and report when the destination cannot be reached.
-- Pass the local interaction to [Execution](execution.md). Use a shop as the first example and emit the observed stock and location.
+- Define and verify the ordinary-player perception boundary, fog and collision safety; client assets must not expose unobserved terrain, placements or labels.
+- Chart only supported observations, with evidence and unknown areas; associate names and pins only within the scope their sources support.
+- Plan bounded routes through supported coverage, explore unknown boundaries cautiously, and report uncertainty without treating no observed progress as a proven blockage.
+- Pass a discovered local interaction to [Execution](execution.md). Use a shop as an example and emit observed stock and location.
+- Coordinate with [M5](discovery-memory.md) for durable evidence and map projections, [M8](control-center.md) for the navigable website map, and [M9](multiple-agents.md) for multi-agent sharing. Those capabilities are not prerequisites for the first local mapping slice.
 
 ## Done when
 
-Given a destination or area to investigate, the agent navigates there, opens a shop through an ordinary interaction, and reports what the interface shows. Choosing which destination to investigate is part of the [Approach milestone](approach.md).
+Starting without a supplied world map or place labels, the agent charts supported observations and preserves fog for unknown areas. Given an evidence-backed local destination or exploration boundary, it navigates using supported coverage, finds and opens a shop through ordinary interaction, and reports what the interface shows. Choosing what to investigate is part of the [Approach milestone](approach.md); durable sharing and website rendering are staged in later milestones.

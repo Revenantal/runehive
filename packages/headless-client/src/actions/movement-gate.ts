@@ -19,9 +19,9 @@ export class MovementGate {
     return true;
   }
 
-  /** Recognizes arrival only from an observed position matching the declared destination. */
+  /** Recognizes arrival for an active request without clearing an uncertain action. */
   observe(tile: Tile): void {
-    if (this.current.status !== 'active' && this.current.status !== 'unknown') return;
+    if (this.current.status !== 'active') return;
     const destination = this.current.destination;
     if (tile.x === destination.x && tile.z === destination.z && tile.level === destination.level)
       this.current = {

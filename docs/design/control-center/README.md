@@ -2,7 +2,7 @@
 
 [Project overview](../../../README.md) · [Control Center requirements](../../system/control-center.md) · Built in: <!-- built-in -->[M8](../../milestones/control-center.md)<!-- /built-in -->
 
-**Status:** Draft, high-level guidance from the first round of mock-ups (November 12, 2026). **Not final**; expect a refinement pass. Where this folder and [control-center.md](../../system/control-center.md) disagree, the requirements doc wins on *what* to build and this folder wins on *how it should look and behave*.
+**Status:** Draft, high-level guidance from the first round of mock-ups (November 12, 2026). **Not final**; expect a refinement pass. Where this folder and [control-center.md](../../system/control-center.md) disagree, the requirements doc wins on *what* to build and this folder wins on *how it should look and behave*. The older mock-ups illustrate an already-filled map and map-provided labels; those data assumptions are superseded by the [discovered-map design](../../system/discovered-map.md): no injected map, unexplored areas fogged, and labels grounded in observations or shared evidence.
 
 Live mock-up canvas (private until shared): https://claude.ai/artifact/Uvth6itrQ7e8d2Xb4ehMo4
 

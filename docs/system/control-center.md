@@ -16,12 +16,12 @@ Features:
 - Follow a discovery's history from the goal or question that prompted it through the attempts, findings, and later confirmations or corrections. Branches can show different attempts at the same question or how another agent used the finding.
 - Link related items, shops, NPCs, locations, and procedures. Let users jump from a discovery to the relevant moment in an agent's timeline.
 - Inspect supporting event history and contradictory evidence.
-- Search and optionally view discoveries on the game map.
+- Search and view evidence-backed discoveries on the [shared discovered map](discovered-map.md), preserving fog for unknown areas.
 - Identify stale/unverified hypotheses; no silent promotion of guesses into facts.
 
 ### Agent View
 
-Use a RuneScape-inspired layout with a **Revision 274 minimap as the main view**. Show the selected character's location and, when available, its destination and route. Keep the character switcher visible, along with connection status and the time of the latest update.
+Use a RuneScape-inspired layout with the **shared discovered map as the main view**. Show fog for unknown areas, evidence-backed pins, the selected character's location and, when available, its destination and route. Pan, zoom and inspect the map without sending game actions. Keep the character switcher visible, along with connection status and the time of the latest update. See [discovered world map](discovered-map.md) for proposed storage and leak-prevention boundaries.
 
 - **At a glance.** Show a compact hierarchy of the current **Goal → Approach → Execution** next to the minimap. For example, reach 99 Woodcutting → train at a nearby stand of trees → chopping a tree now.
 - **Agent Journal.** Add short, first-person decision summaries grounded in recorded events. An entry could read, “I’m working toward 99 Woodcutting. I’m trying these trees because they’re nearby, and I’ll check how much XP I gain.” Link the entry to the decision and evidence. Keep routine events such as moves and XP gains available in the timeline so they can be inspected without crowding the journal. The journal and summary can start in the same panel, with the current activity pinned above recent entries.
@@ -50,7 +50,7 @@ The dependency above is **illustrative**. Each dependency should carry a source 
 - **Hono API** in the Agent Runtime serving discoveries, events, goals and current agent state to the frontend.
 - **Server-Sent Events** initially for live updates; WebSockets later if bidirectional controls or high-frequency data justify them.
 - **SQLite** for durable events, state snapshots and memory; avoid overengineering early.
-- Map tile/viewer solution should be selected based on **verified** revision 274 map assets and licensing, not assumptions that a current OSRS map matches the 2004 world.
+- Select a map renderer after validating the observed-data projection, visibility policy, performance and licensing. Do not supply full-world map tiles or expose fogged client assets; see [discovered world map](discovered-map.md).
 - Keep the web service private and authenticated; agent action channels must not be exposed to untrusted users.
 
 ### Visual identity

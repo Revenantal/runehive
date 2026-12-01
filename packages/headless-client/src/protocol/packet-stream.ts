@@ -82,6 +82,11 @@ export class PacketStream {
     return packets;
   }
 
+  /** Reports whether an incoming frame has begun but is not complete. */
+  get incomplete(): boolean {
+    return this.opcode !== null || this.buffer.length > 0;
+  }
+
   /** Reports a permanent framing failure without exposing packet contents. */
   get error(): string | null {
     return this.failure;

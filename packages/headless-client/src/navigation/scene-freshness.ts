@@ -18,11 +18,23 @@ export type SceneTicket = Readonly<{ isCurrent(): boolean }>;
 export class SceneFreshness {
   private generation = 0;
   private connected = true;
+  private incompleteInput = false;
   private readonly captures = new WeakMap<CaptureToken, number>();
 
   /** Invalidates captured scenes when a relevant ordered packet arrives. */
   onPacket(name: string): void {
     if (invalidatingPackets.has(name)) this.generation++;
+  }
+
+  /** Invalidates prior captures and blocks new tickets while a frame is incomplete. */
+  setInputIncomplete(incomplete: boolean): void {
+    if (incomplete && !this.incompleteInput) this.generation++;
+    this.incompleteInput = incomplete;
+  }
+
+  /** Invalidates prior captures while keeping the session connected. */
+  invalidate(): void {
+    this.generation++;
   }
 
   /** Invalidates the scene permanently when the source session ends. */
@@ -44,12 +56,15 @@ export class SceneFreshness {
     this.captures.delete(token);
     if (
       !this.connected ||
+      this.incompleteInput ||
       captured === undefined ||
       captured !== this.generation ||
       !dynamicSceneReconciled
     )
       return null;
     const generation = this.generation;
-    return { isCurrent: () => this.connected && this.generation === generation };
+    return {
+      isCurrent: () => this.connected && !this.incompleteInput && this.generation === generation,
+    };
   }
 }

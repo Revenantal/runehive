@@ -161,9 +161,9 @@ Experiments: [06](../research/headless-client/06-multiple-clients.md), [09](../r
 ## Rules that apply to every module
 
 - **Ordinary player only.** Everything goes through the game protocol like any player. No teleporting, item grants or state edits. Never modify the LostCity server.
-- **No preloaded game knowledge.** Maps and labeled points of interest are fine. Shop stock, quest requirements and mechanics are discovered in play.
+- **Discover the world through play.** Do not preload maps, unexplored terrain, place names, points of interest, shop stock, quest requirements or mechanics into agent knowledge. Agents may share evidence-backed discoveries; see [discovered world map](discovered-map.md).
 - **Keep apart** what was requested, what was observed, what is believed and what is verified. Missing, stale or invalid data is `unknown`, never assumed safe.
-- **The real game is the ground truth.** The static map is a baseline, not the current scene.
+- **The real game is the ground truth.** Internal static assets are not the current scene and must not reveal unexplored knowledge to agents.
 
 ## Where the experiments point
 

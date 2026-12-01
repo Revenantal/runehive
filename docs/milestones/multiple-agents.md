@@ -37,7 +37,7 @@ Run multiple ordinary player sessions with independent goals and shared discover
 ## Objectives and plan
 
 - Give each agent its own session, work queue, goals, and recovery checkpoint. Track connectivity, model budgets, and server tick health.
-- Demonstrate one agent discovering a shop and another using the shared finding to guide its own attempt. Recheck stock live.
+- Demonstrate one agent charting observed terrain and discovering a shop, and another using the evidence-backed shared map and finding to guide its own attempt. Recheck live state and stock; unknown areas remain fogged.
 - Add a character switcher to the [Control Center](control-center.md). Verify that a restart restores the agents' independent state and shared evidence.
 
 ## Done when

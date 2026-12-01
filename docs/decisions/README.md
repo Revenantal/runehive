@@ -51,3 +51,5 @@ What gets easier, what gets harder, and what we must now do.
 | [0007. Engineering standards defaults](0007-engineering-standards-defaults.md) | Accepted |
 | [0008. One LostCity server at a time](0008-one-lostcity-server-at-a-time.md) | Accepted |
 | [0009. Each headless client sends its own device id](0009-distinct-device-ids-per-client.md) | Accepted |
+| [0010. Agents discover and share the world map](0010-discovered-shared-world-map.md) | Accepted |
+| [0011. Walking uses last-observed evidence](0011-latest-observed-walking.md) | Accepted |

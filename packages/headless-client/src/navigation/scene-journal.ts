@@ -11,6 +11,7 @@ export type SceneJournalSnapshot =
   | Readonly<{
       status: 'available';
       origin: Readonly<{ x: number; z: number }>;
+      centerZone: Readonly<{ x: number; z: number }>;
       level: number;
       events: readonly SceneJournalEvent[];
     }>;
@@ -34,7 +35,7 @@ const relevant = new Set([
 export class SceneJournal {
   private origin: Readonly<{ x: number; z: number }> | null = null;
   private level: number | null = null;
-  private centerZone: string | null = null;
+  private centerZone: Readonly<{ x: number; z: number }> | null = null;
   private decoder: ZoneDecoder | null = null;
   private readonly events: SceneJournalEvent[] = [];
   private invalid = false;
@@ -58,10 +59,14 @@ export class SceneJournal {
     if (this.invalid || !this.origin) return;
     if (packet.name === 'PLAYER_INFO') {
       if (position.status !== 'known') return;
-      const centerZone = `${Math.floor(position.tile.x / 8)}:${Math.floor(position.tile.z / 8)}`;
+      const centerZone = {
+        x: Math.floor(position.tile.x / 8) * 8,
+        z: Math.floor(position.tile.z / 8) * 8,
+      };
       if (
         (this.level !== null && this.level !== position.tile.level) ||
-        (this.centerZone !== null && this.centerZone !== centerZone)
+        (this.centerZone !== null &&
+          (this.centerZone.x !== centerZone.x || this.centerZone.z !== centerZone.z))
       ) {
         this.invalidate();
         return;
@@ -142,13 +147,20 @@ export class SceneJournal {
     this.invalidate();
   }
 
+  /** Reports whether continuity for the current epoch has been lost. */
+  get isInvalid(): boolean {
+    return this.invalid || this.disconnected;
+  }
+
   /** Returns an independent ordered copy, never a claim that the world is fully known. */
   snapshot(): SceneJournalSnapshot {
     if (this.invalid || this.disconnected) return { status: 'stale' };
-    if (!this.origin || this.level === null || !this.decoder) return { status: 'unknown' };
+    if (!this.origin || !this.centerZone || this.level === null || !this.decoder)
+      return { status: 'unknown' };
     return {
       status: 'available',
       origin: { ...this.origin },
+      centerZone: { ...this.centerZone },
       level: this.level,
       events: this.events.map((event) => {
         if (event.kind === 'reset') return { kind: 'reset', zone: { ...event.zone } };

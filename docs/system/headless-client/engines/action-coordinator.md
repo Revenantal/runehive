@@ -19,7 +19,7 @@ stateDiagram-v2
     Uncertain --> Idle: reconcile or independently establish safe state
 ```
 
-The exact state machine, cancellation signal and evidence that safely permits a new action are open design decisions. In particular, an explicit refusal must be correctly attributed and may not establish the state of an older request. A single coordinator must own nested navigation/interaction steps; a door transition is not a second competing action admitted behind the coordinator's back.
+Walking is designed around supported, sufficiently fresh **last-observed** evidence, not proof that the server world is frozen; other changes can be in flight. See [decision 0011](../../../decisions/0011-latest-observed-walking.md). The exact state machine, cancellation signal and evidence that safely permits a new action are open design decisions. The internal movement controller can now share a gate across synthetic session replacements; another session cannot resolve an action it did not initiate, and observed arrival cannot release the gate while a send is pending. A later matching position alone does not clear an uncertain movement gate. This is not yet a public or durable per-character recovery mechanism: a host must correctly associate the gate across reconnects and preserve unresolved state across process restarts; restoration and safe reconciliation are not implemented. In particular, an explicit refusal must be correctly attributed and may not establish the state of an older request. A single coordinator must own nested navigation/interaction steps; a door transition is not a second competing action admitted behind the coordinator's back.
 
 ## Rules
 

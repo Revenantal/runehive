@@ -1,6 +1,6 @@
 # LostCity and the Headless Client
 
-[Project overview](../../README.md) · Built in: <!-- built-in -->[M0](../milestones/project-setup.md), [M1](../milestones/local-lostcity.md), [M2](../milestones/headless-client.md), [M4](../milestones/navigation-and-exploration.md)<!-- /built-in -->
+[Project overview](../../README.md) · Built in: <!-- built-in -->[M0](../milestones/project-setup.md), [M1](../milestones/local-lostcity.md), [M2](../milestones/headless-client.md)<!-- /built-in -->
 
 ## LostCity integration: external by default
 
@@ -9,7 +9,7 @@
 - Run **stock LostCity** using compatible, pinned Revision 274 engine/content/client components.
 - Build our **own TypeScript headless game client** outside upstream.
 - Implement the minimum necessary network/protocol subset: login, session maintenance, incoming game state, movement, inventory/skills, scene/entity information, game messages, interfaces, actions.
-- Read necessary game cache/map metadata to support navigation and visible map information.
+- Use necessary client assets internally without exposing unexplored terrain, placements or labels to agent knowledge or the website.
 - Connect to the server like any other player. The AI platform must not modify the player's skills/items/position directly.
 
 **Why:** Strong separation, realistic player semantics, learning value, no need for a permanently maintained game-server fork.
@@ -25,32 +25,30 @@
 
 Existing RS-SDK/LostCity-derived projects may serve as learning references; do not assume drop-in revision 274 compatibility or copy their privileged enhancements into our gameplay contract.
 
-## Starting knowledge: navigation, not mechanics
+## Starting knowledge: discover the map and mechanics
 
-The bot starts without a preloaded RuneScape strategy/wiki/gameplay database. **However, the map is not intentionally hidden.**
+Agents start without an injected world map, unexplored terrain, place names, points of interest or a gameplay database. They chart ordinary observations and may use evidence-backed discoveries shared by other agents. A newly spawned character does not automatically know a town's name. See [discovered world map](discovered-map.md) for the proposed evidence, sharing, storage, fog and rendering boundaries.
 
-| Information | Proposed starting access | Reason |
+| Information | Agent access | Reason |
 |---|---|---|
-| Terrain, collision, walkable paths | Yes, as provided by client/cache | Basic navigation |
-| Cities and named regions | Yes, if exposed by historical map | Orientation |
-| Labeled points of interest, e.g. sword shop | Yes, if exposed by historical map | Productive exploration |
-| Nearby NPCs, objects, and visible options | When observed in-game | Normal player perception |
-| Shop inventory, prices, NPC services | **No preloaded facts**; discover by interaction | Experiential knowledge |
-| Quest requirements/rewards | Learn through journal, dialogue, gameplay | Experiential knowledge |
-| Equipment restrictions/training methods | Learn through experiments and feedback | Experiential knowledge |
-| Prior agents' discoveries | Yes, from shared memory | Collaborative learning |
+| Unobserved terrain, paths and region names | Unknown until supported by an ordinary observation or shared discovery | Geography is discovered, not supplied |
+| Nearby NPCs, objects and visible options | When actually observed in-game | Ordinary player perception, subject to a verified perception policy |
+| Named places and points of interest | Only with observed or shared evidence; spatial scope may remain uncertain | A greeting or label does not prove an entire area's boundaries |
+| Shop inventory, prices and NPC services | Discover by interaction; recheck changing state | Experiential knowledge |
+| Quest requirements, rewards and mechanics | Learn through gameplay and record evidence | Experiential knowledge |
+| Prior agents' discoveries | Available through evidence-backed shared memory | Collaborative learning |
 
-**Boundary:** Do not silently provide global hidden NPC/shop/item information under the label of "map data." Audit what historical map, cache, and ordinary client actually expose. If later we intentionally offer extra navigation information, label it as such and measure how it changes the learning experiment.
+Internal client assets can support decoding and safety but must not leak unseen geography into agent context, APIs or the website. The exact visible area, floor/occlusion semantics and safe navigation into unknown areas are open research questions.
 
 ### Exploration is a legitimate activity
 
 Example: "Find a better sword."
 
-1. The Approach layer uses known city/shop labels to choose Varrock.
-2. The Execution layer navigates there using real paths.
-3. Bot investigates a nearby shopkeeper and opens a shop interface.
-4. Event recorder saves observed inventory and prices.
-5. Memory consolidation records useful facts and possibly a reusable purchasing method.
-6. A second bot can retrieve the discovery and attempt the same purchase; availability and price are rechecked live.
+1. The Approach layer chooses to explore based on observations or earlier shared discoveries, not an injected city or shop label.
+2. The Execution layer travels through supported observed areas and reports uncertainty at unknown boundaries.
+3. The bot observes evidence of a shop, investigates its shopkeeper and opens the interface if supported.
+4. Event history records observed location, stock and prices with evidence.
+5. Memory preserves the findings and, potentially, a reusable purchasing method.
+6. A second bot can retrieve the shared discovery and attempt the same purchase; availability and price are rechecked live.
 
-Exploration policy can balance **relevance, novelty, expected information gain, travel cost, and danger**. We are exploring game *mechanics and opportunities*, not deliberately withholding ordinary cartographic information.
+Exploration policy can balance **relevance, novelty, expected information gain, travel cost, and danger**. Geography and place names, as well as game mechanics and opportunities, are discovered rather than supplied in advance.

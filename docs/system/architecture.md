@@ -57,7 +57,7 @@ Example output: "My long-term objective is to complete Dragon Slayer. I'm invest
 
 Responsibilities:
 - Choose a bounded activity or experiment, e.g. *investigate the Varrock sword shop*, *train Defence*, *test whether I can equip this item*.
-- Consider current goals, available map hints, known discoveries, agent condition, and safety.
+- Consider current goals, observed or shared map discoveries, agent condition, and safety.
 - Decide whether to exploit known methods or explore unknown opportunities.
 - Validate or reject human suggestions.
 - Escalate major changes to the Goal layer.
@@ -146,7 +146,7 @@ The Agent Runtime imports the Headless Client and runs one or more agents. Each 
 | Module | What it does |
 |---|---|
 | **Perception** (`perception/`) | Defines which client observations and map information the agent can use. |
-| **Map and Navigation** (`navigation/`) | Provides permitted map data and finds routes to destinations selected by the planner. |
+| **Map and Navigation** (`navigation/`) | Builds the [discovered map](discovered-map.md) from supported observations and finds bounded routes without revealing unexplored terrain. |
 | **Discovery Memory** (`memory/`) | Maintains personal and shared observations, hypotheses, and reusable procedures with links to their evidence. |
 | **Event History** (`history/`) | Records what happened during play, including actions, observations, decisions, failures, and outcomes. |
 | **Agent Manager** (`agents/`) | Manages agent lifecycles, scheduling, session recovery, and model budgets. |

@@ -17,7 +17,7 @@ The host must enforce budgets, time limits, action concurrency and safe follow-o
 
 ## Plan A: walk to a supplied point and return
 
-**Task:** From the current position, visit a supplied same-level destination, then return to the starting point. A map label or coordinate may be supplied; it must be available to the player, not privileged state.
+**Task:** From the current position, visit a supplied same-level destination, then return to the starting point. A destination coordinate or label must come from an ordinary observation or evidence-backed shared discovery, not an injected map or privileged state.
 
 **Preconditions:** A live session, known current position, a fresh supported collision snapshot covering the bounded route, and an admitted action. No assumption that stale or missing regions are open.
 
@@ -39,7 +39,7 @@ return { status: 'completed', evidence: [outward.evidence, back.evidence] };
 
 ### Variation: notice something while walking
 
-With a proposed `await exploreTo(task.destination)`, the same navigation machinery makes richer incidental observations available than the compact `navigateTo` default. During either outward walk, the client continues processing ordinary-player observations. Suppose it receives a visible, readable sign or a permitted map label that identifies a shop. The state/event stream may report the label, its location, source, observation time and freshness to the future runtime. The runtime may continue to the original destination and retain the observation for later, or decide to investigate after coordinating a safe interruption. No model call or memory implementation is assumed in M2.
+With a proposed `await exploreTo(task.destination)`, the same navigation machinery makes richer incidental observations available than the compact `navigateTo` default. During either outward walk, the client continues processing ordinary-player observations. Suppose it observes a visible, readable sign or other ordinary-client evidence that identifies a shop. The state/event stream may report the label, its location, source, observation time and freshness to the future runtime. The runtime may continue to the original destination and retain the observation for later, or decide to investigate after coordinating a safe interruption. No model call or memory implementation is assumed in M2.
 
 This is illustrative: the discovery experiment has not established which shop labels or signs the headless client can currently obtain. A visible shop label is not evidence of stock, prices or an available service. If an event stream is unavailable, has gaps or overflows, that loss must be explicit; no observation is not proof that the route passed nothing interesting. The walk does not stop merely because a label appeared.
 
@@ -178,4 +178,4 @@ The same underlying capabilities should be usable as interactive tools and from 
 
 ## Later scenario: navigate to an observed service
 
-A task might supply a map label and ask the agent to investigate an observed NPC or interface. A future `navigateTo` could plan bounded legs, validate each scene, request supported door or ladder interactions through the coordinator, and stop when a transition cannot be verified. Once the destination and target are actually observed, an interaction script can request a listed option and record the resulting interface data. The agent must discover stock, prices or services in play; a map label does not reveal them. Cross-region detours, general transition planning, dynamic scene reconciliation and shop interfaces are not established by the current experiments, so this is a future acceptance scenario—not M2 functionality already available.
+A task might refer to an evidence-backed discovered place and ask the agent to investigate an observed NPC or interface. A future `navigateTo` could plan bounded legs, validate each scene, request supported door or ladder interactions through the coordinator, and stop when a transition cannot be verified. Once the destination and target are actually observed, an interaction script can request a listed option and record the resulting interface data. The agent must discover stock, prices or services in play; an observed label does not reveal them. Cross-region detours, general transition planning, dynamic scene reconciliation and shop interfaces are not established by the current experiments, so this is a future acceptance scenario—not M2 functionality already available.

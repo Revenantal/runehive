@@ -4,7 +4,7 @@
 
 **Status:** Exploratory planning guidance, not a final specification. Prepared November 12, 2026.
 
-> **Central vision:** Build a set of autonomous agents that **learn to play a historically bounded RuneScape world through firsthand experience**, rather than beginning with a prepopulated encyclopedia of game mechanics. Give them the ability to perceive a normal game client, read its map, plan at different timescales, perform legitimate game actions, learn from outcomes, and share discoveries. Make their activities and decisions inspectable through a human-facing web application.
+> **Central vision:** Build a set of autonomous agents that **learn to play a historically bounded RuneScape world through firsthand experience**, rather than beginning with a prepopulated encyclopedia of game mechanics. Give them the ability to perceive a normal game client, discover and chart the world, plan at different timescales, perform legitimate game actions, learn from outcomes, and share discoveries. Make their activities and decisions inspectable through a human-facing web application.
 
 Target game: privately hosted LostCity, targeting historical **Revision 274**, subject to compatibility and completeness verification. Primary language: TypeScript.
 
@@ -18,7 +18,7 @@ This is primarily a **learning and systems-design project**. We want to implemen
 - Operate multiple autonomous characters that act as **ordinary players**, with the same gameplay rules and progression restrictions.
 - Build our AI ecosystem **outside** the LostCity repositories wherever possible.
 - Let agents discover shops, training methods, NPC capabilities, quest requirements, equipment constraints, and strategies through gameplay.
-- Provide the agents with game-native **map/navigation information**, potentially including labeled locations and shop-type points of interest; knowing a sword shop exists does **not** reveal its inventory or mechanics.
+- Let agents build and share a world map from ordinary observations, including evidence-backed place names and points of interest; unexplored areas remain unknown, with no injected starting map.
 - Persist discoveries so future decisions and other agents can benefit from experience.
 - Expose knowledge, agent activity, goals, planned actions, outcomes, and explanations through an accessible web UI.
 - Optionally accept **human nudges** that agents assess critically rather than obeying automatically.
@@ -28,7 +28,7 @@ This is primarily a **learning and systems-design project**. We want to implemen
 - Building a full RuneScape server from scratch.
 - Recreating a modern OSRS ruleset or adding modern skills absent from Revision 274.
 - Creating a comprehensive extracted **Game Knowledge Engine** by parsing all LostCity definitions or RuneScript.
-- Preloading a complete wiki of game facts into agent memory.
+- Preloading a world map, place names, points of interest, or a wiki of game facts into agent memory.
 - Allowing gameplay bots to use privileged server actions, teleportation, item grants, or direct game-state edits.
 - Showing raw, hidden model reasoning. Instead show explicit, generated **decision records** with decisions, evidence, tradeoffs, and succinct rationales.
 - Perfect autonomy, exhaustive world knowledge, or completion of all quests on day one.

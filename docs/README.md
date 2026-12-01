@@ -24,6 +24,7 @@ How the system works, shared across milestones. Each system doc lists the milest
 - [Headless client scenarios](system/headless-client/examples/plans.md) — Illustrative scripts and end-to-end plans.
 - [Agent Runtime](system/agent-runtime.md)
 - [Discovery Memory](system/discovery-memory.md)
+- [Discovered world map](system/discovered-map.md) — Proposed evidence-backed mapping, fog, sharing and rendering.
 - [Control Center](system/control-center.md)
 
 ## Guides

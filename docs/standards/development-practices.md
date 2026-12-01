@@ -43,7 +43,7 @@ function findNearestTree(state: ClientState): TreeTarget | null {
 
 - Keep observation, interpretation, hypothesis, and verified fact as distinct types or states. Never merge them into one loose string.
 - Attach evidence IDs, timestamps, and revision context to anything an agent believes.
-- Do not preload game facts. Map and navigation data is allowed. Shop stock, quest requirements, and mechanics are discovered in play.
+- Do not preload maps, unexplored terrain, place names, points of interest, or game facts into agent knowledge. Agents chart and share evidence-backed ordinary observations; internal client assets must not leak unseen information. Shop stock, quest requirements, and mechanics are discovered in play. See [discovered world map](../system/discovered-map.md).
 
 ## Errors and retries
 

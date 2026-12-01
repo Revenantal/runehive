@@ -20,6 +20,7 @@ function fixture() {
     .find((region) => region.dx === 0 && region.dz === 0)
     .placements.push({ id: 1, x: 10, z: 10, level: 0, shape: 10, rotation: 0 });
   return {
+    origin,
     regions: all,
     definitions: new Map([[1, { width: 1, length: 1, blockwalk: true }]]),
     maximumFootprint: 1,
@@ -30,6 +31,7 @@ test('overlays observed removal and masks unobserved zones without attesting mov
   const journal = {
     status: 'available',
     origin: { x: 3184, z: 3184 },
+    centerZone: { x: 3208, z: 3208 },
     level: 0,
     events: [
       ...zoneEvents(),
@@ -44,12 +46,14 @@ test('overlays observed removal and masks unobserved zones without attesting mov
   assert.equal(result.status, 'candidate');
   assert.equal(result.grid.blocked[10 * 64 + 10], 0);
   assert.equal(result.grid.blocked[50 * 64 + 50], 1);
+  assert.equal(result.grid.blocked[18 * 64 + 10], 1);
 });
 
 test('fails closed on incomplete journal, absent boundary, unknown definitions or wrong level', () => {
   const journal = {
     status: 'available',
     origin: { x: 3184, z: 3184 },
+    centerZone: { x: 3208, z: 3208 },
     level: 0,
     events: zoneEvents(),
   };

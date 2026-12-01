@@ -13,11 +13,11 @@ Read the table in the current build order. Status comes from each milestone's bu
 | M1 · [Play LostCity locally](milestones/local-lostcity.md) | Done | 3/3 done | — | A reproducible Revision 274 world the owner can manage from the project CLI and play in the graphical client. |
 | M2 · [Build the Headless Client](milestones/headless-client.md) | In progress | 1/6 done | 1 open | A working Headless Client usable through typed commands and TypeScript scripts. |
 | M3 · [Build the Execution layer](milestones/execution.md) | In design | 0/4 done | — | A bot can carry out a supplied task and verify the result in-game. |
-| M4 · [Add map navigation and exploration](milestones/navigation-and-exploration.md) | In design | 0/3 done | — | An agent can reach and investigate a supplied location. |
-| M5 · [Add Event History and Discovery Memory](milestones/discovery-memory.md) | In design | 0/4 done | — | A real observation becomes a retrievable discovery with evidence that survives a restart. |
+| M4 · [Add map navigation and exploration](milestones/navigation-and-exploration.md) | In design | 0/3 done | — | An agent can chart observed areas and investigate a discovered destination. |
+| M5 · [Add Event History and Discovery Memory](milestones/discovery-memory.md) | In design | 0/5 done | — | A real observation becomes a retrievable discovery with evidence that survives a restart. |
 | M6 · [Build the Approach layer](milestones/approach.md) | In design | 0/3 done | — | An agent can choose what to try next and explain its choice. |
 | M7 · [Build the Goal layer](milestones/goal.md) | In design | 0/3 done | — | An agent can pursue and revise an objective across several activities. |
-| M8 · [Build the Control Center](milestones/control-center.md) | In design | 0/4 done | — | One web app shows live agent activity, goal progression, and discoveries. |
+| M8 · [Build the Control Center](milestones/control-center.md) | In design | 0/5 done | — | One web app shows live agent activity, goal progression, and discoveries. |
 | M9 · [Run multiple agents](milestones/multiple-agents.md) | In design | 0/3 done | — | Independent agents share discoveries, resume after restart, and can be selected in the Control Center. |
 | M10 · [Explore optional features](milestones/optional-features.md) | In design | 0/3 done | — | Human nudges, replay, richer analysis, and a possible live spectator view. |
 <!-- milestones:end -->
@@ -28,7 +28,7 @@ These small, end-to-end demonstrations should guide engineering more than specul
 
 **Scenario A: Shop discovery**
 - Bot is told to find a better weapon.
-- Uses game-native map label "sword shop" or other available POI clue.
+- Explores and uses an observed or evidence-backed shared clue, without an injected map or shop label.
 - Walks normally, opens shop, records stock and location.
 - Discovery Explorer shows the evidence.
 
@@ -52,7 +52,7 @@ These small, end-to-end demonstrations should guide engineering more than specul
 |---|---|---|
 | Is revision 274 fully playable for our targeted historical goals? | Determines meaningful progression scope | Run representative real gameplay tests |
 | Can a **stock** protocol-compatible headless client be built affordably? | Highest integration/maintenance risk | Login → movement → tree → XP proof |
-| What map/cache labels are actually available to 274 clients? | Defines fair starting navigation knowledge | Inspect client/map data and in-game UI |
+| What terrain, objects and labels can a 274 player actually observe? | Defines what may enter the discovered map without leaking unexplored data | Verify the perception boundary against ordinary client behavior |
 | Can we reliably observe shops/dialogues/quest journals without rendering? | Essential for discovery-first learning | Inspect normal client packet/interface state |
 | What constitutes an agent's "perception" versus omniscient source knowledge? | Protects validity of the learning experiment | Write and test a perception policy |
 | How do we detect failure vs ongoing action? | Prevents bad loops and incorrect memories | Action outcome contracts and tests |
@@ -69,7 +69,7 @@ Current direction lives in [project goals](project-goals.md) and the [system doc
 
 - Exact Revision 274 repo/branch/commit compatibility and tooling requirements.
 - Feasibility and final design of the ordinary headless protocol client.
-- What historical map and interface data are accessible to a headless client.
+- Which ordinary-player observations can support discovered terrain, names and interfaces without revealing unexplored client assets.
 - The precise API/schema for events, evidence, decisions and memories.
 - Whether embeddings, special planners, separate LLMs, or a semantic graph become necessary.
 - Whether any narrow upstream integration patches are justified.

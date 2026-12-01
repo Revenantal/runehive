@@ -48,3 +48,14 @@ test('unknown and oversized packets stop framing permanently', () => {
   assert.equal(two.error, 'PACKET_TOO_LARGE');
   assert.throws(() => new PacketStream({ nextInt: 0 }, defs, -1), /INVALID_PACKET_LIMIT/);
 });
+
+test('reports an incomplete frame until its final byte arrives', () => {
+  const { stream } = makeStream();
+  assert.equal(stream.incomplete, false);
+  stream.push(Uint8Array.of(10));
+  assert.equal(stream.incomplete, true);
+  stream.push(Uint8Array.of(8));
+  assert.equal(stream.incomplete, true);
+  stream.push(Uint8Array.of(9));
+  assert.equal(stream.incomplete, false);
+});

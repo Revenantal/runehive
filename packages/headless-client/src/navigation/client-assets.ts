@@ -20,6 +20,7 @@ export type ClientAssetSource = Readonly<{
 }>;
 /** Validated static assets; they do not establish current dynamic scene coverage. */
 export type StaticAssets = Readonly<{
+  origin: Readonly<{ x: number; z: number }>;
   regions: readonly NeighborRegion[];
   definitions: ReadonlyMap<number, LocationCollision>;
   maximumFootprint: number;
@@ -133,5 +134,5 @@ export async function loadStaticAssets(
       regions.push({ dx, dz, flags, placements });
     }
   }
-  return { regions, definitions, maximumFootprint };
+  return { origin: { x: regionX * 64, z: regionZ * 64 }, regions, definitions, maximumFootprint };
 }

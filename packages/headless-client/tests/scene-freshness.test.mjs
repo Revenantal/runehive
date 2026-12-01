@@ -42,3 +42,14 @@ test('unrelated packets preserve freshness and disconnect permanently invalidate
   assert.equal(ticket.isCurrent(), false);
   assert.equal(scene.commitCapture(scene.beginCapture(), true), null);
 });
+
+test('partial incoming frames invalidate tickets and block capture until completed', () => {
+  const scene = new SceneFreshness();
+  const old = scene.commitCapture(scene.beginCapture(), true);
+  scene.setInputIncomplete(true);
+  assert.equal(old.isCurrent(), false);
+  assert.equal(scene.commitCapture(scene.beginCapture(), true), null);
+  scene.setInputIncomplete(false);
+  assert.equal(old.isCurrent(), false);
+  assert.equal(scene.commitCapture(scene.beginCapture(), true).isCurrent(), true);
+});

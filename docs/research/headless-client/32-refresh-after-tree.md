@@ -1,0 +1,19 @@
+# Refresh after one observed tree change
+
+[Experiment index](README.md) · [Prior controlled change](30-controlled-tree-change.md) · [Candidate pipeline](31-candidate-scene-probe.md)
+
+## Authorization and success criterion
+
+The owner separately approved one new bounded tree interaction followed by one read-only reconnect. First run the existing adjacency-only controlled probe: verify the current tree and option, refreshed zone, known position and free backpack slot; send at most one interaction and no walk; stop if no replacement is observed, if the character moves or if observation fails. The interaction may produce a log and Woodcutting XP. No second interaction, action retry or movement is authorized. Stop immediately if the first probe cannot establish its criterion.
+
+After observing the exact replacement, close the local connection without claiming that the activity stopped. Wait a bounded 35 seconds and make **one** ordinary-player reconnect attempt. Do not retry a rejection. This new session is observation only: capture the target's full-zone refresh, subsequent location updates and a later candidate boundary, then compare the formal replay against the observed target replacement. A narrow successful result requires an explicit post-refresh location add/change for the same anchor and layer with the same replacement ID and shape, followed by a candidate boundary, with the formal replay producing the same location. If the location reverts, the session is rejected, a boundary or update is absent, the observed state is stale or any prerequisite fails, report `unknown`; absence does not establish why. The reconnect itself does not establish that the earlier activity stopped. No logout or other game action is sent by the reconnecting session; close its local socket for cleanup.
+
+This would be evidence for one changed location across one refresh, not proof of general scene coverage, remote engine revision, activity cancellation or safe movement. Credentials stay in process memory, verified assets use a disposable temporary directory and are removed afterward, and no server source or configuration is changed.
+
+## Result
+
+On 2026-11-30, status reported `remote (held by devserver)`. After verifying the ordinary-client assets, the first session observed the character at `(3245, 3259, level 0)` with 13 free backpack slots and the currently available first `Chop down` option on a tree at `(3246, 3259)`, location 1276, shape 10. It sent that option exactly once and no walk packet. The same anchor and layer changed to location 1342, shape 10, rotation 2; position did not change before that observation. Two game messages, one inventory update and one skill update were counted, without retaining their contents. The socket was then locally closed without asserting that the activity stopped.
+
+After the planned 35-second wait, the one reconnect attempt was accepted. The new session observed position `(3245, 3259, level 0)`, a full reset for the target zone, then an explicit location change to 1342, shape 10, rotation 2 at the same anchor, followed by a candidate player-update boundary. The formal zone replay produced the same location and shape. This meets the narrow predeclared refresh comparison. The reconnecting session issued no movement, interaction or logout request and closed its local socket; fetched temporary assets were removed.
+
+The result is evidence that one particular replacement was transmitted and replayed across one refresh. It does not prove the action stopped, all other locations are current, the remote deployment revision, general dynamic scene correctness, or a safe movement route. `tools/headless-experiment/demos/refresh-after-tree.mjs` retains the bounded reproduction; the interactive step requires separate owner approval and is never a default automated test.

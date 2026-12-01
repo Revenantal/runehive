@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Isaac } from '../src/protocol/isaac.ts';
+import { MovementSceneProvider } from '../src/navigation/movement-scene.ts';
+import { MovementGate } from '../src/actions/movement-gate.ts';
 import { openSession } from '../src/session/client-session.ts';
 
 const inputs = {
@@ -112,6 +114,201 @@ test('movement remains unavailable until a reconciled scene provider is supplied
   const result = await opened.session.moveTo({ x: 3251, z: 3248, level: 0 }, signal);
   assert.equal(result.reason, 'scene-or-position-unavailable');
   assert.equal(transport.writes.length, 2);
+});
+
+test('uses replayed scene only when an internal verifier explicitly accepts it', async () => {
+  const transport = fake();
+  const signal = new AbortController().signal;
+  const assets = {
+    origin: { x: 3200, z: 3200 },
+    regions: [-1, 0, 1].flatMap((dx) =>
+      [-1, 0, 1].map((dz) => ({ dx, dz, flags: new Uint8Array(4 * 4096), placements: [] })),
+    ),
+    definitions: new Map(),
+    maximumFootprint: 1,
+  };
+  let accepted = false;
+  const provider = (freshness) =>
+    new MovementSceneProvider(
+      assets,
+      freshness,
+      () => session.sceneJournal(),
+      () => session.position(),
+      () => accepted,
+      () => ({
+        origin: assets.origin,
+        level: 0,
+        observed: new Uint8Array(4096).fill(1),
+        ticket: { isCurrent: () => true },
+      }),
+    ).capture();
+  const opened = await openSession(transport, inputs, signal, provider);
+  const session = opened.session;
+  const cipher = new Isaac([51, 52, 53, 54]);
+  const initial = teleport();
+  transport.receiver(
+    Uint8Array.from([
+      (231 + cipher.nextInt) & 255,
+      1,
+      150,
+      1,
+      151,
+      (167 + cipher.nextInt) & 255,
+      0,
+      initial.length,
+      ...initial,
+    ]),
+  );
+  for (const x of [24, 32, 40, 48, 56, 64, 72])
+    for (const z of [16, 24, 32, 40, 48, 56, 64])
+      transport.receiver(Uint8Array.from([(153 + cipher.nextInt) & 255, x, z]));
+  transport.receiver(Uint8Array.from([(167 + cipher.nextInt) & 255, 0, 1, 0]));
+  const destination = { x: 3251, z: 3248, level: 0 };
+  assert.equal((await session.moveTo(destination, signal)).reason, 'scene-or-position-unavailable');
+  assert.equal(transport.writes.length, 2);
+  accepted = true;
+  const movement = session.moveTo(destination, signal);
+  await Promise.resolve();
+  assert.equal(transport.writes.length, 3);
+  const arrived = teleport(51);
+  transport.receiver(
+    Uint8Array.from([(167 + cipher.nextInt) & 255, 0, arrived.length, ...arrived]),
+  );
+  assert.equal((await movement).status, 'completed');
+});
+
+test('a player-zone change invalidates an active scene and gates follow-on movement', async () => {
+  const transport = fake();
+  const signal = new AbortController().signal;
+  const grid = { blocked: new Uint8Array(4096), edges: new Uint8Array(4096) };
+  const sceneProvider = (freshness) => ({
+    origin: { x: 3200, z: 3200 },
+    level: 0,
+    grid,
+    ticket: freshness.commitCapture(freshness.beginCapture(), true),
+  });
+  const opened = await openSession(transport, inputs, signal, sceneProvider);
+  const cipher = new Isaac([51, 52, 53, 54]);
+  const initial = teleport();
+  transport.receiver(
+    Uint8Array.from([
+      (231 + cipher.nextInt) & 255,
+      1,
+      150,
+      1,
+      151,
+      (167 + cipher.nextInt) & 255,
+      0,
+      initial.length,
+      ...initial,
+    ]),
+  );
+  const destination = { x: 3251, z: 3248, level: 0 };
+  const movement = opened.session.moveTo(destination, signal);
+  await Promise.resolve();
+  const crossed = teleport(56);
+  transport.receiver(
+    Uint8Array.from([(167 + cipher.nextInt) & 255, 0, crossed.length, ...crossed]),
+  );
+  assert.deepEqual(await movement, { status: 'unknown', reason: 'observation-invalidated' });
+  assert.equal((await opened.session.moveTo(destination, signal)).reason, 'action-unresolved');
+  assert.equal(transport.writes.length, 3);
+});
+
+test('a partially received player frame invalidates active movement before arrival', async () => {
+  const transport = fake();
+  const signal = new AbortController().signal;
+  const grid = { blocked: new Uint8Array(4096), edges: new Uint8Array(4096) };
+  const sceneProvider = (freshness) => ({
+    origin: { x: 3200, z: 3200 },
+    level: 0,
+    grid,
+    ticket: freshness.commitCapture(freshness.beginCapture(), true),
+  });
+  const opened = await openSession(transport, inputs, signal, sceneProvider);
+  const cipher = new Isaac([51, 52, 53, 54]);
+  const initial = teleport();
+  transport.receiver(
+    Uint8Array.from([
+      (231 + cipher.nextInt) & 255,
+      1,
+      150,
+      1,
+      151,
+      (167 + cipher.nextInt) & 255,
+      0,
+      initial.length,
+      ...initial,
+    ]),
+  );
+  const destination = { x: 3251, z: 3248, level: 0 };
+  const movement = opened.session.moveTo(destination, signal);
+  await Promise.resolve();
+  const arrived = teleport(51);
+  transport.receiver(Uint8Array.of((167 + cipher.nextInt) & 255));
+  assert.deepEqual(await movement, { status: 'unknown', reason: 'observation-invalidated' });
+  transport.receiver(Uint8Array.from([0, arrived.length, ...arrived]));
+  assert.equal((await opened.session.moveTo(destination, signal)).reason, 'action-unresolved');
+  assert.equal(transport.writes.length, 3);
+});
+
+test('a shared gate preserves uncertain movement through a replacement session', async () => {
+  const first = fake();
+  const signal = new AbortController().signal;
+  const guard = new MovementGate();
+  const grid = { blocked: new Uint8Array(4096), edges: new Uint8Array(4096) };
+  const sceneProvider = (freshness) => ({
+    origin: { x: 3200, z: 3200 },
+    level: 0,
+    grid,
+    ticket: freshness.commitCapture(freshness.beginCapture(), true),
+  });
+  const opened = await openSession(first, inputs, signal, sceneProvider, guard);
+  const cipher = new Isaac([51, 52, 53, 54]);
+  const initial = teleport();
+  first.receiver(
+    Uint8Array.from([
+      (231 + cipher.nextInt) & 255,
+      1,
+      150,
+      1,
+      151,
+      (167 + cipher.nextInt) & 255,
+      0,
+      initial.length,
+      ...initial,
+    ]),
+  );
+  const destination = { x: 3251, z: 3248, level: 0 };
+  const action = opened.session.moveTo(destination, signal);
+  await Promise.resolve();
+  opened.session.close();
+  assert.deepEqual(await action, { status: 'unknown', reason: 'observation-invalidated' });
+  assert.equal(guard.snapshot().status, 'unknown');
+  const next = fake();
+  const reopened = await openSession(next, inputs, signal, sceneProvider, guard);
+  const nextCipher = new Isaac([51, 52, 53, 54]);
+  const arrival = teleport(51);
+  next.receiver(
+    Uint8Array.from([
+      (231 + nextCipher.nextInt) & 255,
+      1,
+      150,
+      1,
+      151,
+      (167 + nextCipher.nextInt) & 255,
+      0,
+      arrival.length,
+      ...arrival,
+    ]),
+  );
+  assert.equal(guard.snapshot().status, 'unknown');
+  assert.equal(
+    (await reopened.session.moveTo({ ...destination, z: 3249 }, signal)).reason,
+    'action-unresolved',
+  );
+  assert.equal(next.writes.length, 2);
+  reopened.session.close();
 });
 
 test('coordinates a synthetic safe scene with encoded movement and observed arrival', async () => {

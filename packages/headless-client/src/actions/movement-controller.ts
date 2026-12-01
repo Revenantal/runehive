@@ -23,14 +23,17 @@ export type MovementAdapters = Readonly<{
 
 /** Coordinates one movement with current scene evidence and observed arrival. */
 export class MovementController {
-  private readonly gate = new MovementGate();
+  private readonly gate: MovementGate;
   private readonly adapters: MovementAdapters;
   private notify: (() => void) | null = null;
   private activeTicket: SceneTicket | null = null;
+  private awaitingSend = false;
+  private pendingPosition: PositionObservation | null = null;
 
   /** Uses one session's state and guarded packet writer. */
-  constructor(adapters: MovementAdapters) {
+  constructor(adapters: MovementAdapters, gate: MovementGate = new MovementGate()) {
     this.adapters = adapters;
+    this.gate = gate;
   }
 
   /** Admits and observes a bounded same-region walk, stopping on uncertainty. */
@@ -77,16 +80,23 @@ export class MovementController {
       z: corner.z + origin.z,
       level: start.level,
     }));
+    this.awaitingSend = true;
     try {
       await this.adapters.send(start, waypoints, signal);
     } catch {
+      this.awaitingSend = false;
+      this.pendingPosition = null;
       this.gate.invalidate();
       return { status: 'unknown', reason: 'request-outcome-unknown' };
     }
+    this.awaitingSend = false;
+    const pending = this.pendingPosition;
+    this.pendingPosition = null;
     if (signal.aborted) {
       this.gate.invalidate();
       return { status: 'unknown', reason: 'deadline-or-cancellation' };
     }
+    if (pending) this.update(pending);
     if (this.gate.snapshot().status === 'completed')
       return { status: 'completed', reason: 'arrival-observed' };
     if (this.gate.snapshot().status === 'unknown')
@@ -124,14 +134,26 @@ export class MovementController {
 
   /** Applies ordered scene/position changes to an active or unresolved movement. */
   update(position: PositionObservation): void {
-    if (this.activeTicket && !this.activeTicket.isCurrent()) this.gate.invalidate();
+    // Another session has no ticket for this controller's prior or active action.
+    if (!this.activeTicket) return;
+    if (this.activeTicket && !this.activeTicket.isCurrent()) {
+      this.gate.invalidate();
+      this.notify?.();
+      return;
+    }
+    if (this.awaitingSend && position.status === 'known') {
+      this.pendingPosition = position;
+      return;
+    }
     if (position.status === 'known') this.gate.observe(position.tile);
     else this.gate.invalidate();
+    if (this.gate.snapshot().status === 'completed') this.activeTicket = null;
     this.notify?.();
   }
 
   /** Records loss of evidence without implying that the game action stopped. */
   invalidate(): void {
+    if (!this.activeTicket) return;
     this.gate.invalidate();
     this.notify?.();
   }

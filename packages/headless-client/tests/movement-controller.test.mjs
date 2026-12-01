@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { MovementController } from '../src/actions/movement-controller.ts';
+import { MovementGate } from '../src/actions/movement-gate.ts';
 
 /** Supplies a synthetic reconciled scene and records walk requests. */
 function fixture() {
@@ -48,7 +49,7 @@ test('only completes after arrival and prevents overlapping actions', async () =
   assert.deepEqual(await action, { status: 'completed', reason: 'arrival-observed' });
 });
 
-test('timeout preserves the gate until later observed arrival', async () => {
+test('timeout preserves the gate even after a later observed arrival', async () => {
   const { controller } = fixture();
   const abort = new AbortController();
   const action = controller.moveTo(destination, abort.signal);
@@ -60,10 +61,10 @@ test('timeout preserves the gate until later observed arrival', async () => {
     'action-unresolved',
   );
   controller.update({ status: 'known', tile: destination });
-  const next = controller.moveTo({ ...destination, z: 3202 }, new AbortController().signal);
-  await Promise.resolve();
-  controller.update({ status: 'known', tile: { ...destination, z: 3202 } });
-  assert.equal((await next).status, 'completed');
+  assert.equal(
+    (await controller.moveTo({ ...destination, z: 3202 }, new AbortController().signal)).reason,
+    'action-unresolved',
+  );
 });
 
 test('unavailable scene, changed state and no route do not send requests', async () => {
@@ -103,6 +104,120 @@ test('failed send leaves action unresolved rather than retrying', async () => {
     (await controller.moveTo(destination, new AbortController().signal)).reason,
     'request-outcome-unknown',
   );
+  assert.equal(
+    (await controller.moveTo(destination, new AbortController().signal)).reason,
+    'action-unresolved',
+  );
+});
+
+test('arrival cannot release the gate before a pending send succeeds', async () => {
+  const f = fixture();
+  const guard = new MovementGate();
+  let settle;
+  const write = new Promise((resolve) => {
+    settle = resolve;
+  });
+  const controller = new MovementController(
+    {
+      position: () => ({ status: 'known', tile: { x: 3201, z: 3201, level: 0 } }),
+      scene: () => f.scene,
+      send: () => write,
+    },
+    guard,
+  );
+  const action = controller.moveTo(destination, new AbortController().signal);
+  controller.update({ status: 'known', tile: destination });
+  assert.equal(guard.snapshot().status, 'active');
+  assert.equal(
+    (await controller.moveTo(destination, new AbortController().signal)).reason,
+    'action-unresolved',
+  );
+  settle();
+  assert.deepEqual(await action, { status: 'completed', reason: 'arrival-observed' });
+});
+
+test('pending send failure or cancellation preserves uncertainty despite buffered arrival', async () => {
+  for (const mode of ['failure', 'abort']) {
+    const f = fixture();
+    const guard = new MovementGate();
+    let resolveSend;
+    let rejectSend;
+    const write = new Promise((resolve, reject) => {
+      resolveSend = resolve;
+      rejectSend = reject;
+    });
+    const abort = new AbortController();
+    const controller = new MovementController(
+      {
+        position: () => ({ status: 'known', tile: { x: 3201, z: 3201, level: 0 } }),
+        scene: () => f.scene,
+        send: () => write,
+      },
+      guard,
+    );
+    const action = controller.moveTo(destination, abort.signal);
+    controller.update({ status: 'known', tile: destination });
+    if (mode === 'failure') rejectSend(new Error('failed'));
+    else {
+      abort.abort();
+      resolveSend();
+    }
+    assert.equal((await action).status, 'unknown');
+    assert.equal(guard.snapshot().status, 'unknown');
+    assert.equal(
+      (await controller.moveTo(destination, new AbortController().signal)).reason,
+      'action-unresolved',
+    );
+  }
+});
+
+test('another controller cannot complete an active action through the shared gate', async () => {
+  const first = fixture();
+  const guard = new MovementGate();
+  const start = { status: 'known', tile: { x: 3201, z: 3201, level: 0 } };
+  const adapters = { position: () => start, scene: () => first.scene, async send() {} };
+  const a = new MovementController(adapters, guard);
+  const b = new MovementController(adapters, guard);
+  const action = a.moveTo(destination, new AbortController().signal);
+  await Promise.resolve();
+  b.update({ status: 'known', tile: destination });
+  assert.equal(guard.snapshot().status, 'active');
+  assert.equal(
+    (await b.moveTo(destination, new AbortController().signal)).reason,
+    'action-unresolved',
+  );
+  a.invalidate();
+  assert.equal((await action).status, 'unknown');
+});
+
+test('a finished controller cannot settle or invalidate a later owner action', async () => {
+  const f = fixture();
+  const guard = new MovementGate();
+  const start = { status: 'known', tile: { x: 3201, z: 3201, level: 0 } };
+  const adapters = { position: () => start, scene: () => f.scene, async send() {} };
+  const a = new MovementController(adapters, guard);
+  const b = new MovementController(adapters, guard);
+  const one = a.moveTo(destination, new AbortController().signal);
+  await Promise.resolve();
+  a.update({ status: 'known', tile: destination });
+  assert.equal((await one).status, 'completed');
+  const two = b.moveTo({ ...destination, z: 3202 }, new AbortController().signal);
+  await Promise.resolve();
+  a.update({ status: 'known', tile: { ...destination, z: 3202 } });
+  a.invalidate();
+  assert.equal(guard.snapshot().status, 'active');
+  b.update({ status: 'known', tile: { ...destination, z: 3202 } });
+  assert.equal((await two).status, 'completed');
+});
+
+test('scene invalidation remains unknown even if arrival is reported simultaneously', async () => {
+  const { controller, invalidateScene } = fixture();
+  const action = controller.moveTo(destination, new AbortController().signal);
+  await Promise.resolve();
+  invalidateScene();
+  controller.update({ status: 'known', tile: destination });
+  assert.deepEqual(await action, { status: 'unknown', reason: 'observation-invalidated' });
+  controller.update({ status: 'known', tile: destination });
   assert.equal(
     (await controller.moveTo(destination, new AbortController().signal)).reason,
     'action-unresolved',

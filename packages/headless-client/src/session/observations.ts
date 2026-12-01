@@ -25,11 +25,15 @@ export class SessionObservations {
   receive(chunk: Uint8Array): void {
     if (this.failure !== null) return;
     try {
-      for (const packet of this.frames.push(chunk)) {
+      const packets = this.frames.push(chunk);
+      this.scene.setInputIncomplete(this.frames.incomplete);
+      if (this.frames.incomplete) this.onUpdate();
+      for (const packet of packets) {
         this.scene.onPacket(packet.name);
         if (packet.name === 'REBUILD_NORMAL') this.position.rebuild(packet.payload);
         else if (packet.name === 'PLAYER_INFO') this.position.update(packet.payload);
         this.journal.accept(packet, this.position.snapshot());
+        if (this.journal.isInvalid) this.scene.invalidate();
         this.onUpdate();
       }
       if (this.frames.error !== null) {

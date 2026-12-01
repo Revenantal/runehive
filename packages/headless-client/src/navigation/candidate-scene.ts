@@ -23,7 +23,16 @@ export function buildCandidateScene(
   level: number,
 ): CandidateSceneResult {
   if (journal.status !== 'available') return { status: 'unknown', reason: 'journal-unavailable' };
-  if (journal.level !== level) return { status: 'unknown', reason: 'invalid' };
+  if (assets.origin.x !== origin.x || assets.origin.z !== origin.z)
+    return { status: 'unknown', reason: 'invalid' };
+  if (
+    journal.level !== level ||
+    journal.centerZone.x < origin.x ||
+    journal.centerZone.z < origin.z ||
+    journal.centerZone.x + 8 > origin.x + 64 ||
+    journal.centerZone.z + 8 > origin.z + 64
+  )
+    return { status: 'unknown', reason: 'invalid' };
   try {
     const zoneMap = new Map<string, ZoneAddress>();
     for (const event of journal.events)
@@ -82,7 +91,20 @@ export function buildCandidateScene(
       zones,
       assets.maximumFootprint,
     );
-    for (let i = 0; i < grid.blocked.length; i++) if (coverage.unavailable[i]) grid.blocked[i] = 1;
+    for (let x = 0; x < 64; x++)
+      for (let z = 0; z < 64; z++) {
+        const at = x * 64 + z;
+        const absoluteX = origin.x + x;
+        const absoluteZ = origin.z + z;
+        if (
+          coverage.unavailable[at] ||
+          absoluteX < journal.centerZone.x ||
+          absoluteX >= journal.centerZone.x + 8 ||
+          absoluteZ < journal.centerZone.z ||
+          absoluteZ >= journal.centerZone.z + 8
+        )
+          grid.blocked[at] = 1;
+      }
     return { status: 'candidate', grid, zones: zones.length };
   } catch {
     return { status: 'unknown', reason: 'invalid' };

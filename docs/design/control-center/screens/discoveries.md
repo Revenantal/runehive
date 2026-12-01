@@ -77,5 +77,5 @@ The relationship type should be stored rather than inferred from category pairs,
 
 ## Open questions
 - Should personal (non-shared) discoveries appear here, or only on the Agent View?
-- Should we add a map view of discoveries (pins), as listed in control-center.md?
+- How should the evidence-backed discovered map expose pins, uncertainty and links to discovery pages without leaking unexplored data?
 - Graph size limits: cluster or collapse by category once there are hundreds of nodes?

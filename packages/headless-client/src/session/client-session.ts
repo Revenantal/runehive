@@ -1,6 +1,8 @@
 import { MovementController } from '../actions/movement-controller.ts';
+import type { MovementGate } from '../actions/movement-gate.ts';
 import type { MovementOutcome, MovementScene } from '../actions/movement-controller.ts';
 import type { SceneFreshness } from '../navigation/scene-freshness.ts';
+import type { SceneJournalSnapshot } from '../navigation/scene-journal.ts';
 import type { Isaac } from '../protocol/isaac.ts';
 import { encodeWalk } from '../protocol/walk.ts';
 import { loginSession } from './login-session.ts';
@@ -30,17 +32,21 @@ export class ClientSession {
     transport: SessionTransport,
     accepted: Extract<LoginResult, { status: 'accepted' }>,
     sceneProvider: (freshness: SceneFreshness) => MovementScene | null = () => null,
+    movementGate?: MovementGate,
   ) {
     this.transport = transport;
     this.outgoing = accepted.outgoing;
     this.observations = new SessionObservations(accepted.incoming, () => {
       this.movement.update(this.observations.snapshot());
     });
-    this.movement = new MovementController({
-      position: () => this.position(),
-      scene: () => sceneProvider(this.observations.scene),
-      send: (start, waypoints, signal) => this.sendWalk(start, waypoints, signal),
-    });
+    this.movement = new MovementController(
+      {
+        position: () => this.position(),
+        scene: () => sceneProvider(this.observations.scene),
+        send: (start, waypoints, signal) => this.sendWalk(start, waypoints, signal),
+      },
+      movementGate,
+    );
     transport.watchFailure((reason) => {
       this.closed = true;
       this.observations.disconnect();
@@ -58,6 +64,11 @@ export class ClientSession {
   /** Returns an observed position, not a guessed initial coordinate. */
   position(): PositionObservation {
     return this.observations.snapshot();
+  }
+
+  /** Returns internal scene evidence without granting movement authority. */
+  sceneJournal(): SceneJournalSnapshot {
+    return this.observations.journal.snapshot();
   }
 
   /** Reports transport or protocol loss without exposing raw network details. */
@@ -152,6 +163,7 @@ export async function openSession(
   inputs: SessionLoginInputs,
   signal: AbortSignal,
   sceneProvider?: (freshness: SceneFreshness) => MovementScene | null,
+  movementGate?: MovementGate,
 ): Promise<
   | Readonly<{ status: 'accepted'; session: ClientSession }>
   | Exclude<LoginResult, { status: 'accepted' }>
@@ -159,7 +171,10 @@ export async function openSession(
   const result = await loginSession(transport, inputs, signal);
   if (result.status !== 'accepted') return result;
   try {
-    return { status: 'accepted', session: new ClientSession(transport, result, sceneProvider) };
+    return {
+      status: 'accepted',
+      session: new ClientSession(transport, result, sceneProvider, movementGate),
+    };
   } catch (error) {
     transport.close();
     throw error;

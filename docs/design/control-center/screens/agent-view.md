@@ -37,8 +37,8 @@ Watch one agent live: where it is, what it's working toward, what it's doing rig
 - **Agent dropdown** (right-aligned): status dot, name and current activity per option. Selecting an agent switches the whole screen.
 
 ### Map (main view)
-- A **rectangular** Revision 274 map that fills the left area. Choose the tile source after checking the verified map assets (see [control-center.md](../../../system/control-center.md)).
-- Layers: the selected agent (white dot with a ring), other agents (blue dots with names), NPCs (yellow dots), labelled points of interest (bank, shops), the planned route (dashed yellow), and the destination (orange flag).
+- A **rectangular, navigable shared discovered map** that fills the left area. Unobserved terrain remains fogged; no preloaded map tiles or labels. Render from the evidence-backed projection described in [discovered world map](../../../system/discovered-map.md).
+- Layers: discovered terrain and fog, the selected agent, other agents, observed NPCs, evidence-backed point-of-interest pins, supported planned route and destination. Dynamic or historical markers must show freshness and evidence; do not present stale state as current.
 - An action tag above the agent: "Walking to oak · 14 tiles".
 - **Overlay card (top-left):** Goal (with progress), Approach (with next review countdown) and Now (current execution step plus a key stat). The "Details" button opens the sidebar's Goals tab.
 - **Controls (top-right):** compass, zoom in/out, and a Follow toggle that keeps the map centred on the agent.
@@ -68,7 +68,7 @@ Use the **layout conventions** of the classic client, drawn with original or pla
 |---|---|---|
 | Agent list | id, name, connection state, one-line activity | Feeds the dropdown |
 | Position | x, z, level, timestamp; route[]; destination | Sampled positions; routes come from Execution |
-| Nearby | other agents, NPCs, POIs (with labels) | Only what the client can observe or what map labels show |
+| Nearby | other agents, NPCs, POIs (with labels) | Only ordinary observations or evidence-backed shared discoveries; indicate freshness |
 | Goal stack | goal {title, progress}, approach {title, stopConditions[], nextReviewAt}, execution {step, stats} | |
 | Character | hp {cur, max}, combat, total; inventory[28]; equipment{slot→item}; skills[{name, cur, base, xp}]; quests[]; bank {items[], observedAt} | Bank and other views that need an open interface **must carry `observedAt`** |
 | Journal | entries[{time, text, decisionId, evidenceIds[]}] | Generated from recorded decisions |
@@ -89,6 +89,6 @@ Use the **layout conventions** of the classic client, drawn with original or pla
 - Map: drag to pan, wheel or buttons to zoom, Follow to re-centre.
 
 ## Open questions
-- Map tile source and licensing for Revision 274.
+- Renderer and licensing for evidence-backed discovered geometry without leaking fogged areas.
 - Should the map also offer a historical replay scrubber (sampled positions)?
 - Live spectator view: is it a separate tab or a replacement for the map?
