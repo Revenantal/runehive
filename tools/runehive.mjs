@@ -31,6 +31,9 @@ Commands:
   status [service...]  Show each service's process and readiness status.
   stop [service...]    Stop services cleanly (default: all).
   monitor              Watch LostCity player events from its SQLite database.
+  bot [--monitor] [--idle | --walk | --walk-loop | --tree]
+                       Run the headless client as an ordinary player (a real game
+                       action). --monitor opens the Character Monitor on port 4310.
 
 Services: lostcity
 
@@ -308,6 +311,10 @@ async function runServices(action, names, ctx) {
 
 /** Runs the CLI and returns an exit code. */
 async function main(argv) {
+  if (argv[0] === 'bot') {
+    const { runBotCommand } = await import('./headless-client/bot-command.mjs');
+    return runBotCommand(argv.slice(1), 'runehive bot');
+  }
   let args;
   try {
     args = parseArgs(argv);

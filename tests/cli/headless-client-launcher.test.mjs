@@ -255,3 +255,19 @@ test('the monitor receives the session writer for viewers and loses it when the 
   assert.equal(calls.filter((call) => call === 'control-off').length, 1);
   assert.equal(writer, null);
 });
+
+test('runehive bot validates arguments and prints help without starting a session', () => {
+  const run = (...args) =>
+    spawnSync(process.execPath, ['tools/runehive.mjs', 'bot', ...args], {
+      encoding: 'utf8',
+      timeout: 5000,
+    });
+  const help = run('--help');
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /runehive bot \[--monitor\]/);
+  assert.match(help.stdout, /view and control the character/);
+  const bad = run('--bad');
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /runehive bot/);
+  assert.equal(run('--walk', '--tree').status, 2);
+});
