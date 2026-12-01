@@ -38,11 +38,11 @@ function screenElement(): HTMLImageElement {
 const screen = screenElement();
 const session = element('#session');
 const position = element('#position');
-const lastKnown = element('#last-known');
+const overlayBar = element('#overlay-bar');
+const barToggle = element('#bar-toggle');
 const refreshRate = element('#refresh-rate');
 const scriptName = element('#script-name');
 const source = element('#source');
-const step = element('#step');
 const events = element('#events');
 const eventCount = element('#event-count');
 let current: MonitorSnapshot | null = null;
@@ -199,14 +199,13 @@ function render(snapshot: MonitorSnapshot): void {
       ? 'Starting the host-side graphical renderer.'
       : 'The renderer or its packet replay is unavailable.';
   session.textContent = character?.session ?? '—';
+  session.dataset.state = character?.session ?? 'none';
   position.textContent = character
     ? character.position.status === 'known'
       ? tile(character.position.tile)
-      : character.position.status
+      : `${character.position.status}${character.lastKnown ? ` · last ${tile(character.lastKnown)}` : ''}`
     : 'Unknown';
-  lastKnown.textContent = character?.lastKnown
-    ? `${tile(character.lastKnown)}${character.position.status === 'known' ? '' : ' (stale)'}`
-    : 'None';
+  position.dataset.state = character?.position.status ?? 'unknown';
   refreshRate.textContent = available
     ? `target ${Number((1000 / snapshot.refreshIntervalMs).toFixed(2))} fps`
     : '—';
@@ -220,7 +219,6 @@ function render(snapshot: MonitorSnapshot): void {
       source.textContent = sourceText;
     }
   }
-  step.textContent = character?.script.step ?? 'Waiting for a character';
   const entries = character?.events ?? [];
   eventCount.textContent = `${entries.length} ${entries.length === 1 ? 'event' : 'events'} · latest first`;
   const eventKey = JSON.stringify([character?.id ?? '', entries]);
@@ -253,6 +251,12 @@ function render(snapshot: MonitorSnapshot): void {
     events.scrollTop = scrollTop;
   }
 }
+barToggle.addEventListener('click', () => {
+  const collapsed = overlayBar.dataset.collapsed !== 'true';
+  overlayBar.dataset.collapsed = String(collapsed);
+  barToggle.setAttribute('aria-pressed', String(collapsed));
+  barToggle.textContent = collapsed ? 'show' : 'hide';
+});
 selector.addEventListener('change', () => {
   selected = selector.value;
   if (current) render(current);
@@ -289,9 +293,12 @@ setInterval(() => {
 const stream = new EventSource('/events');
 stream.onopen = () => {
   connection.textContent = 'Connected';
+  connection.dataset.state = 'connected';
 };
 stream.onerror = () => {
   connected = false;
+  connection.dataset.state = 'disconnected';
+  position.dataset.state = 'stale';
   frameRequested = '';
   screen.removeAttribute('src');
   connection.textContent = 'Disconnected';
@@ -311,10 +318,12 @@ stream.onmessage = (message: MessageEvent<string>) => {
   }
   if (!snapshot) {
     connection.textContent = 'Invalid monitor update';
+    connection.dataset.state = 'invalid';
     return;
   }
   current = snapshot;
   connected = true;
   connection.textContent = 'Connected';
+  connection.dataset.state = 'connected';
   render(snapshot);
 };

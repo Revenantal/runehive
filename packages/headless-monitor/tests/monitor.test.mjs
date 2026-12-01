@@ -143,11 +143,16 @@ test('allows only static read-only routes and renders script source as text', as
   const page = html.chunks[0].toString();
   assert.match(page, /Waiting for a character/);
   assert.doesNotMatch(page, /<header/);
-  const topBar = page.slice(page.indexOf('class="character-bar"'), page.indexOf('class="scene"'));
-  for (const id of ['character', 'session', 'position', 'last-known', 'refresh-rate'])
+  const topBar = page.slice(page.indexOf('class="overlay-bar"'), page.indexOf('id="screen"'));
+  for (const id of ['character', 'session', 'position', 'refresh-rate'])
     assert.match(topBar, new RegExp(`id="${id}"`));
-  assert.equal((topBar.match(/<code class="status"/g) ?? []).length, 4);
+  assert.equal((topBar.match(/<code class="status"/g) ?? []).length, 3);
   assert.match(topBar, /<code id="connection" class="status"/);
+  assert.doesNotMatch(page, /Current step|id="step"|id="last-known"/);
+  assert.match(page, /width="765"\s+height="503"/);
+  const css = request(monitor, '/monitor.css').chunks[0].toString();
+  assert.match(css, /\.scene img \{[^}]*width: 765px;[^}]*height: 503px;/);
+  assert.doesNotMatch(css, /object-fit|width: 100%/);
   assert.match(html.headers['Content-Security-Policy'], /default-src 'self'/);
   const prism = request(monitor, '/prism.js');
   assert.equal(prism.status, 200);

@@ -35,6 +35,7 @@ test('browser updates character choices and preserves selection until that chara
         nodes.set(selector, {
           textContent: '',
           value: '',
+          dataset: {},
           children: [],
           handlers: {},
           replaceChildren() {
@@ -43,6 +44,7 @@ test('browser updates character choices and preserves selection until that chara
           append(...children) {
             this.children.push(...children);
           },
+          setAttribute() {},
           removeAttribute(name) {
             if (name === 'src') this.src = '';
           },

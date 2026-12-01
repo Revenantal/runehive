@@ -40,7 +40,7 @@ Clears the current frame and publishes the unavailable state. The host must call
 
 ## Character publisher `setStep(text)`
 
-Publishes the script's current step. Text must be nonblank and no more than 500 characters or it throws `INVALID_MONITOR_TEXT`. It is displayed literally and never executed.
+Publishes the script's current step in the snapshot (`script.step`). The page does not display it; it remains for hosts and later event mapping. Text must be nonblank and no more than 500 characters or it throws `INVALID_MONITOR_TEXT`. It is displayed literally and never executed.
 
 ## Character publisher `record(text, level?)`
 
