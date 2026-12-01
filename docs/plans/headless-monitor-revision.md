@@ -126,7 +126,10 @@ Everything above comes from the monitor sending **pictures** of a game that a he
 | Sharpness | Depends on PNG or JPEG | Exact: the canvas at 765×503 |
 | Camera and tabs | Input injection through the DevTools Protocol, shared by all viewers | Native and local to each viewer. No input endpoint exists |
 | Zombie Chromium processes | Present | Gone |
+| Host requirements | `chromium` on the bot host's `PATH` | Node only. The viewer's own browser draws the game |
 | Welcome window | A synthetic click | Drop the last-login packet from the replay, so it never opens |
+
+**Removing Chromium from the host.** If the spike succeeds, delete the host-side renderer: `chromium-renderer.mjs`, `chromium-output.mjs`, `chromium-self-check.mjs`, `renderer-diagnostics.mjs` and their two test files, plus the `chromium` requirement, the `--no-proxy-server` workaround and the welcome-window click in the root README, the monitor README and research note 37. Until the spike succeeds, the host renderer stays.
 
 **Concerns.**
 - It reverses the earlier rule that only pixels, never packets, reach the viewer. Under the owner's security decision (item 11) this is acceptable and must be documented.
@@ -257,16 +260,16 @@ Keep `npm run bot` as an alias. Treat a background `bot start/status/stop` as a 
 
 Settled by the owner:
 
-1. **Renderer:** the client runs in the viewer's browser (item 6A), with no screenshot fallback. Camera and tab input stay in that browser.
-2. **Control:** the viewer's input is not gated; it drives the real character through the bot's session (item 9A).
-3. **Native size:** a fixed absolute 765×503 size for the game view, with no scaling.
-4. **Commands:** `runehive bot [--monitor] [--walk | --tree]` is accepted. `runehive monitor` stays the SQLite watcher.
-5. **Security:** not a major concern for a developer tool. One CLI notice when the monitor starts that the character is open to anyone who can reach it. No UI banners or tokens. Document the rest (item 11).
-6. **Control:** on whenever the monitor is on, with several viewers able to act at once and no lease.
-
-Still open:
-
-1. Retain the last run's events after the bot stops, and for how long?
+1. **Stopped runs:** keep the last run's events visible, marked stopped, until a new run starts.
+2. **Takeover:** the bot keeps running as is while a viewer acts, and viewer logout is allowed.
+3. **Narrow screens:** the code panel stacks under the game view.
+4. **Host requirements:** once the spike succeeds, Chromium is no longer needed on the bot host (item 6A).
+5. **Renderer:** the client runs in the viewer's browser (item 6A), with no screenshot fallback. Camera and tab input stay in that browser.
+6. **Control:** the viewer's input is not gated; it drives the real character through the bot's session (item 9A).
+7. **Native size:** a fixed absolute 765×503 size for the game view, with no scaling.
+8. **Commands:** `runehive bot [--monitor] [--walk | --tree]` is accepted. `runehive monitor` stays the SQLite watcher.
+9. **Security:** not a major concern for a developer tool. One CLI notice when the monitor starts that the character is open to anyone who can reach it. No UI banners or tokens. Document the rest (item 11).
+10. **Control:** on whenever the monitor is on, with several viewers able to act at once and no lease.
 
 ## Done when
 
