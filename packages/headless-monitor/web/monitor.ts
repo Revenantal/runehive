@@ -110,6 +110,7 @@ const scriptChoice = document.querySelector<HTMLSelectElement>('#script-choice')
 const scriptStart = document.querySelector<HTMLButtonElement>('#script-start');
 const scriptStop = document.querySelector<HTMLButtonElement>('#script-stop');
 const scriptStatus = element('#script-status');
+const scriptState = element('#script-state');
 const devTools = document.querySelector<HTMLElement>('#dev-tools');
 const grantDialog = document.querySelector<HTMLDialogElement>('#dev-grant-dialog');
 const grantOpen = document.querySelector<HTMLButtonElement>('#dev-grant-open');
@@ -328,6 +329,24 @@ function renderScriptControls(character: RunView | undefined): void {
     !character.stopped &&
     character.session === 'active';
   scriptChoice.disabled = !live || scriptRequestBusy;
+  const running = Boolean(character?.scriptName);
+  const switching = running && scriptChoice.value !== character?.scriptName;
+  const runState = !live ? 'unavailable' : running ? 'running' : 'stopped';
+  scriptState.dataset.run = runState;
+  scriptState.textContent =
+    runState === 'running'
+      ? 'Running'
+      : runState === 'stopped'
+        ? 'Stopped'
+        : reviewAt !== null
+          ? 'Unavailable · viewing history'
+          : character?.stopped
+            ? 'Unavailable · run ended'
+            : 'Unavailable';
+  // Stop only makes sense for a running script; Start becomes Switch while one is running.
+  scriptStop.hidden = !running;
+  scriptStart.hidden = running && !switching;
+  scriptStart.textContent = running ? 'Switch' : 'Start';
   scriptStart.disabled = !live || scriptRequestBusy;
   scriptStop.disabled = !live || scriptRequestBusy || !character?.scriptName;
 }
@@ -350,6 +369,7 @@ async function requestScript(body: { action: 'start'; script: string } | { actio
     render();
   }
 }
+scriptChoice?.addEventListener('change', () => render());
 scriptStart?.addEventListener('click', () => {
   if (scriptChoice?.value) void requestScript({ action: 'start', script: scriptChoice.value });
 });

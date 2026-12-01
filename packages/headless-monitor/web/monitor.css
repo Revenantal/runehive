@@ -197,6 +197,29 @@ h2 {
   border-color: #333333;
   cursor: default;
 }
+.script-controls button[hidden] {
+  display: none;
+}
+.script-controls .script-state {
+  min-width: 5.5em;
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.script-controls .script-state::before {
+  content: '\25CF';
+  margin-right: 0.5em;
+}
+.script-controls .script-state[data-run='running'] {
+  color: #a6d89c;
+}
+.script-controls .script-state[data-run='stopped'] {
+  color: #e6bf82;
+}
+.script-controls .script-state[data-run='unavailable'] {
+  color: #858585;
+}
 .script-controls span {
   color: #a0a0a0;
   font-size: 0.75rem;
