@@ -167,3 +167,31 @@ test('viewer mode marks the end of the replay; host mode never sends the marker'
     false,
   );
 });
+
+test('music assets are served only when they match their pinned hash', async () => {
+  const { createHash } = await import('node:crypto');
+  const body = Buffer.from('synthetic music asset');
+  const pinnedAssets = {
+    '/client/tinymidipcm.wasm': {
+      hash: createHash('sha256').update(body).digest('hex'),
+      type: 'application/wasm',
+    },
+  };
+  const reasons = [];
+  const mirror = { subscribe: () => () => {} };
+  const make = (asset) =>
+    createRendererHandler({
+      mirror,
+      gameHost: '127.0.0.1',
+      fetchAsset: async () => asset,
+      onAssetError: (reason) => reasons.push(reason),
+      pinnedAssets,
+    });
+  const good = await request(make(body), '/client/tinymidipcm.wasm');
+  assert.equal(good.status, 200);
+  assert.equal(good.headers['Content-Type'], 'application/wasm');
+  const bad = await request(make(Buffer.from('tampered')), '/client/tinymidipcm.wasm');
+  assert.equal(bad.status, 502);
+  assert.deepEqual(reasons, ['RENDERER_ASSET_REVISION_MISMATCH']);
+  assert.equal((await request(make(body), '/client/other.wasm')).status, 404);
+});

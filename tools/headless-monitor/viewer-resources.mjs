@@ -1,5 +1,5 @@
 import net from 'node:net';
-import { createRendererHandler } from './renderer-http.mjs';
+import { createRendererHandler, musicAssets } from './renderer-http.mjs';
 
 /** Serves pinned browser-client resources and replay from the existing player session. */
 export function createViewerResources({ mirror, gameHost, onAssetError = () => {} }) {
@@ -38,6 +38,7 @@ export function createViewerResources({ mirror, gameHost, onAssetError = () => {
         '/crc',
         '/client/client.js',
         '/client/ondemandworker.js',
+        ...Object.keys(musicAssets),
       ].includes(url) ||
       /^\/(title|config|interface|media|textures|wordenc|sounds|versionlist)-?\d+$/.test(url)
     );

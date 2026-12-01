@@ -4,6 +4,20 @@ import { createHash } from 'node:crypto';
 // Bundles from Engine-TS 5522cd0cd82f0df07d99c142574d4706815f1c9c.
 const clientHash = 'aba25aa99964b46c6be746d8e9814e20cc6b1c8d8270e6f2b398d1db9f89d3d4';
 const workerHash = 'e37e53106c6b819903a38ac888f5100c8723154647b1fe59f4f14120f9c4b906';
+/**
+ * Static files the stock client fetches for its music player, pinned to the same engine revision.
+ * Without them the client's MIDI start-up fails, though rendering still works.
+ */
+export const musicAssets = Object.freeze({
+  '/client/tinymidipcm.wasm': {
+    hash: 'e11ec432ba10122de067f67d5803787104c413618e6c4ceb937ea61a0d8a0a18',
+    type: 'application/wasm',
+  },
+  '/client/SCC1_Florestan.sf2': {
+    hash: '6cc153f925bc3c0136d431802bd0039587dd3b3ef4a05b2e9d316c48f41a0363',
+    type: 'application/octet-stream',
+  },
+});
 const bootstrap = readFileSync(new URL('./renderer-bootstrap.mjs', import.meta.url));
 const viewerBootstrap = readFileSync(new URL('./viewer-bootstrap.mjs', import.meta.url));
 const clientLicense = readFileSync(new URL('./LOSTCITY-LICENSE', import.meta.url), 'utf8');
@@ -39,6 +53,7 @@ export function createRendererHandler({
   onAssetError = () => {},
   maxPacketViewers = 1,
   viewerMode = false,
+  pinnedAssets = musicAssets,
 }) {
   if (!Number.isInteger(maxPacketViewers) || maxPacketViewers < 1 || maxPacketViewers > 16)
     throw new Error('INVALID_RENDERER_VIEWER_LIMIT');
@@ -159,6 +174,26 @@ export function createRendererHandler({
             : bootstrap
           : socketModule,
       );
+      return;
+    }
+    const pinned = Object.hasOwn(pinnedAssets, path) ? pinnedAssets[path] : null;
+    if (pinned) {
+      try {
+        const asset = await fetchAsset(path);
+        if (createHash('sha256').update(asset).digest('hex') !== pinned.hash)
+          throw new Error('RENDERER_ASSET_REVISION_MISMATCH');
+        response.writeHead(200, { 'Content-Type': pinned.type });
+        response.end(asset);
+      } catch (error) {
+        onAssetError(
+          error?.message === 'RENDERER_ASSET_REVISION_MISMATCH' ||
+            error?.message === 'RENDERER_ASSET_TOO_LARGE'
+            ? error.message
+            : 'RENDERER_ASSET_UNAVAILABLE',
+        );
+        response.writeHead(502);
+        response.end('Renderer asset unavailable');
+      }
       return;
     }
     if (path === '/client/client.js' || path === '/client/ondemandworker.js' || cachePath(path)) {

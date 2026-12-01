@@ -263,3 +263,26 @@ test('a failed or refused write is reported as a warning or error event', async 
     await cleanup(fixture);
   }
 });
+
+test('a viewer reaching the monitor through another address keeps working when origin and host agree', async () => {
+  // A forwarder such as socat relays bytes, so the browser's Host and Origin both name the LAN
+  // address while the monitor listens on loopback.
+  const fixture = await setup();
+  try {
+    const lan = '192.0.2.10:4310';
+    const socket = new WebSocket(`ws://${fixture.host}/control`, 'runehive-control', {
+      headers: { host: lan, origin: `http://${lan}` },
+    });
+    await once(socket, 'open');
+    socket.terminate();
+    const mismatched = new WebSocket(`ws://${fixture.host}/control`, 'runehive-control', {
+      headers: { host: lan, origin: 'http://198.51.100.7:4310' },
+    });
+    await new Promise((resolve) => {
+      mismatched.on('error', () => {});
+      mismatched.on('close', resolve);
+    });
+  } finally {
+    await cleanup(fixture);
+  }
+});
