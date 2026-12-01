@@ -1,6 +1,6 @@
 ---
 title: "Explore the headless client"
-status: in-progress
+status: done
 milestone: M2
 system: [lostcity-and-headless-client]
 ---
@@ -9,7 +9,7 @@ system: [lostcity-and-headless-client]
 [Roadmap](../roadmap.md)
 
 <!-- status:start -->
-- **Status:** In progress
+- **Status:** Done
 - **Milestone:** [M2 · Build the Headless Client](../milestones/headless-client.md)
 - **System docs changed:** [LostCity and the Headless Client](../system/lostcity-and-headless-client.md)
 <!-- status:end -->
@@ -61,6 +61,18 @@ For every action experiment define a success condition before the attempt. Recor
 ## Navigation interaction follow-up
 
 The owner has already prepared a disposable character in the main world through normal play. Tutorial completion by the agent is not required for this exploration; the unusual tutorial-area door is not a representative test. Initial door, ladder, and five-loop observations are documented in [15 · Main-world navigation interactions](../research/headless-client/15-main-world-interactions.md). Follow up on variation, live changes, and route planning as described above. Identify targets and options through client-visible observations, and confirm resulting movement or level changes.
+
+## Closeout
+
+Closed on 2026-12-01. The prototype covered login, session maintenance, logout, multiple clients, movement, NPC dialogue, inventory and equipment, a world-object interaction, interruption and reconnect, and public chat; see the [experiment index](../research/headless-client/README.md). The formal client now offers opt-in bounded walking ([decision 0012](../decisions/0012-bounded-same-region-walking.md)) and location interaction ([decision 0013](../decisions/0013-bounded-location-interaction.md)), with the repeatable `npm run bot -- --tree` sample (two live runs, [39](../research/headless-client/39-formal-tree-interaction.md)).
+
+Carried over to [M2](../milestones/headless-client.md) rather than resolved here:
+
+- Scene freshness is a bounded last-observed contract, not a proof; cross-region walking is unsupported.
+- The formal client has no NPC, dialogue, item or interface API yet; those were shown only by the legacy prototype.
+- Skill-guide and quest-journal controls remain unverified ([25](../research/headless-client/25-skill-guide-and-quest-journal.md)).
+- The tree sample is two runs on one account with a tree-shaped completion rule.
+- Reconnect recovery of pending actions, generated-script isolation and any production design review.
 
 ## Later, outside this plan
 

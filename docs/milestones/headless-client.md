@@ -35,7 +35,7 @@ builds:
 
 | Plan | Status |
 |---|---|
-| [Explore the headless client](../plans/headless-client-discovery.md) | In progress |
+| [Explore the headless client](../plans/headless-client-discovery.md) | Done |
 <!-- status:end -->
 
 ## Goal
@@ -97,6 +97,17 @@ These stages are an initial ordering, not a promise that M2 implements all later
 ### Cipher dependency evaluation
 
 The owner requested evaluating a dependency for ISAAC and subsequently clarified that focused, attributed extracts from LostCity are permitted under project policy. A preliminary npm registry check on 2026-11-28 found `isaac-crypto@2.0.5` (MIT, declared TypeScript typings and no declared runtime dependencies), last released 2023-02-23. An isolated, uninstalled tarball test on Node 24.22.3 produced the same first six values as the pinned-client `[1, 2, 3, 4]` test vector; this is a narrow compatibility check, not a protocol or security audit. Its last release is older than the project's 12-month maintenance criterion, so it does not pass the dependency checklist as written. Another candidate, `isaac@0.0.5`, last released in 2014 and did not declare bundled typings in registry metadata. More comprehensive package, license, initialization/ordering and interoperability checks would still be needed. No package has been added or approved. The planned durable approach is to review and adapt the existing LostCity-derived ISAAC implementation, preserving the upstream source revision, copyright and MIT license notice, and verify it against multiple vectors and the pinned ordinary client. This is a focused extract, not permission to copy the full client or modify LostCity.
+
+## Next steps after discovery
+
+The [discovery plan](../plans/headless-client-discovery.md) is closed and the core client stays in place. Remaining M2 work, in a reasonable order:
+
+1. Formal NPC and dialogue API with evidence-based outcomes.
+2. Formal inventory, equipment and item actions.
+3. Interface tree and controls (including the skill-guide and quest-journal follow-up below).
+4. Reconnect recovery of pending action outcomes.
+5. Cross-region walking tied to the discovered map.
+6. Script runner and isolation design, then the typed CLI, subject to owner review.
 
 ## Planned UI discovery follow-up
 
