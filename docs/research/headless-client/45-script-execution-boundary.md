@@ -33,12 +33,22 @@ With the child also placed in new user, pid and network namespaces (`unshare --u
 - `new Function` and `eval` work inside the child, which is acceptable only because the child holds no capabilities. A capability-less child is the useful property, not code inspection.
 - Resource limits behaved as needed for these two cases. They bound a runaway script; they do not bound what it asks the host to do, so the host still needs per-script action, rate and payload quotas.
 
+## Follow-up probes (same day)
+
+- **`node:vm` is not a boundary.** A script run in an empty `vm` context reached the real host `process` with one line (`this.constructor.constructor("return process")()`), could read all 62 of the host's environment variables, and held `exit` and `kill`.
+- **WebAssembly JavaScript engine.** `quickjs-emscripten@0.32.0` (MIT, about 9 MB installed with no native build step, last published 2026-02-16) was installed in an empty temporary directory with install scripts disabled, outside the repository. Guest code saw no `process`, `require`, `fetch`, timers or `Buffer`; the same constructor-chain trick returned only `undefined`; an infinite loop was interrupted by a host deadline after 301 ms; a 4 MiB memory cap stopped a memory blow-up; async host functions worked for a guest `await`; and 100,000 guest-to-host calls took 298 ms (about 3 µs each). At exit the probe crashed with a QuickJS assertion because it left a function handle undisposed, so an integration must manage handle lifetimes carefully, and an engine abort would take down the host if the engine runs inside it. Compute speed against V8 was not measured. The package was removed afterwards and is not approved.
+- **Cost of crossing a process boundary.** 5,000 request/response round trips over stdio to a `--permission` child took 132 ms (about 26 µs each), far below the seconds a walk takes.
+- **Tools on this machine.** Rootless user namespaces, `bwrap` (bubblewrap) and `podman` are present; Docker is not. Neither `bwrap` nor `podman` was exercised.
+- `isolated-vm@7.0.2` (ISC, about 21 MB, native addon, Node 24 or newer) was only looked up in the registry, not tried.
+
 ## Options (not chosen)
 
-1. **Keep scripts trusted and in-process** (today). Fine for committed samples; not for generated code.
-2. **Child process, no ambient access.** Empty environment, `--permission` with no allows, user/pid/net namespaces where available, a stdio JSON channel to a host-side capability proxy, host timers and memory limits, and host-enforced action quotas. Needs new launcher code and a fallback decision where namespaces are unavailable.
-3. **A JavaScript engine in WebAssembly or a native isolate.** A stronger separation from the host's runtime, but it adds a dependency that needs owner approval, and its escape and resource behavior were not tested here.
-4. **A container or virtual machine per run.** The strongest separation and the heaviest; depends on the owner's deployment.
+1. **Trusted and in-process** (today). Acceptable only for committed, human-reviewed samples.
+2. **`node:vm`.** Ruled out by the probe above.
+3. **Child process with Node permissions only.** Blocks files, spawning, workers and addons; does not block the network or killing the host. Not enough alone.
+4. **Child process, Node permissions and OS isolation** (user, pid and network namespaces via `unshare`, or `bwrap`). Blocked every tested ability. Linux-only, and needs a fallback decision where namespaces are unavailable.
+5. **A JavaScript engine in WebAssembly** (QuickJS). The script gets no ambient access by construction. Adds a dependency that needs owner approval, runs a different and slower engine than V8, and needs handle-lifetime discipline. It can be combined with option 4 so an engine crash cannot kill the host.
+6. **A container or virtual machine per run** (`podman` is present). The strongest and heaviest; depends on the deployment; not tested.
 
 ## Implications and gaps
 
