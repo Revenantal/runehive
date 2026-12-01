@@ -1,11 +1,10 @@
 import { buildCoveredCollisionGrid } from './covered-collision-grid.ts';
 import { calculateCandidateCoverage } from './scene-coverage.ts';
-import { replaySceneJournal } from './scene-replay.ts';
+import { observeLocations } from './observed-locations.ts';
 import type { StaticAssets } from './client-assets.ts';
 import type { NeighborRegion } from './covered-collision-grid.ts';
 import type { CollisionGrid } from './route.ts';
 import type { SceneJournalSnapshot } from './scene-journal.ts';
-import type { SceneLocation, ZoneAddress } from './zone-projection.ts';
 
 /** An internal candidate, not a fresh collision ticket or authorization to move. */
 export type CandidateSceneResult =
@@ -34,30 +33,9 @@ export function buildCandidateScene(
   )
     return { status: 'unknown', reason: 'invalid' };
   try {
-    const zoneMap = new Map<string, ZoneAddress>();
-    for (const event of journal.events)
-      if (event.kind === 'reset') zoneMap.set(`${event.zone.x}:${event.zone.z}`, event.zone);
-    const zones = [...zoneMap.values()];
-    if (!zones.length) return { status: 'unknown', reason: 'coverage-incomplete' };
-    const byOffset = new Map<string, NeighborRegion>();
-    const baseline: SceneLocation[] = [];
-    for (const region of assets.regions) {
-      const offset = `${region.dx}:${region.dz}`;
-      if (byOffset.has(offset)) throw new Error('DUPLICATE_REGION');
-      byOffset.set(offset, region);
-      for (const p of region.placements) {
-        const x = origin.x + region.dx * 64 + p.x;
-        const z = origin.z + region.dz * 64 + p.z;
-        const key = `${Math.floor(x / 8) * 8}:${Math.floor(z / 8) * 8}`;
-        if (p.level === level && zoneMap.has(key)) baseline.push({ ...p, x, z });
-      }
-    }
-    const replay = replaySceneJournal(journal, baseline, zones);
-    if (replay.status !== 'candidate')
-      return {
-        status: 'unknown',
-        reason: replay.reason === 'incomplete' ? 'coverage-incomplete' : 'invalid',
-      };
+    const observed = observeLocations(assets, journal, origin, level);
+    if (observed.status !== 'observed') return { status: 'unknown', reason: observed.reason };
+    const { zones, zoneMap, locations: replayLocations } = observed;
     const placements = new Map<string, Array<NeighborRegion['placements'][number]>>();
     for (const region of assets.regions) {
       const key = `${region.dx}:${region.dz}`;
@@ -72,7 +50,7 @@ export function buildCandidateScene(
         }),
       );
     }
-    for (const loc of replay.locations) {
+    for (const loc of replayLocations) {
       const dx = Math.floor((loc.x - origin.x) / 64);
       const dz = Math.floor((loc.z - origin.z) / 64);
       const list = placements.get(`${dx}:${dz}`);

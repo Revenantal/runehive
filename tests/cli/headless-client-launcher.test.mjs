@@ -170,3 +170,28 @@ test('bot CLI accepts the walk flag and rejects repeated flags', () => {
   });
   assert.match(help.stdout, /--walk/);
 });
+
+test('tree flag also grants interaction and cannot be combined with walk', async () => {
+  const seen = [];
+  const { services } = fixture(() => {
+    throw new Error('unexpected monitor');
+  });
+  const open = services.openSession;
+  services.openSession = async (transport, inputs, signal, options) => {
+    seen.push(options);
+    const result = await open(transport, inputs, signal);
+    result.session.prepareWalking = async () => ({ status: 'ready' });
+    return result;
+  };
+  services.assetSource = {};
+  await runFormalClient({ tree: true, env: {}, services });
+  assert.equal(seen[0].interaction, true);
+  await assert.rejects(runFormalClient({ tree: true, walk: true, env: {}, services }), {
+    message: 'CONFLICTING_SCRIPTS',
+  });
+  const both = spawnSync(process.execPath, ['tools/headless-client/cli.mjs', '--walk', '--tree'], {
+    encoding: 'utf8',
+    timeout: 5000,
+  });
+  assert.equal(both.status, 2);
+});

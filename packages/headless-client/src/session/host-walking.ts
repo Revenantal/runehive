@@ -71,6 +71,11 @@ export class HostWalking {
     }
   }
 
+  /** The validated static assets, if prepared. */
+  get staticAssets(): StaticAssets | null {
+    return this.assets;
+  }
+
   /** Whether static assets are loaded for a walk. */
   get prepared(): boolean {
     return this.assets !== null;

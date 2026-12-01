@@ -1,0 +1,162 @@
+import type { ServerPacket } from '../protocol/packet-stream.ts';
+
+/** One client-visible observation reported by the server, with no interpretation. */
+export type EvidenceEvent =
+  | Readonly<{ kind: 'message'; text: string }>
+  | Readonly<{ kind: 'experience'; skill: number; before: number; after: number }>
+  | Readonly<{
+      kind: 'inventory';
+      component: number;
+      slot: number;
+      before: Readonly<{ item: number | null; count: number }>;
+      after: Readonly<{ item: number | null; count: number }>;
+    }>;
+type Slot = { item: number | null; count: number };
+
+/** Keeps a bounded, ordered log of messages, experience and backpack changes. */
+export class GameEvidence {
+  private readonly events: EvidenceEvent[] = [];
+  private dropped = 0;
+  private invalid = false;
+  private readonly inventories = new Map<number, Slot[]>();
+  private readonly experience = new Map<number, number>();
+  private readonly limit = 1000;
+
+  /** Applies one framed packet; malformed data only invalidates this evidence log. */
+  apply(packet: ServerPacket): void {
+    try {
+      if (packet.name === 'MESSAGE_GAME') this.message(packet.payload);
+      else if (packet.name === 'UPDATE_STAT') this.stat(packet.payload);
+      else if (packet.name === 'UPDATE_INV_FULL') this.fullInventory(packet.payload);
+      else if (packet.name === 'UPDATE_INV_PARTIAL') this.partialInventory(packet.payload);
+      else if (packet.name === 'UPDATE_INV_STOP_TRANSMIT') {
+        const payload = packet.payload;
+        if (payload.length !== 2) throw new Error('INVALID_INVENTORY_PACKET');
+        this.inventories.delete(((payload[0] ?? 0) << 8) | (payload[1] ?? 0));
+      }
+    } catch {
+      this.invalid = true;
+    }
+  }
+
+  /** Marks the current end of the log; a later `since` returns what followed. */
+  mark(): number {
+    return this.dropped + this.events.length;
+  }
+
+  /** Returns events after a mark, or null if the log was invalidated or overflowed since. */
+  since(mark: number): readonly EvidenceEvent[] | null {
+    if (this.invalid || mark < this.dropped) return null;
+    return this.events.slice(mark - this.dropped).map((event) => structuredClone(event));
+  }
+
+  /** Records one event, discarding the oldest when the bound is exceeded. */
+  private add(event: EvidenceEvent): void {
+    this.events.push(event);
+    if (this.events.length > this.limit) {
+      this.events.shift();
+      this.dropped++;
+    }
+  }
+
+  /** Reads text up to the first newline, as the ordinary client does. */
+  private message(payload: Uint8Array): void {
+    const end = payload.indexOf(10);
+    this.add({
+      kind: 'message',
+      text: String.fromCharCode(...payload.subarray(0, end === -1 ? payload.length : end)),
+    });
+  }
+
+  /** Reads skill, 32-bit experience and level. */
+  private stat(payload: Uint8Array): void {
+    if (payload.length !== 6) throw new Error('INVALID_STAT_PACKET');
+    const skill = payload[0] ?? 0;
+    const after =
+      ((payload[1] ?? 0) * 2 ** 24 +
+        ((payload[2] ?? 0) << 16) +
+        ((payload[3] ?? 0) << 8) +
+        (payload[4] ?? 0)) >>>
+      0;
+    const before = this.experience.get(skill);
+    this.experience.set(skill, after);
+    if (before !== undefined && before !== after)
+      this.add({ kind: 'experience', skill, before, after });
+  }
+
+  /** Reads a count that is one byte, or four bytes after a 255 marker. */
+  private count(payload: Uint8Array, cursor: { at: number }): number {
+    const first = payload[cursor.at++];
+    if (first === undefined) throw new Error('TRUNCATED_INVENTORY_PACKET');
+    if (first !== 255) return first;
+    if (cursor.at + 4 > payload.length) throw new Error('TRUNCATED_INVENTORY_PACKET');
+    const value =
+      (payload[cursor.at] ?? 0) * 2 ** 24 +
+      ((payload[cursor.at + 1] ?? 0) << 16) +
+      ((payload[cursor.at + 2] ?? 0) << 8) +
+      (payload[cursor.at + 3] ?? 0);
+    cursor.at += 4;
+    return value;
+  }
+
+  /** Reads a 16-bit value. */
+  private short(payload: Uint8Array, cursor: { at: number }): number {
+    if (cursor.at + 2 > payload.length) throw new Error('TRUNCATED_INVENTORY_PACKET');
+    const value = ((payload[cursor.at] ?? 0) << 8) | (payload[cursor.at + 1] ?? 0);
+    cursor.at += 2;
+    return value;
+  }
+
+  /** Records a slot change only when the previous contents were observed. */
+  private change(component: number, slot: number, previous: Slot | undefined, next: Slot): void {
+    if (previous && (previous.item !== next.item || previous.count !== next.count))
+      this.add({
+        kind: 'inventory',
+        component,
+        slot,
+        before: { item: previous.item, count: previous.count },
+        after: { item: next.item, count: next.count },
+      });
+  }
+
+  /** Replaces a component; the server omits trailing empty slots, so they read as empty. */
+  private fullInventory(payload: Uint8Array): void {
+    const cursor = { at: 0 };
+    const component = this.short(payload, cursor);
+    const size = payload[cursor.at++];
+    if (size === undefined) throw new Error('TRUNCATED_INVENTORY_PACKET');
+    const slots: Slot[] = [];
+    for (let i = 0; i < size; i++) {
+      const value = this.short(payload, cursor);
+      slots.push({ item: value === 0 ? null : value - 1, count: this.count(payload, cursor) });
+    }
+    if (cursor.at !== payload.length) throw new Error('TRAILING_INVENTORY_DATA');
+    const previous = this.inventories.get(component);
+    if (previous)
+      for (let i = 0; i < Math.max(previous.length, slots.length); i++)
+        this.change(
+          component,
+          i,
+          previous[i] ?? { item: null, count: 0 },
+          slots[i] ?? { item: null, count: 0 },
+        );
+    this.inventories.set(component, slots);
+  }
+
+  /** Applies named slot changes to a component whose contents were already observed. */
+  private partialInventory(payload: Uint8Array): void {
+    const cursor = { at: 0 };
+    const component = this.short(payload, cursor);
+    const slots = this.inventories.get(component);
+    if (!slots) throw new Error('INVENTORY_OUT_OF_SYNC');
+    while (cursor.at < payload.length) {
+      const slot = payload[cursor.at++] ?? 0;
+      const value = this.short(payload, cursor);
+      const next = { item: value === 0 ? null : value - 1, count: this.count(payload, cursor) };
+      while (slots.length <= slot) slots.push({ item: null, count: 0 });
+      const previous = slots[slot];
+      slots[slot] = next;
+      this.change(component, slot, previous, next);
+    }
+  }
+}

@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { HostInteraction } from '../src/session/host-interaction.ts';
+import { GameEvidence } from '../src/state/evidence.ts';
+
+const origin = { x: 3200, z: 3200 };
+const regions = [-1, 0, 1].flatMap((dx) =>
+  [-1, 0, 1].map((dz) => ({
+    dx,
+    dz,
+    flags: new Uint8Array(4 * 4096),
+    placements:
+      dx === 0 && dz === 0 ? [{ id: 1, x: 30, z: 30, level: 0, shape: 10, rotation: 0 }] : [],
+  })),
+);
+const assets = {
+  origin,
+  regions,
+  definitions: new Map([[1, { width: 1, length: 1, blockwalk: true, active: true }]]),
+  labels: new Map([[1, { name: 'Tree', options: ['Chop down', null, null, null, null] }]]),
+  maximumFootprint: 1,
+};
+const resets = Array.from({ length: 7 }, (_, x) =>
+  Array.from({ length: 7 }, (_, z) => ({
+    kind: 'reset',
+    zone: { x: 3224 + (x - 3) * 8, z: 3224 + (z - 3) * 8, level: 0 },
+  })),
+).flat();
+
+/** Builds one fixture session whose send callback decides what the server appears to do. */
+function fixture(onSend) {
+  const journal = {
+    status: 'available',
+    origin: { x: 3184, z: 3184 },
+    centerZone: { x: 3224, z: 3224 },
+    level: 0,
+    events: [...resets, { kind: 'player-update-boundary' }],
+  };
+  const evidence = new GameEvidence();
+  const sends = [];
+  const session = {
+    position: () => ({ status: 'known', tile: { x: 3226, z: 3230, level: 0 } }),
+    sceneJournal: () => ({ ...journal, events: [...journal.events] }),
+    evidence,
+    scene: () => ({
+      origin,
+      level: 0,
+      grid: { blocked: new Uint8Array(4096), edges: new Uint8Array(4096) },
+      ticket: { isCurrent: () => true },
+    }),
+    hasUnresolvedMovement: () => false,
+    async send(start, waypoints, request) {
+      sends.push({ start, waypoints, request });
+      onSend?.({ journal, evidence });
+    },
+  };
+  return { interaction: new HostInteraction({ staticAssets: assets }, session), sends };
+}
+
+test('lists only observed interactive locations with client labels', () => {
+  const { interaction } = fixture();
+  const view = interaction.nearby();
+  assert.equal(view.status, 'known');
+  assert.deepEqual(view.locations, [
+    {
+      id: 1,
+      name: 'Tree',
+      tile: { x: 3230, z: 3230, level: 0 },
+      distance: 4,
+      options: [{ number: 1, label: 'Chop down' }],
+    },
+  ]);
+});
+
+test('walks beside the location, sends one option, and completes on an observed replacement', async () => {
+  const { interaction, sends } = fixture(({ journal, evidence }) => {
+    evidence.apply({
+      name: 'MESSAGE_GAME',
+      payload: Uint8Array.from([...Buffer.from('You swing\n')]),
+    });
+    journal.events.push({
+      kind: 'location',
+      change: { id: 2, x: 3230, z: 3230, level: 0, shape: 10, rotation: 0 },
+    });
+  });
+  const [tree] = interaction.nearby().locations;
+  const outcome = await interaction.interact(tree, 1, AbortSignal.timeout(2000));
+  assert.equal(outcome.status, 'completed');
+  assert.equal(outcome.requestSent, true);
+  assert.deepEqual(outcome.evidence, [
+    { kind: 'message', text: 'You swing' },
+    { kind: 'location-changed', tile: tree.tile, before: 1, after: 2 },
+  ]);
+  assert.equal(sends.length, 1);
+  assert.deepEqual(sends[0].request, { x: 3230, z: 3230, id: 1, option: 1 });
+  assert.deepEqual(sends[0].waypoints, [{ x: 3229, z: 3230, level: 0 }]);
+});
+
+test('a deadline without evidence is unknown and blocks the next action', async () => {
+  const { interaction, sends } = fixture();
+  const [tree] = interaction.nearby().locations;
+  const first = await interaction.interact(tree, 1, AbortSignal.timeout(100));
+  assert.deepEqual(
+    [first.status, first.reason, first.requestSent],
+    ['unknown', 'deadline-or-cancellation', true],
+  );
+  const second = await interaction.interact(tree, 1, AbortSignal.timeout(100));
+  assert.deepEqual([second.reason, second.requestSent], ['action-unresolved', false]);
+  assert.equal(sends.length, 1);
+});
+
+test('unlisted locations and unavailable options are refused before sending', async () => {
+  const { interaction, sends } = fixture();
+  const [tree] = interaction.nearby().locations;
+  for (const [target, option] of [
+    [{ ...tree, tile: { ...tree.tile, x: 3231 } }, 1],
+    [{ ...tree, id: 9 }, 1],
+    [tree, 2],
+    [null, 1],
+  ]) {
+    const outcome = await interaction.interact(target, option, AbortSignal.timeout(100));
+    assert.deepEqual(
+      [outcome.reason, outcome.requestSent],
+      ['location-or-option-unavailable', false],
+    );
+  }
+  assert.equal(sends.length, 0);
+});

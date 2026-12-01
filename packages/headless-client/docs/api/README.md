@@ -17,4 +17,6 @@
 
 - [`session.player.walkTo(destination, signal)`](walk-to.md) — one short same-region walk; present only when the host grants walking.
 
-Public walking is bounded and same-region ([decision 0012](../../../../docs/decisions/0012-bounded-same-region-walking.md)); there is no interaction API yet. This is not a sandbox: passing the read-only view does not isolate arbitrary code from its execution environment.
+- [`session.player.nearbyLocations()`](nearby-locations.md) and [`session.player.interact(location, option, signal)`](interact.md) — list observed nearby locations and perform one option; present only when the host also grants `interaction` ([decision 0013](../../../../docs/decisions/0013-bounded-location-interaction.md)).
+
+Public walking is bounded and same-region ([decision 0012](../../../../docs/decisions/0012-bounded-same-region-walking.md)); interaction is limited to one location option at a time. This is not a sandbox: passing the read-only view does not isolate arbitrary code from its execution environment.

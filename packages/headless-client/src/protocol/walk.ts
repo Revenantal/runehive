@@ -31,6 +31,7 @@ export function encodeWalk(
   cipher: OpcodeCipher,
   start: Tile,
   waypoints: readonly Tile[],
+  operationClick = false,
 ): Uint8Array {
   if (
     ![start.x, start.z].every(
@@ -63,5 +64,10 @@ export function encodeWalk(
     offsets.push(dx & 255, dz & 255);
   }
   const payload = [0, start.x >> 8, start.x & 255, start.z >> 8, start.z & 255, ...offsets];
-  return Buffer.from([(207 + cipher.nextInt) & 255, payload.length, ...payload]);
+  // The operation-click variant keeps a pending interaction; a plain walk cancels it.
+  return Buffer.from([
+    ((operationClick ? 138 : 207) + cipher.nextInt) & 255,
+    payload.length,
+    ...payload,
+  ]);
 }

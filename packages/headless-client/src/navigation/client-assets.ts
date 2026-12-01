@@ -2,6 +2,7 @@ import { crc32, gunzipSync } from 'node:zlib';
 import { ClientArchive } from './client-archive.ts';
 import type { BzipDecoder } from './client-archive.ts';
 import { LocationCollisionIndex } from './location-definition.ts';
+import type { LocationLabel } from './location-definition.ts';
 import { decodeLocationArchive } from './location-archive.ts';
 import { decodeTerrain } from './terrain.ts';
 import type { NeighborRegion } from './covered-collision-grid.ts';
@@ -23,6 +24,7 @@ export type StaticAssets = Readonly<{
   origin: Readonly<{ x: number; z: number }>;
   regions: readonly NeighborRegion[];
   definitions: ReadonlyMap<number, LocationCollision>;
+  labels: ReadonlyMap<number, LocationLabel>;
   maximumFootprint: number;
 }>;
 
@@ -99,6 +101,7 @@ export async function loadStaticAssets(
   const mapCrcs = versionList.get('map_crc');
   const locationIndex = new LocationCollisionIndex(config.get('loc.idx'), config.get('loc.dat'));
   const definitions = new Map<number, LocationCollision>();
+  const labels = new Map<number, LocationLabel>();
   let maximumFootprint = 1;
   for (let id = 0; id < locationIndex.count; id++) {
     const definition = locationIndex.get(id);
@@ -106,6 +109,7 @@ export async function loadStaticAssets(
       throw new Error('UNSUPPORTED_LOCATION_FOOTPRINT');
     maximumFootprint = Math.max(maximumFootprint, definition.width, definition.length);
     definitions.set(id, definition);
+    labels.set(id, locationIndex.label(id));
   }
   if (index.length % 7 !== 0 || versions.length % 2 !== 0 || mapCrcs.length % 4 !== 0)
     throw new Error('INVALID_ASSET_TABLE');
@@ -134,5 +138,11 @@ export async function loadStaticAssets(
       regions.push({ dx, dz, flags, placements });
     }
   }
-  return { origin: { x: regionX * 64, z: regionZ * 64 }, regions, definitions, maximumFootprint };
+  return {
+    origin: { x: regionX * 64, z: regionZ * 64 },
+    regions,
+    definitions,
+    labels,
+    maximumFootprint,
+  };
 }

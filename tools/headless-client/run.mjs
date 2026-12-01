@@ -7,6 +7,7 @@ import { withOptionalMonitor } from './optional-monitor.mjs';
 export async function runFormalClient({
   monitorEnabled = false,
   walk = false,
+  tree = false,
   env = process.env,
   services = {},
 } = {}) {
@@ -14,7 +15,8 @@ export async function runFormalClient({
   const connect = services.connect ?? net.createConnection;
   const makeTransport = services.makeTransport ?? createHostTransport;
   const openSession = services.openSession ?? openHostSession;
-  const scriptFile = walk ? 'walk-nearby.mjs' : 'observe-position.mjs';
+  if (walk && tree) throw new Error('CONFLICTING_SCRIPTS');
+  const scriptFile = tree ? 'interact-tree.mjs' : walk ? 'walk-nearby.mjs' : 'observe-position.mjs';
   const runScript = services.runScript ?? (await import(`./${scriptFile}`)).run;
   const suppliedAccount = env.RUNEHIVE_EXPERIMENT_ACCOUNT;
   const suppliedPassword = env.RUNEHIVE_EXPERIMENT_PASSWORD;
@@ -89,8 +91,9 @@ export async function runFormalClient({
               clientSeed,
             },
             AbortSignal.any([stop.signal, AbortSignal.timeout(15000)]),
-            walk
+            walk || tree
               ? {
+                  interaction: tree,
                   walking: {
                     source:
                       services.assetSource ??
@@ -105,7 +108,7 @@ export async function runFormalClient({
           session = result.session;
           console.log('Ordinary-player session accepted.');
           notify('connected');
-          if (walk) await prepareWalking(session, stop.signal, notify);
+          if (walk || tree) await prepareWalking(session, stop.signal, notify);
           keepalive = setInterval(() => {
             void session.keepAlive(AbortSignal.timeout(2000)).catch(() => {
               if (!running) return;
@@ -117,9 +120,9 @@ export async function runFormalClient({
           const reporter = Object.freeze({
             setPosition: (position) => notify('setPosition', position),
             setStep: (step) => notify('setStep', step),
-            record: (text) => {
+            record: (text, level) => {
               console.log(text);
-              notify('record', text);
+              notify('record', text, level);
             },
           });
           await runScript(session.player, reporter, stop.signal);

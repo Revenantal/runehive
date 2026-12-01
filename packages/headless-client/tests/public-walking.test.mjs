@@ -85,3 +85,26 @@ test('only recognized refusals are reported as unsent', () => {
   ])
     assert.equal(describeWalk({ status: 'unknown', reason }).requestSent, true);
 });
+
+test('interaction needs both the walking and interaction grants', async () => {
+  const open = (options) =>
+    openHostSession(transport(), inputs, new AbortController().signal, options);
+  const walkingOnly = await open({ walking: { source } });
+  assert.equal(walkingOnly.session.player.nearbyLocations, undefined);
+  assert.equal(walkingOnly.session.player.interact, undefined);
+  const interactionOnly = await open({ interaction: true });
+  assert.equal(interactionOnly.session.player.interact, undefined);
+  const both = await open({ walking: { source }, interaction: true });
+  assert.deepEqual(Object.keys(both.session.player).sort(), [
+    'interact',
+    'nearbyLocations',
+    'position',
+    'walkTo',
+  ]);
+  assert.deepEqual(both.session.player.nearbyLocations(), { status: 'unknown' });
+  const refused = await both.session.player.interact(null, 1, new AbortController().signal);
+  assert.deepEqual(
+    [refused.reason, refused.requestSent],
+    ['location-or-option-unavailable', false],
+  );
+});

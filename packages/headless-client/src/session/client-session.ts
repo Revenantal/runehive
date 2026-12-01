@@ -4,7 +4,10 @@ import type { MovementOutcome, MovementScene } from '../actions/movement-control
 import type { SceneFreshness } from '../navigation/scene-freshness.ts';
 import type { SceneJournalSnapshot } from '../navigation/scene-journal.ts';
 import type { Isaac } from '../protocol/isaac.ts';
+import { encodeLocationOption } from '../protocol/interaction.ts';
+import type { LocationOption } from '../protocol/interaction.ts';
 import { encodeWalk } from '../protocol/walk.ts';
+import type { GameEvidence } from '../state/evidence.ts';
 import { loginSession } from './login-session.ts';
 import type { LoginResult, LoginTransport, SessionLoginInputs } from './login-session.ts';
 import { SessionObservations } from './observations.ts';
@@ -22,6 +25,7 @@ export class ClientSession {
   private readonly observations: SessionObservations;
   private readonly outgoing: Isaac;
   private readonly movement: MovementController;
+  private readonly sceneProvider: (freshness: SceneFreshness) => MovementScene | null;
   private closed = false;
   private writing = false;
   private loggingOut = false;
@@ -36,6 +40,7 @@ export class ClientSession {
   ) {
     this.transport = transport;
     this.outgoing = accepted.outgoing;
+    this.sceneProvider = sceneProvider;
     this.observations = new SessionObservations(accepted.incoming, () => {
       this.movement.update(this.observations.snapshot());
     });
@@ -71,6 +76,21 @@ export class ClientSession {
     return this.observations.journal.snapshot();
   }
 
+  /** Captures a verified scene through the host-supplied provider, or null. */
+  captureScene(): MovementScene | null {
+    return this.sceneProvider(this.observations.scene);
+  }
+
+  /** Returns the ordered log of messages, experience and backpack changes. */
+  get evidence(): GameEvidence {
+    return this.observations.evidence;
+  }
+
+  /** Reports whether a previous walk is active or unresolved. */
+  hasUnresolvedMovement(): boolean {
+    return this.movement.hasUnresolved();
+  }
+
   /** Reports transport or protocol loss without exposing raw network details. */
   get error(): string | null {
     return this.observations.error;
@@ -93,6 +113,36 @@ export class ClientSession {
     try {
       const packet = encodeWalk(this.outgoing, start, waypoints);
       await this.transport.write(packet, signal);
+    } catch (error) {
+      this.close();
+      throw error;
+    } finally {
+      this.writing = false;
+    }
+  }
+
+  /** Writes an optional operation-click walk followed by one location request as one unit. */
+  async sendInteraction(
+    start: Tile,
+    waypoints: readonly Tile[],
+    request: LocationOption,
+    signal: AbortSignal,
+  ): Promise<void> {
+    if (this.closed || this.loggingOut || signal.aborted) throw new Error('SESSION_CLOSED');
+    if (this.writing) throw new Error('SESSION_WRITE_IN_PROGRESS');
+    this.writing = true;
+    try {
+      const packets = [
+        ...(waypoints.length ? [encodeWalk(this.outgoing, start, waypoints, true)] : []),
+        encodeLocationOption(this.outgoing, request),
+      ];
+      const bytes = new Uint8Array(packets.reduce((sum, packet) => sum + packet.length, 0));
+      let at = 0;
+      for (const packet of packets) {
+        bytes.set(packet, at);
+        at += packet.length;
+      }
+      await this.transport.write(bytes, signal);
     } catch (error) {
       this.close();
       throw error;

@@ -8,19 +8,41 @@ import { HostWalking, describeWalk } from './session/host-walking.ts';
 import type { WalkOutcome } from './session/host-walking.ts';
 import type { ClientAssetSource } from './navigation/client-assets.ts';
 import type { ClientSession } from './session/client-session.ts';
+import { HostInteraction } from './session/host-interaction.ts';
+import type {
+  InteractionOutcome,
+  NearbyLocation,
+  NearbyLocations,
+} from './session/host-interaction.ts';
 
 /** Host-owned transport for one login and its subsequent ordered stream. */
 export type HostTransport = SessionTransport;
 /** Per-session inputs owned by the host; never pass these to scripts or logs. */
 export type HostLoginInputs = SessionLoginInputs;
 /** Optional host-granted walking; asset transport stays with the host. */
-export type HostSessionOptions = Readonly<{ walking?: Readonly<{ source: ClientAssetSource }> }>;
+export type HostSessionOptions = Readonly<{
+  walking?: Readonly<{ source: ClientAssetSource }>;
+  /** Also grants nearby-location listing and one-at-a-time interaction; requires `walking`. */
+  interaction?: boolean;
+}>;
+export type {
+  InteractionEvidence,
+  InteractionOutcome,
+  NearbyLocation,
+  NearbyLocations,
+} from './session/host-interaction.ts';
 export type { ClientAssetSource } from './navigation/client-assets.ts';
 export type { WalkOutcome } from './session/host-walking.ts';
 /** A capability view containing no credentials or lifecycle authority. `walkTo` exists only if the host enabled walking. */
 export type PlayerView = Readonly<{
   position: () => PositionObservation;
   walkTo?: (destination: Tile, signal: AbortSignal) => Promise<WalkOutcome>;
+  nearbyLocations?: () => NearbyLocations;
+  interact?: (
+    target: NearbyLocation,
+    option: number,
+    signal: AbortSignal,
+  ) => Promise<InteractionOutcome>;
 }>;
 /** Session lifecycle authority retained by the trusted host. */
 export type HostSession = Readonly<{
@@ -65,14 +87,35 @@ export async function openHostSession(
     if (result.status !== 'accepted') return result;
     const internal = result.session;
     internalRef = internal;
+    const interaction =
+      walking && options.interaction
+        ? new HostInteraction(walking, {
+            position: () => internal.position(),
+            sceneJournal: () => internal.sceneJournal(),
+            evidence: internal.evidence,
+            scene: () => internal.captureScene(),
+            hasUnresolvedMovement: () => internal.hasUnresolvedMovement(),
+            send: (start, waypoints, request, deadline) =>
+              internal.sendInteraction(start, waypoints, request, deadline),
+          })
+        : null;
     const player: PlayerView = Object.freeze({
       position: () => internal.position(),
       ...(walking
         ? {
             walkTo: async (destination: Tile, deadline: AbortSignal) =>
-              walking.prepared
-                ? describeWalk(await internal.moveTo(destination, deadline))
-                : describeWalk({ status: 'unknown', reason: 'walking-not-prepared' }),
+              !walking.prepared
+                ? describeWalk({ status: 'unknown', reason: 'walking-not-prepared' })
+                : interaction?.unresolved
+                  ? describeWalk({ status: 'unknown', reason: 'action-unresolved' })
+                  : describeWalk(await internal.moveTo(destination, deadline)),
+          }
+        : {}),
+      ...(interaction
+        ? {
+            nearbyLocations: () => interaction.nearby(),
+            interact: (target: NearbyLocation, option: number, deadline: AbortSignal) =>
+              interaction.interact(target, option, deadline),
           }
         : {}),
     });

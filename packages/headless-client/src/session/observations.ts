@@ -3,6 +3,7 @@ import { SceneJournal } from '../navigation/scene-journal.ts';
 import { PacketStream } from '../protocol/packet-stream.ts';
 import type { OpcodeCipher } from '../protocol/packet-stream.ts';
 import { SERVER_PACKETS } from '../protocol/server-packets.ts';
+import { GameEvidence } from '../state/evidence.ts';
 import { PositionTracker } from '../state/position.ts';
 import type { PositionObservation } from '../state/position.ts';
 
@@ -12,6 +13,7 @@ export class SessionObservations {
   private readonly position = new PositionTracker();
   readonly scene = new SceneFreshness();
   readonly journal = new SceneJournal();
+  readonly evidence = new GameEvidence();
   private failure: string | null = null;
   private readonly onUpdate: () => void;
 
@@ -30,6 +32,7 @@ export class SessionObservations {
       if (this.frames.incomplete) this.onUpdate();
       for (const packet of packets) {
         this.scene.onPacket(packet.name);
+        this.evidence.apply(packet);
         if (packet.name === 'REBUILD_NORMAL') this.position.rebuild(packet.payload);
         else if (packet.name === 'PLAYER_INFO') this.position.update(packet.payload);
         this.journal.accept(packet, this.position.snapshot());

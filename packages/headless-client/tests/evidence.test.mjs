@@ -1,0 +1,92 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { GameEvidence } from '../src/state/evidence.ts';
+
+const packet = (name, bytes) => ({ name, payload: Uint8Array.from(bytes) });
+const text = (value) => [...Buffer.from(`${value}\n`, 'latin1')];
+const full = (component, slots) =>
+  packet('UPDATE_INV_FULL', [
+    component >> 8,
+    component & 255,
+    slots.length,
+    ...slots.flatMap(([item, count]) => {
+      const value = item === null ? 0 : item + 1;
+      return [value >> 8, value & 255, count];
+    }),
+  ]);
+const partial = (component, slot, item, count) =>
+  packet('UPDATE_INV_PARTIAL', [
+    component >> 8,
+    component & 255,
+    slot,
+    (item + 1) >> 8,
+    (item + 1) & 255,
+    count,
+  ]);
+const stat = (skill, experience, level) =>
+  packet('UPDATE_STAT', [
+    skill,
+    experience >>> 24,
+    (experience >> 16) & 255,
+    (experience >> 8) & 255,
+    experience & 255,
+    level,
+  ]);
+
+test('records messages and only reports experience changes it saw the start of', () => {
+  const evidence = new GameEvidence();
+  evidence.apply(stat(8, 0, 1));
+  const mark = evidence.mark();
+  evidence.apply(packet('MESSAGE_GAME', text('You get some logs.')));
+  evidence.apply(stat(8, 25, 1));
+  evidence.apply(stat(9, 50, 1));
+  assert.deepEqual(evidence.since(mark), [
+    { kind: 'message', text: 'You get some logs.' },
+    { kind: 'experience', skill: 8, before: 0, after: 25 },
+  ]);
+  assert.deepEqual(evidence.since(evidence.mark()), []);
+});
+
+test('reports backpack changes only against observed contents', () => {
+  const evidence = new GameEvidence();
+  evidence.apply(full(3214, [[10, 1]]));
+  const mark = evidence.mark();
+  evidence.apply(partial(3214, 3, 1511, 1));
+  evidence.apply(
+    full(3214, [
+      [10, 1],
+      [null, 0],
+      [null, 0],
+      [1511, 1],
+    ]),
+  );
+  assert.deepEqual(evidence.since(mark), [
+    {
+      kind: 'inventory',
+      component: 3214,
+      slot: 3,
+      before: { item: null, count: 0 },
+      after: { item: 1511, count: 1 },
+    },
+  ]);
+  evidence.apply(full(99, [[5, 1]]));
+  assert.equal(evidence.since(mark)?.length, 1);
+});
+
+test('malformed or out-of-sync data invalidates later evidence instead of guessing', () => {
+  const evidence = new GameEvidence();
+  const mark = evidence.mark();
+  evidence.apply(partial(1, 0, 5, 1));
+  assert.equal(evidence.since(mark), null);
+  const stat1 = new GameEvidence();
+  stat1.apply(packet('UPDATE_STAT', [1, 2, 3]));
+  assert.equal(stat1.since(0), null);
+});
+
+test('overflow makes an old mark unusable', () => {
+  const evidence = new GameEvidence();
+  const mark = evidence.mark();
+  for (let i = 0; i < 1001; i++) evidence.apply(packet('MESSAGE_GAME', text(`m${i}`)));
+  assert.equal(evidence.since(mark), null);
+  assert.equal(evidence.since(evidence.mark() - 1)?.length, 1);
+});

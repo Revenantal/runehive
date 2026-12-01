@@ -2,6 +2,12 @@
 // 7d6ca61abda277cfed87d542e9e4aa3fe383b38d. See ../../LOSTCITY-LICENSE.
 import type { LocationCollision } from './collision-grid.ts';
 
+/** Text the ordinary client shows for a location: its name and up to five numbered options. */
+export type LocationLabel = Readonly<{
+  name: string | null;
+  options: readonly (string | null)[];
+}>;
+
 /** Holds validated bounds for client location records without interpreting their text. */
 export class LocationCollisionIndex {
   private readonly data: Uint8Array;
@@ -42,11 +48,21 @@ export class LocationCollisionIndex {
     const start = this.offsets[id];
     const end = this.offsets[id + 1];
     if (start === undefined || end === undefined) throw new Error('INVALID_LOCATION_INDEX');
-    return parseLocationCollision(this.data, start, end);
+    return parseLocation(this.data, start, end).collision;
+  }
+
+  /** Decodes the name and options an ordinary client would show for one record. */
+  label(id: number): LocationLabel {
+    if (!Number.isSafeInteger(id) || id < 0 || id >= this.count)
+      throw new Error('INVALID_LOCATION_INDEX');
+    const start = this.offsets[id];
+    const end = this.offsets[id + 1];
+    if (start === undefined || end === undefined) throw new Error('INVALID_LOCATION_INDEX');
+    return parseLocation(this.data, start, end).label;
   }
 }
 
-/** Decodes one indexed client location record without interpreting game descriptions or options. */
+/** Decodes one indexed client location record's collision fields. */
 export function decodeLocationCollision(
   index: Uint8Array,
   data: Uint8Array,
@@ -55,8 +71,14 @@ export function decodeLocationCollision(
   return new LocationCollisionIndex(index, data).get(id);
 }
 
-/** Reads one bounded collision record from a prevalidated index. */
-function parseLocationCollision(data: Uint8Array, start: number, end: number): LocationCollision {
+/** Reads one bounded record from a prevalidated index. */
+function parseLocation(
+  data: Uint8Array,
+  start: number,
+  end: number,
+): Readonly<{ collision: LocationCollision; label: LocationLabel }> {
+  let name: string | null = null;
+  const options: Array<string | null> = [null, null, null, null, null];
   let cursor = start;
   /** Reads one byte within the indexed record. */
   function byte(): number {
@@ -70,11 +92,11 @@ function parseLocationCollision(data: Uint8Array, start: number, end: number): L
     if (cursor + length > end) throw new Error('TRUNCATED_LOCATION_DEFINITION');
     cursor += length;
   }
-  /** Skips a newline-terminated client string. */
-  function string(): void {
-    while (byte() !== 10) {
-      /* Scan without retaining game text. */
-    }
+  /** Reads a newline-terminated client string as Latin-1 text. */
+  function string(): string {
+    let text = '';
+    for (let value = byte(); value !== 10; value = byte()) text += String.fromCharCode(value);
+    return text;
   }
   let width = 1;
   let lengthValue = 1;
@@ -102,8 +124,11 @@ function parseLocationCollision(data: Uint8Array, start: number, end: number): L
         }
       }
     } else if (opcode === 2 || opcode === 3 || (opcode >= 30 && opcode < 39)) {
-      string();
+      const text = string();
+      if (opcode === 2) name = text;
       if (opcode >= 30) hasActions = true;
+      if (opcode >= 30 && opcode < 35)
+        options[opcode - 30] = text.toLowerCase() === 'hidden' ? null : text;
     } else if (opcode === 14) width = byte();
     else if (opcode === 15) lengthValue = byte();
     else if (opcode === 17) blockwalk = false;
@@ -121,12 +146,15 @@ function parseLocationCollision(data: Uint8Array, start: number, end: number): L
   if (cursor !== end || width < 1 || lengthValue < 1)
     throw new Error('INVALID_LOCATION_DEFINITION');
   return {
-    width,
-    length: lengthValue,
-    blockwalk: breakRoutefinding ? false : blockwalk,
-    active:
-      activeOpcode === null
-        ? (hasModels && (implicitShape || firstShape === 10)) || hasActions
-        : explicitActive,
+    collision: {
+      width,
+      length: lengthValue,
+      blockwalk: breakRoutefinding ? false : blockwalk,
+      active:
+        activeOpcode === null
+          ? (hasModels && (implicitShape || firstShape === 10)) || hasActions
+          : explicitActive,
+    },
+    label: { name, options },
   };
 }

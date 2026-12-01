@@ -1,0 +1,314 @@
+import type { MovementScene } from '../actions/movement-controller.ts';
+import { buildCandidateScene } from '../navigation/candidate-scene.ts';
+import { localPerceptionRadius } from '../navigation/local-perception.ts';
+import { observeLocations } from '../navigation/observed-locations.ts';
+import { hasObservedRefreshEvidence } from '../navigation/observed-refresh.ts';
+import { findRoute } from '../navigation/route.ts';
+import type { LocalTile } from '../navigation/route.ts';
+import type { SceneJournalSnapshot } from '../navigation/scene-journal.ts';
+import { compressRoute } from '../protocol/walk.ts';
+import type { EvidenceEvent, GameEvidence } from '../state/evidence.ts';
+import type { PositionObservation, Tile } from '../state/position.ts';
+import type { HostWalking } from './host-walking.ts';
+
+/** A location the ordinary client could show nearby, with its client-visible numbered options. */
+export type NearbyLocation = Readonly<{
+  id: number;
+  name: string;
+  tile: Tile;
+  distance: number;
+  options: readonly Readonly<{ number: number; label: string }>[];
+}>;
+/** Observed nearby locations, or unknown when current scene evidence is unavailable. */
+export type NearbyLocations =
+  | Readonly<{ status: 'unknown' }>
+  | Readonly<{ status: 'known'; locations: readonly NearbyLocation[] }>;
+/** Evidence reported after an interaction request, uninterpreted apart from the target change. */
+export type InteractionEvidence =
+  | EvidenceEvent
+  | Readonly<{ kind: 'location-changed'; tile: Tile; before: number; after: number | null }>;
+/** An interaction result that says whether a request may have reached the server. */
+export type InteractionOutcome = Readonly<{
+  status: 'completed' | 'unknown';
+  reason: string;
+  requestSent: boolean;
+  evidence: readonly InteractionEvidence[];
+}>;
+
+/** Session pieces the interaction needs; none expose credentials or lifecycle control. */
+export type InteractionSession = Readonly<{
+  position(): PositionObservation;
+  sceneJournal(): SceneJournalSnapshot;
+  evidence: GameEvidence;
+  scene(): MovementScene | null;
+  hasUnresolvedMovement(): boolean;
+  send(
+    start: Tile,
+    waypoints: readonly Tile[],
+    request: Readonly<{ x: number; z: number; id: number; option: number }>,
+    signal: AbortSignal,
+  ): Promise<void>;
+}>;
+
+/** An outcome for a request refused before anything was sent. */
+const unsent = (reason: string): InteractionOutcome => ({
+  status: 'unknown',
+  reason,
+  requestSent: false,
+  evidence: [],
+});
+const pollMs = 250;
+
+/** Lists nearby interactive locations and performs one bounded interaction at a time. */
+export class HostInteraction {
+  private readonly walking: HostWalking;
+  private readonly session: InteractionSession;
+  private state: 'idle' | 'active' | 'unknown' = 'idle';
+
+  /** Binds interaction to one session and its host-validated assets. */
+  constructor(walking: HostWalking, session: InteractionSession) {
+    this.walking = walking;
+    this.session = session;
+  }
+
+  /** Whether an interaction is active or unresolved. */
+  get unresolved(): boolean {
+    return this.state !== 'idle';
+  }
+
+  /** Lists interactive locations observed within the local perception square. */
+  nearby(): NearbyLocations {
+    const list = this.list();
+    return list
+      ? {
+          status: 'known',
+          locations: list.map((location) => ({
+            id: location.id,
+            name: location.name,
+            tile: location.tile,
+            distance: location.distance,
+            options: location.options,
+          })),
+        }
+      : { status: 'unknown' };
+  }
+
+  /** Observed interactive locations with the rotation needed to place their footprint. */
+  private list(): readonly (NearbyLocation & Readonly<{ rotation: number }>)[] | null {
+    const assets = this.walking.staticAssets;
+    const position = this.session.position();
+    const journal = this.session.sceneJournal();
+    if (!assets || position.status !== 'known' || journal.status !== 'available') return null;
+    const candidate = buildCandidateScene(assets, journal, assets.origin, position.tile.level);
+    if (candidate.status !== 'candidate' || !hasObservedRefreshEvidence(candidate, journal))
+      return null;
+    const observed = observeLocations(assets, journal, assets.origin, position.tile.level);
+    if (observed.status !== 'observed') return null;
+    const locations: (NearbyLocation & Readonly<{ rotation: number }>)[] = [];
+    for (const location of observed.locations) {
+      const label = assets.labels.get(location.id);
+      const distance = Math.max(
+        Math.abs(location.x - position.tile.x),
+        Math.abs(location.z - position.tile.z),
+      );
+      if (!label || !label.name || distance > localPerceptionRadius) continue;
+      const options = label.options.flatMap((text, index) =>
+        text ? [{ number: index + 1, label: text }] : [],
+      );
+      if (!options.length) continue;
+      locations.push({
+        id: location.id,
+        name: label.name,
+        tile: { x: location.x, z: location.z, level: location.level },
+        distance,
+        options,
+        rotation: location.rotation,
+      });
+    }
+    locations.sort((a, b) => a.distance - b.distance || a.tile.x - b.tile.x || a.tile.z - b.tile.z);
+    return locations;
+  }
+
+  /** Walks beside a currently observed location, requests one option and reports evidence. */
+  async interact(
+    target: NearbyLocation,
+    option: number,
+    signal: AbortSignal,
+  ): Promise<InteractionOutcome> {
+    if (this.state !== 'idle' || this.session.hasUnresolvedMovement())
+      return unsent('action-unresolved');
+    if (signal.aborted) return unsent('cancelled-before-request');
+    const assets = this.walking.staticAssets;
+    const listed = this.list();
+    const current = listed
+      ? listed.find(
+          (item) =>
+            item.id === target?.id &&
+            item.tile.x === target?.tile?.x &&
+            item.tile.z === target?.tile?.z &&
+            item.tile.level === target?.tile?.level,
+        )
+      : undefined;
+    if (!assets || !current || !current.options.some((item) => item.number === option))
+      return unsent('location-or-option-unavailable');
+    const scene = this.session.scene();
+    const observed = this.session.position();
+    if (!scene || observed.status !== 'known' || !scene.ticket.isCurrent())
+      return unsent('scene-or-position-unavailable');
+    const start = observed.tile;
+    if (start.level !== current.tile.level) return unsent('unsupported-level');
+    const collision = assets.definitions.get(current.id);
+    const swap = current.rotation % 2 === 1;
+    const width = collision ? (swap ? collision.length : collision.width) : 1;
+    const length = collision ? (swap ? collision.width : collision.length) : 1;
+    const localStart = { x: start.x - scene.origin.x, z: start.z - scene.origin.z };
+    const anchor = { x: current.tile.x - scene.origin.x, z: current.tile.z - scene.origin.z };
+    const route = this.approach(scene, localStart, anchor, width, length);
+    if (route === undefined) return unsent('no-route-in-scene');
+    const corners = route.length ? compressRoute(localStart, route) : [];
+    if (corners.length > 24) return unsent('route-exceeds-packet-limit');
+    const latest = this.session.position();
+    if (
+      !scene.ticket.isCurrent() ||
+      latest.status !== 'known' ||
+      latest.tile.x !== start.x ||
+      latest.tile.z !== start.z ||
+      latest.tile.level !== start.level
+    )
+      return unsent('state-changed-before-request');
+    const waypoints = corners.map((corner) => ({
+      x: corner.x + scene.origin.x,
+      z: corner.z + scene.origin.z,
+      level: start.level,
+    }));
+    const mark = this.session.evidence.mark();
+    const journalBefore = this.session.sceneJournal();
+    const eventsBefore = journalBefore.status === 'available' ? journalBefore.events.length : null;
+    this.state = 'active';
+    try {
+      await this.session.send(
+        start,
+        waypoints,
+        { x: current.tile.x, z: current.tile.z, id: current.id, option },
+        signal,
+      );
+    } catch {
+      this.state = 'unknown';
+      return {
+        status: 'unknown',
+        reason: 'request-outcome-unknown',
+        requestSent: true,
+        evidence: [],
+      };
+    }
+    const result = await this.observe(current, mark, eventsBefore, signal);
+    this.state = result.status === 'completed' ? 'idle' : 'unknown';
+    return result;
+  }
+
+  /** Finds the shortest route to a tile edge-adjacent to the footprint; undefined if none. */
+  private approach(
+    scene: MovementScene,
+    start: LocalTile,
+    anchor: LocalTile,
+    width: number,
+    length: number,
+  ): readonly LocalTile[] | undefined {
+    /** Whether a tile lies inside the location's footprint. */
+    const inFootprint = (tile: LocalTile): boolean =>
+      tile.x >= anchor.x &&
+      tile.x < anchor.x + width &&
+      tile.z >= anchor.z &&
+      tile.z < anchor.z + length;
+    /** Whether a free tile shares an edge with the footprint. */
+    const adjacent = (tile: LocalTile): boolean =>
+      !inFootprint(tile) &&
+      [
+        { x: tile.x + 1, z: tile.z },
+        { x: tile.x - 1, z: tile.z },
+        { x: tile.x, z: tile.z + 1 },
+        { x: tile.x, z: tile.z - 1 },
+      ].some(inFootprint);
+    if (adjacent(start)) return [];
+    let best: readonly LocalTile[] | undefined;
+    for (let x = anchor.x - 1; x <= anchor.x + width; x++)
+      for (let z = anchor.z - 1; z <= anchor.z + length; z++) {
+        const tile = { x, z };
+        if (x < 0 || x > 63 || z < 0 || z > 63 || !adjacent(tile)) continue;
+        const route = findRoute(scene.grid, start, tile);
+        if (route && (!best || route.length < best.length)) best = route;
+      }
+    return best;
+  }
+
+  /** Collects evidence until the target changes, effects are observed, or the signal ends. */
+  private async observe(
+    target: NearbyLocation,
+    mark: number,
+    eventsBefore: number | null,
+    signal: AbortSignal,
+  ): Promise<InteractionOutcome> {
+    /** Collects the evidence log and target change observed since the request. */
+    const build = (): InteractionEvidence[] | null => {
+      const events = this.session.evidence.since(mark);
+      if (!events) return null;
+      const journal = this.session.sceneJournal();
+      const extra: InteractionEvidence[] = [];
+      if (journal.status === 'available' && eventsBefore !== null) {
+        for (const event of journal.events.slice(eventsBefore))
+          if (
+            event.kind === 'location' &&
+            event.change.x === target.tile.x &&
+            event.change.z === target.tile.z &&
+            event.change.level === target.tile.level &&
+            event.change.id !== target.id
+          )
+            extra.push({
+              kind: 'location-changed',
+              tile: target.tile,
+              before: target.id,
+              after: event.change.id,
+            });
+      }
+      return [...events, ...extra];
+    };
+    /** Whether the observed evidence meets a declared completion criterion. */
+    const done = (evidence: readonly InteractionEvidence[]): boolean =>
+      evidence.some((item) => item.kind === 'location-changed') ||
+      (evidence.some((item) => item.kind === 'experience' && item.after > item.before) &&
+        evidence.some(
+          (item) =>
+            item.kind === 'inventory' &&
+            item.after.item !== null &&
+            (item.before.item !== item.after.item || item.after.count > item.before.count),
+        ));
+    let last: readonly InteractionEvidence[] = [];
+    while (true) {
+      const evidence = build();
+      if (evidence) last = evidence;
+      else return { status: 'unknown', reason: 'evidence-lost', requestSent: true, evidence: last };
+      if (done(evidence))
+        return { status: 'completed', reason: 'outcome-observed', requestSent: true, evidence };
+      if (this.session.position().status === 'stale')
+        return { status: 'unknown', reason: 'session-lost', requestSent: true, evidence };
+      if (signal.aborted)
+        return {
+          status: 'unknown',
+          reason: 'deadline-or-cancellation',
+          requestSent: true,
+          evidence,
+        };
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, pollMs);
+        signal.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            resolve();
+          },
+          { once: true },
+        );
+      });
+    }
+  }
+}
