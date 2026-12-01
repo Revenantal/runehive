@@ -138,7 +138,8 @@ Everything above comes from the monitor sending **pictures** of a game that a he
 - Local clicks in the game view or the minimap would move the character on screen only (item 8). Put a transparent overlay over the game view and minimap that swallows clicks, and leave the tab strip live.
 - Client versions: the patch is pinned by hash and fails closed. That stays.
 - The page must run the unmodified-except-patched client; a future client update needs the same re-verification as today.
-- Not tried yet. Nothing here has run in a viewer's browser. The headless Chromium proves that the bundle and the fake socket work, so the remaining work is serving them to the viewer and fanning the replay out to several readers. A one-viewer spike should come first.
+- **Spike result:** the stock client ran in a separate browser against the replay, several viewers at once, and the host decoded their cipher. See [research note 40](../research/headless-client/40-viewer-side-client-spike.md). It has not been tried in the owner's own browser, and nothing was forwarded to the game.
+- **Game web port.** The client's on-demand worker needs a WebSocket to the game's web port. Either the viewer's browser reaches that port directly (the spike used a setting for the address as the viewer sees it), or the monitor proxies the WebSocket, which needs a hand-written upgrade handler or a dependency that needs the owner's approval. This is the one real blocker found.
 
 ### 7. Camera movement
 
@@ -179,7 +180,7 @@ This breaks the current contract. Today the monitor serves only `GET`, the API d
 
 **How it would work.**
 - The viewer's fake socket stops discarding its client's outgoing bytes and sends them to the monitor in order, tagged with a per-viewer stream id and a sequence number. The monitor gains one write endpoint. Node 24 has no built-in WebSocket server, so this is ordered `POST`s unless the owner approves a dependency.
-- The patched client seeds its outgoing cipher with fixed values (the first two seeds are already forced to 0 in the pinned bundle). The host can therefore decode each viewer's stream with its own cipher, in lockstep. This must be confirmed in the spike.
+- The patched client seeds its outgoing cipher with fixed values (the first two seeds are already forced to 0 in the pinned bundle). The host can therefore decode each viewer's stream with its own cipher, in lockstep. **Confirmed by the spike** ([note 40](../research/headless-client/40-viewer-side-client-spike.md)): every packet decoded, including a variable-length walk click.
 - The host splits packets using the client packet table (82 packets with fixed, one-byte or two-byte lengths) and forwards only an allow-list of **intent** packets after structural checks: walking, location, NPC, item, interface-button, dialogue, chat and modal-close actions. It re-encodes each with the **session's own cipher** and sends it through the same serialized write path the bot uses, so two writers cannot interleave bytes or corrupt the cipher.
 - Housekeeping the client emits on its own is dropped: `MAP_BUILD_COMPLETE` (a replaying viewer would send one the server already received from the bot), `NO_TIMEOUT`, `IDLE_TIMER`, and mouse, camera and focus events. So is anything produced while the viewer is still catching up on the replay.
 - An unknown opcode or a framing error stops forwarding for that viewer. It never guesses.
@@ -196,7 +197,7 @@ This breaks the current contract. Today the monitor serves only `GET`, the API d
 - **Ground rules.** A person using the ordinary protocol is an ordinary player and needs no server change, but takeover is outside the agent loop. The documentation must say it is a debugging tool.
 - **Cipher lockstep.** Every client packet from a viewer must reach the host in order, or its stream cannot be decoded. A page reload starts a new stream.
 - **Logout from the viewer** ends the session under the bot. The bot already treats a server close as an observation.
-- **Not tried yet.** None of this has been run. The spike for 6A should also verify the cipher decode and the replay-time packets.
+- **Not tried yet.** Decoding was verified, but nothing was forwarded to the game. Forwarding through the session's writer is the next step and needs the owner's approval for the live action.
 
 ### 10. `runehive` commands
 
@@ -252,7 +253,7 @@ Keep `npm run bot` as an alias. Treat a background `bot start/status/stop` as a 
 1. Native-size CSS and the hover fix (item 1). The hover fix disappears if item 6A is chosen.
 2. Event schema, injected clock, incremental protocol and the retained last run (prerequisites for items 3 and 5).
 3. Events table and filters (item 5), overlay bar (item 2), code panel without the step (item 3).
-4. Renderer change (item 6A), starting with a one-viewer spike.
+4. Renderer change (item 6A). The one-viewer spike is done; the game web port path must be decided first.
 5. Live takeover (9A) after the viewer-side client works. Camera and tab clicks come free with 6A.
 6. Security documentation (item 11), and the `runehive bot` command (item 10), either at any point.
 
