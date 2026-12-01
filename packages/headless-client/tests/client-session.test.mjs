@@ -391,3 +391,75 @@ test('human input is refused after closing and rejects non-intent packets', asyn
     /SESSION_CLOSED/,
   );
 });
+
+/** Opens a session with a fresh synthetic scene and sends one walk from the initial position. */
+async function sessionWithWalk() {
+  const transport = fake();
+  const grid = { blocked: new Uint8Array(4096), edges: new Uint8Array(4096) };
+  const sceneProvider = (freshness) => ({
+    origin: { x: 3200, z: 3200 },
+    level: 0,
+    grid,
+    ticket: freshness.commitCapture(freshness.beginCapture(), true),
+  });
+  const opened = await openSession(transport, inputs, new AbortController().signal, sceneProvider);
+  const cipher = new Isaac([51, 52, 53, 54]);
+  const initial = teleport();
+  transport.receiver(
+    Uint8Array.from([
+      (231 + cipher.nextInt) & 255,
+      1,
+      150,
+      1,
+      151,
+      (167 + cipher.nextInt) & 255,
+      0,
+      initial.length,
+      ...initial,
+    ]),
+  );
+  const stop = new AbortController();
+  const movement = opened.session.moveTo({ x: 3251, z: 3248, level: 0 }, stop.signal);
+  await Promise.resolve();
+  return { transport, session: opened.session, movement, stop, cipher };
+}
+
+test('logout is attempted after a walk lost its scene evidence, but not while a walk is active', async () => {
+  const active = await sessionWithWalk();
+  const before = active.transport.writes.length;
+  assert.deepEqual(await active.session.requestLogout(AbortSignal.timeout(50)), {
+    status: 'unknown',
+  });
+  assert.equal(active.transport.writes.length, before, 'an active walk blocks the logout write');
+  active.stop.abort();
+  await active.movement;
+
+  const changed = await sessionWithWalk();
+  const crossed = teleport(56);
+  changed.transport.receiver(
+    Uint8Array.from([(167 + changed.cipher.nextInt) & 255, 0, crossed.length, ...crossed]),
+  );
+  assert.equal((await changed.movement).reason, 'observation-invalidated');
+  const written = changed.transport.writes.length;
+  await changed.session.requestLogout(AbortSignal.timeout(50));
+  assert.equal(changed.transport.writes.length, written + 1, 'the logout click was written');
+});
+
+test('a cancelled walk still blocks logout and a human-interrupted walk does not', async () => {
+  const cancelled = await sessionWithWalk();
+  cancelled.stop.abort();
+  assert.equal((await cancelled.movement).status, 'unknown');
+  const before = cancelled.transport.writes.length;
+  await cancelled.session.requestLogout(AbortSignal.timeout(50));
+  assert.equal(cancelled.transport.writes.length, before, 'a timeout or cancellation stays gated');
+
+  const human = await sessionWithWalk();
+  await human.session.sendHumanInput(
+    [{ opcode: 51, payload: new Uint8Array(0) }],
+    AbortSignal.timeout(500),
+  );
+  assert.equal((await human.movement).reason, 'human-input-observed');
+  const written = human.transport.writes.length;
+  await human.session.requestLogout(AbortSignal.timeout(50));
+  assert.equal(human.transport.writes.length, written + 1);
+});

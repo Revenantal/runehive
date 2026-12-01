@@ -21,6 +21,8 @@ A viewer's input during a walk leaves that walk's outcome unknown. A later ordin
 
 The same exception applies when the scene evidence behind an in-flight walk is invalidated (a location change, zone refresh or incomplete frame arrives) after the walk's write has settled. Live evidence on 2026-12-01 showed a walk that was sent, invalidated about a second later and then observed at its destination, after which the loop stayed blocked as `action-unresolved` with nothing sent. The earlier walk stays `unknown / observation-invalidated`; a later walk needs a fresh scene ticket and an unchanged observed position, so it is planned from current evidence rather than the lost one. A timeout, cancellation or failed write does not become releasable by a later scene change, and a pending write still blocks every follow-on walk.
 
+Logout follows the same boundary: a walk left unknown only because its evidence was lost after the write settled no longer stops a logout request, since ending the session is not a walk and a refused logout leaves the account held by the server. An active walk, a pending write, and an unknown outcome after a timeout, cancellation or failed write still block it. Interactions remain gated as before.
+
 ## Consequences
 
 The contract is achievable without server modification but does not promise a hazard-free world or server-side collision accuracy. Perception rules, refresh semantics, action recovery across sessions, map-information side channels, and validation against the actual running revision still need work before public movement is enabled. See [synchronization research](../research/headless-client/34-scene-synchronization.md) and the [action coordinator](../system/headless-client/engines/action-coordinator.md).

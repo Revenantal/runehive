@@ -145,6 +145,17 @@ export class MovementController {
     return status === 'active' || status === 'unknown';
   }
 
+  /**
+   * Reports whether movement state should stop a logout request. An in-flight walk, a pending
+   * write, or an unknown outcome after a timeout or failed write still blocks it; a walk whose
+   * evidence was lost after its write settled does not, since ending the session is not a walk.
+   */
+  blocksLogout(): boolean {
+    const status = this.gate.snapshot().status;
+    if (status === 'active' || this.awaitingSend || this.notify) return true;
+    return status === 'unknown' && !this.supersedable;
+  }
+
   /** Applies ordered scene/position changes to an active or unresolved movement. */
   update(position: PositionObservation): void {
     // Another session has no ticket for this controller's prior or active action.

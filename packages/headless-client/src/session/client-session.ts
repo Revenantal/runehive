@@ -202,7 +202,7 @@ export class ClientSession {
 
   /** Requests logout and reports whether transport closure was subsequently observed. */
   async requestLogout(signal: AbortSignal): Promise<Readonly<{ status: 'closed' | 'unknown' }>> {
-    if (this.closed || this.loggingOut || signal.aborted || this.movement.hasUnresolved())
+    if (this.closed || this.loggingOut || signal.aborted || this.movement.blocksLogout())
       return { status: 'unknown' };
     if (this.writing) throw new Error('SESSION_WRITE_IN_PROGRESS');
     this.writing = true;
