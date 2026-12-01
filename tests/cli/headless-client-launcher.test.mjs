@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { runFormalClient } from '../../tools/headless-client/run.mjs';
+import { parseBotArguments } from '../../tools/headless-client/bot-arguments.mjs';
 
 /** Supplies a synthetic host without connecting to a game server. */
 function fixture(attachment) {
@@ -35,12 +36,10 @@ function fixture(attachment) {
       );
       return { status: 'accepted', session };
     },
-    runScript: async (given, reporter) => {
-      assert.equal(given, player);
+    runScript: async (given, signal) => {
+      assert.deepEqual(given.position(), player.position());
+      assert.ok(signal instanceof AbortSignal);
       calls.push('script');
-      reporter.setPosition({ status: 'unknown' });
-      reporter.setStep('Test step');
-      reporter.record('Synthetic observation');
     },
     startAttachment: async () => {
       calls.push('attach');
@@ -76,6 +75,7 @@ test('flag attaches to the same session and releases only monitor resources', as
     setPosition: () => calls.push('position'),
     setStep: () => calls.push('step'),
     record: () => calls.push('event'),
+    event: () => calls.push('event'),
     setSession: () => calls.push('status'),
     stop: async () => calls.push('monitor-stop'),
   }));
@@ -85,6 +85,22 @@ test('flag attaches to the same session and releases only monitor resources', as
   assert.ok(calls.includes('script'));
   assert.ok(calls.includes('position'));
   assert.equal(calls.at(-1), 'monitor-stop');
+});
+
+test('monitor receives the character name even when it matches the password', async () => {
+  for (const [env, expected] of [
+    [{ RUNEHIVE_EXPERIMENT_ACCOUNT: 'viewer', RUNEHIVE_EXPERIMENT_PASSWORD: 'separate' }, 'viewer'],
+    [{ RUNEHIVE_EXPERIMENT_ACCOUNT: 'viewer' }, 'viewer'],
+  ]) {
+    const { services } = fixture('fail');
+    let label;
+    services.startAttachment = async (options) => {
+      label = options.characterLabel;
+      throw new Error('synthetic monitor unavailable');
+    };
+    await runFormalClient({ monitorEnabled: true, env, services });
+    assert.equal(label, expected);
+  }
 });
 
 test('monitor startup failure does not prevent the formal bot from running', async () => {
@@ -106,6 +122,7 @@ test('observer update and cleanup errors do not change the bot outcome', async (
     },
     setStep: () => {},
     record: () => {},
+    event: () => {},
     setSession: () => {},
     stop: async () => {
       calls.push('monitor-stop');
@@ -195,4 +212,13 @@ test('tree flag also grants interaction and cannot be combined with walk', async
     timeout: 5000,
   });
   assert.equal(both.status, 2);
+});
+
+test('CLI defaults to the walking loop and offers an explicit idle mode', () => {
+  assert.equal(parseBotArguments([]).walkLoop, true);
+  assert.equal(parseBotArguments(['--monitor']).walkLoop, true);
+  assert.equal(parseBotArguments(['--idle']).walkLoop, false);
+  assert.equal(parseBotArguments(['--walk']).walkLoop, false);
+  assert.equal(parseBotArguments(['--tree']).walkLoop, false);
+  assert.throws(() => parseBotArguments(['--idle', '--walk-loop']), /INVALID_BOT_ARGUMENTS/);
 });

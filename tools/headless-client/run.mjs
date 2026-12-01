@@ -2,11 +2,13 @@ import net from 'node:net';
 import { randomBytes } from 'node:crypto';
 import { createHostTransport, openHostSession } from '../../packages/headless-client/src/index.ts';
 import { withOptionalMonitor } from './optional-monitor.mjs';
+import { monitorPlayer } from './monitor-player.mjs';
 
 /** Runs one trusted script against one formal host-owned ordinary-player session. */
 export async function runFormalClient({
   monitorEnabled = false,
   walk = false,
+  walkLoop = false,
   tree = false,
   env = process.env,
   services = {},
@@ -15,8 +17,14 @@ export async function runFormalClient({
   const connect = services.connect ?? net.createConnection;
   const makeTransport = services.makeTransport ?? createHostTransport;
   const openSession = services.openSession ?? openHostSession;
-  if (walk && tree) throw new Error('CONFLICTING_SCRIPTS');
-  const scriptFile = tree ? 'interact-tree.mjs' : walk ? 'walk-nearby.mjs' : 'observe-position.mjs';
+  if ([walk, walkLoop, tree].filter(Boolean).length > 1) throw new Error('CONFLICTING_SCRIPTS');
+  const scriptFile = tree
+    ? 'interact-tree.mjs'
+    : walkLoop
+      ? 'walk-loop.mjs'
+      : walk
+        ? 'walk-nearby.mjs'
+        : 'observe-position.mjs';
   const runScript = services.runScript ?? (await import(`./${scriptFile}`)).run;
   const suppliedAccount = env.RUNEHIVE_EXPERIMENT_ACCOUNT;
   const suppliedPassword = env.RUNEHIVE_EXPERIMENT_PASSWORD;
@@ -44,6 +52,7 @@ export async function runFormalClient({
           (await import('../headless-monitor/formal-attachment.mjs')).startFormalAttachment;
         return startAttachment({
           sourceUrl: new URL(`./${scriptFile}`, import.meta.url),
+          characterLabel: account,
           gameHost,
           bind,
           port,
@@ -55,6 +64,7 @@ export async function runFormalClient({
         let session;
         let transport;
         let keepalive;
+        let positionPoll;
         let running = true;
         /** Isolates optional observer failures from the bot session. */
         function notify(method, ...args) {
@@ -91,7 +101,7 @@ export async function runFormalClient({
               clientSeed,
             },
             AbortSignal.any([stop.signal, AbortSignal.timeout(15000)]),
-            walk || tree
+            walk || walkLoop || tree
               ? {
                   interaction: tree,
                   walking: {
@@ -108,23 +118,32 @@ export async function runFormalClient({
           session = result.session;
           console.log('Ordinary-player session accepted.');
           notify('connected');
-          if (walk || tree) await prepareWalking(session, stop.signal, notify);
+          if (walk || walkLoop || tree) await prepareWalking(session, stop.signal, notify);
           keepalive = setInterval(() => {
             void session.keepAlive(AbortSignal.timeout(2000)).catch(() => {
               if (!running) return;
-              notify('record', 'Keepalive failed; session closed', 'error');
+              notify('event', { type: 'session', name: 'keepalive-failed', level: 'error' });
               session.close();
               stop.abort();
             });
           }, 1000);
-          const reporter = Object.freeze({
-            setPosition: (position) => notify('setPosition', position),
-            setStep: (step) => notify('setStep', step),
-            record: (text, level) => {
-              console.log(text);
-              notify('record', text, level);
-            },
-          });
+          if (monitor) {
+            let previousPosition = '';
+            const observePosition = () => {
+              try {
+                const position = session.player.position();
+                const key = JSON.stringify(position);
+                if (key !== previousPosition) {
+                  previousPosition = key;
+                  notify('setPosition', position);
+                }
+              } catch {
+                console.error('Character Monitor position observation failed; bot continues.');
+              }
+            };
+            observePosition();
+            positionPoll = setInterval(observePosition, 250);
+          }
           const delayMs = Number(env.RUNEHIVE_SCRIPT_START_DELAY_MS || 0);
           if (Number.isInteger(delayMs) && delayMs > 0 && delayMs <= 300000) {
             notify('setStep', `Waiting ${Math.round(delayMs / 1000)}s so the view can be opened`);
@@ -135,20 +154,24 @@ export async function runFormalClient({
               });
             });
           }
-          await runScript(session.player, reporter, stop.signal);
+          await runScript(
+            monitor ? monitorPlayer(session.player, notify) : session.player,
+            stop.signal,
+          );
           clearInterval(keepalive);
           const logout = await session.requestLogout(AbortSignal.timeout(5000));
-          notify('record', `Logout outcome: ${logout.status}`);
+          notify('event', { type: 'session', name: 'logout', details: { status: logout.status } });
           notify('setSession', 'closed');
           console.log(`Logout outcome: ${logout.status}`);
         } catch (error) {
           notify('setSession', 'error');
           notify('setStep', 'Session unavailable; no gameplay retry was attempted');
-          notify('record', 'Bot session stopped with an error', 'error');
+          notify('event', { type: 'error', name: 'session-stopped', level: 'error' });
           throw error;
         } finally {
           running = false;
           clearInterval(keepalive);
+          clearInterval(positionPoll);
           session?.close();
           transport?.close();
         }
@@ -174,9 +197,10 @@ async function prepareWalking(session, stopSignal, notify) {
     AbortSignal.any([stopSignal, AbortSignal.timeout(30000)]),
   );
   console.log(`Walking assets: ${outcome.status}`);
-  notify(
-    'record',
-    `Walking assets: ${outcome.status}`,
-    outcome.status === 'ready' ? 'success' : 'warning',
-  );
+  notify('event', {
+    type: 'script',
+    name: 'walking-assets',
+    details: { status: outcome.status },
+    level: outcome.status === 'ready' ? 'success' : 'warning',
+  });
 }
