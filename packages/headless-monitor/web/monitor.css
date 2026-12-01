@@ -90,6 +90,31 @@ h2 {
   text-transform: uppercase;
   margin: 0;
 }
+.script-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.script-controls button {
+  padding: 4px 12px;
+  border: 1px solid #555555;
+  border-radius: 0;
+  background: #111111;
+  color: #e3e3e3;
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+.script-controls button:disabled {
+  color: #666666;
+  border-color: #333333;
+  cursor: default;
+}
+.script-controls span {
+  color: #a0a0a0;
+  font-size: 0.75rem;
+}
 .section-head {
   justify-content: space-between;
   margin-bottom: 10px;

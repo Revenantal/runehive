@@ -66,7 +66,15 @@ export type MonitorCharacter = Readonly<{
   stopped: boolean;
   stoppedAt: number | null;
   droppedEvents: number;
-  script: Readonly<{ name: string; hash: string; source: string; step: string }>;
+  script: Readonly<{
+    /** Empty when no script is running. */
+    name: string;
+    hash: string;
+    source: string;
+    step: string;
+    /** Script names a person may choose from; empty when the host offers no choice. */
+    choices: readonly string[];
+  }>;
   events: readonly MonitorEvent[];
 }>;
 /** The current supervised characters, for the host and tests. */
@@ -81,6 +89,8 @@ export type CharacterPublisher = Readonly<{
   setRendererUnavailable: () => void;
   setViewerAvailable: () => void;
   setStep: (step: string) => void;
+  /** Shows the running script, or `null` after it stops. */
+  setScript: (script: Readonly<{ name: string; source: string }> | null) => void;
   event: (input: MonitorEventInput) => void;
   record: (text: string, level?: MonitorEventLevel) => void;
 }>;
@@ -95,6 +105,7 @@ export type HeadlessMonitor = Readonly<{
       id: string;
       label: string;
       script: Readonly<{ name: string; source: string }>;
+      scriptChoices?: readonly string[];
     }>,
     run: (publisher: CharacterPublisher) => Promise<T>,
   ) => Promise<T>;
@@ -195,6 +206,7 @@ type RunState = {
   scriptName: string;
   source: string;
   hash: string;
+  choices: string[];
   step: string;
   events: MonitorEvent[];
   dropped: number;
@@ -238,7 +250,13 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
       stopped: state.stopped,
       stoppedAt: state.stoppedAt,
       droppedEvents: state.dropped,
-      script: { name: state.scriptName, hash: state.hash, source: state.source, step: state.step },
+      script: {
+        name: state.scriptName,
+        hash: state.hash,
+        source: state.source,
+        step: state.step,
+        choices: [...state.choices],
+      },
       events: state.events.map((event) => ({ ...event, details: { ...event.details } })),
     };
   }
@@ -305,6 +323,7 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
         name: state.scriptName,
         hash: state.hash,
         step: state.step,
+        choices: state.choices,
       };
       if (listener.scripts.get(key) !== state.hash) {
         script.source = state.source;
@@ -431,6 +450,7 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
       id: string;
       label: string;
       script: Readonly<{ name: string; source: string }>;
+      scriptChoices?: readonly string[];
     }>,
     run: (publisher: CharacterPublisher) => Promise<T>,
   ): Promise<T> {
@@ -439,6 +459,8 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
     const label = bounded(character.label, 100);
     const name = bounded(character.script.name, 200);
     const source = bounded(character.script.source, 65536);
+    const choices = (character.scriptChoices ?? []).map((choice) => bounded(choice, 200));
+    if (choices.length > 32) throw new Error('INVALID_MONITOR_TEXT');
     if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error('INVALID_MONITOR_ID');
     if (active.has(id)) throw new Error('MONITOR_CHARACTER_EXISTS');
     if (active.size >= 8) throw new Error('MONITOR_CHARACTER_LIMIT');
@@ -456,6 +478,7 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
       scriptName: name,
       source,
       hash: createHash('sha256').update(source).digest('hex').slice(0, 16),
+      choices,
       step: 'Waiting for the host',
       events: [],
       dropped: 0,
@@ -508,6 +531,13 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
           name: 'step',
           details: { text: state.step },
         });
+        publish();
+      },
+      setScript(value: Readonly<{ name: string; source: string }> | null) {
+        requireActive();
+        state.scriptName = value ? bounded(value.name, 200) : '';
+        state.source = value ? bounded(value.source, 65536) : '';
+        state.hash = createHash('sha256').update(state.source).digest('hex').slice(0, 16);
         publish();
       },
       event(input: MonitorEventInput) {

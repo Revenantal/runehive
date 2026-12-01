@@ -99,3 +99,55 @@ test('browser viewer serves resources while leaving the bot transport alone', as
     await attachment.stop();
   }
 });
+
+test('viewers change scripts only through the fixed, same-origin, JSON endpoint', async () => {
+  const attachment = await startFormalAttachment({
+    sourceUrl: import.meta.url,
+    gameHost: '127.0.0.1',
+    port: 0,
+    scriptChoices: ['idle.mjs', 'walk.mjs'],
+  });
+  const calls = [];
+  const post = (body, headers = {}) =>
+    fetch(new URL('/script', attachment.url), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    });
+  try {
+    assert.equal((await post({ action: 'stop' })).status, 503, 'no session yet');
+    attachment.setScriptControl(async (action, name) => {
+      calls.push([action, name]);
+      if (name === 'walk.mjs') throw new Error('boom');
+    });
+    assert.equal((await post({ action: 'start', script: 'idle.mjs' })).status, 200);
+    assert.equal((await post({ action: 'stop' })).status, 200);
+    assert.equal((await post({ action: 'start', script: 'walk.mjs' })).status, 500);
+    for (const bad of [
+      { action: 'start', script: '../run.mjs' },
+      { action: 'start' },
+      { action: 'pause' },
+      'not json',
+      [],
+    ])
+      assert.equal((await post(bad)).status, 400, JSON.stringify(bad));
+    assert.equal((await post('x'.repeat(2000))).status, 413);
+    assert.equal((await post({ action: 'stop' }, { Origin: 'http://evil.example' })).status, 403);
+    const form = await fetch(new URL('/script', attachment.url), {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain' },
+      body: '{"action":"stop"}',
+    });
+    assert.equal(form.status, 403);
+    assert.equal((await fetch(new URL('/script', attachment.url))).status, 405);
+    assert.deepEqual(calls, [
+      ['start', 'idle.mjs'],
+      ['stop', undefined],
+      ['start', 'walk.mjs'],
+    ]);
+    attachment.setScriptControl(null);
+    assert.equal((await post({ action: 'stop' })).status, 503);
+  } finally {
+    await attachment.stop();
+  }
+});

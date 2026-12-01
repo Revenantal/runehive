@@ -4,6 +4,8 @@ import { createHostTransport, openHostSession } from '../../packages/headless-cl
 import { withOptionalMonitor } from './optional-monitor.mjs';
 import { evidenceEvent, monitorPlayer } from './monitor-player.mjs';
 import { createInventoryLabels, loadClientDefinitions } from './inventory-labels.mjs';
+import { loadSampleScript, scriptNames } from './script-catalogue.mjs';
+import { createScriptRunner } from './script-runner.mjs';
 
 /** Runs one trusted script against one formal host-owned ordinary-player session. */
 export async function runFormalClient({
@@ -20,13 +22,19 @@ export async function runFormalClient({
   const openSession = services.openSession ?? openHostSession;
   if ([walk, walkLoop, tree].filter(Boolean).length > 1) throw new Error('CONFLICTING_SCRIPTS');
   const scriptFile = tree
-    ? 'interact-tree.mjs'
+    ? 'tree.mjs'
     : walkLoop
       ? 'walk-loop.mjs'
       : walk
-        ? 'walk-nearby.mjs'
-        : 'observe-position.mjs';
-  const runScript = services.runScript ?? (await import(`./${scriptFile}`)).run;
+        ? 'walk.mjs'
+        : 'idle.mjs';
+  // A test may supply the script's code; real runs only ever load the fixed sample scripts.
+  const loadScript = services.runScript
+    ? async () => ({ run: services.runScript, source: '// supplied by the test\n' })
+    : loadSampleScript;
+  // With the monitor on, a viewer may switch to a script that walks or interacts, so those
+  // capabilities are prepared up front; a script still only acts if its code calls them.
+  const capable = walk || walkLoop || tree || monitorEnabled;
   const suppliedAccount = env.RUNEHIVE_EXPERIMENT_ACCOUNT;
   const suppliedPassword = env.RUNEHIVE_EXPERIMENT_PASSWORD;
   if (!suppliedAccount && suppliedPassword) throw new Error('RUNEHIVE_EXPERIMENT_ACCOUNT_REQUIRED');
@@ -52,7 +60,8 @@ export async function runFormalClient({
           services.startAttachment ??
           (await import('../headless-monitor/formal-attachment.mjs')).startFormalAttachment;
         return startAttachment({
-          sourceUrl: new URL(`./${scriptFile}`, import.meta.url),
+          sourceUrl: new URL(`./scripts/${scriptFile}`, import.meta.url),
+          scriptChoices: scriptNames,
           characterLabel: account,
           gameHost,
           bind,
@@ -102,9 +111,9 @@ export async function runFormalClient({
               clientSeed,
             },
             AbortSignal.any([stop.signal, AbortSignal.timeout(15000)]),
-            walk || walkLoop || tree
+            capable
               ? {
-                  interaction: tree,
+                  interaction: tree || monitorEnabled,
                   walking: {
                     source:
                       services.assetSource ??
@@ -123,7 +132,7 @@ export async function runFormalClient({
           notify('setControl', (packets) =>
             session.sendHumanInput(packets, AbortSignal.timeout(2000)),
           );
-          if (walk || walkLoop || tree) await prepareWalking(session, stop.signal, notify);
+          if (capable) await prepareWalking(session, stop.signal, notify);
           keepalive = setInterval(() => {
             void session.keepAlive(AbortSignal.timeout(2000)).catch(() => {
               if (!running) return;
@@ -201,10 +210,27 @@ export async function runFormalClient({
               });
             });
           }
-          await runScript(
-            monitor ? monitorPlayer(session.player, notify) : session.player,
-            stop.signal,
-          );
+          const player = monitor ? monitorPlayer(session.player, notify) : session.player;
+          const runner = createScriptRunner({
+            player,
+            load: loadScript,
+            notify,
+            signal: stop.signal,
+          });
+          // Viewers choose among the fixed sample scripts; stopping leaves the bot logged in.
+          notify('setScriptControl', async (action, name) => {
+            if (action === 'start') await runner.start(name, 'viewer');
+            else await runner.stop('viewer');
+          });
+          const { done } = await runner.start(scriptFile, 'bot');
+          if (monitor) {
+            // The bot stays logged in, idle if need be, until the host stops it.
+            await new Promise((resolve) => {
+              if (stop.signal.aborted) resolve();
+              else stop.signal.addEventListener('abort', resolve, { once: true });
+            });
+            await runner.stop('bot').catch(() => {});
+          } else await done;
           clearInterval(keepalive);
           const logout = await session.requestLogout(AbortSignal.timeout(5000));
           notify('event', { type: 'session', name: 'logout', details: { status: logout.status } });
@@ -218,6 +244,7 @@ export async function runFormalClient({
         } finally {
           running = false;
           notify('setControl', null);
+          notify('setScriptControl', null);
           clearInterval(keepalive);
           clearInterval(positionPoll);
           session?.close();

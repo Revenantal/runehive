@@ -6,9 +6,11 @@ Import `createHeadlessMonitor` from `@runehive/headless-monitor`. This is an exp
 
 Creates an in-memory monitor with no characters. The required `now` function supplies nonnegative finite millisecond timestamps; the host owns the clock. It does not listen, start a character, or connect to the game. The shared host owns its HTTP listener and supervised character tasks.
 
-## `runCharacter({ id, label, script }, run)`
+## `runCharacter({ id, label, script, scriptChoices? }, run)`
 
 Registers a character immediately, publishes a snapshot, invokes the host callback with a scoped publisher, and retains its last run, marked stopped, when the callback settles, whether it succeeds or fails. The returned promise preserves the callback's value or error. The callback must span the **whole** character lifetime, including startup and cleanup; launching a detached task would make it disappear prematurely. The host must supervise task failures and actually stop its game session separately.
+
+`scriptChoices` optionally lists up to 32 script names (each nonblank, at most 200 characters) that the page offers in its picker as `script.choices`. The monitor package only displays them; the host decides what choosing one does.
 
 `id` is a non-secret, unique identifier of 1–100 ASCII letters, digits, underscores or hyphens. `label` is nonblank and at most 100 characters. `script.name` and `script.source` must be nonblank and at most 200 and 65,536 characters, respectively. The host supplies the source of the trusted script; it is displayed as text, not executed. Duplicate IDs, invalid values, a closed monitor, or more than eight concurrent characters are rejected. A stopped character's publisher rejects further updates, including after its ID is reused.
 
@@ -37,6 +39,10 @@ The host marks the viewer available after installing a complete replay source, o
 ## Character publisher `setStep(text)`
 
 Publishes the script's current step in the snapshot (`script.step`). The page does not display it as a current step; each update also produces a `script`/`step` event. Text must be nonblank and no more than 500 characters or it throws `INVALID_MONITOR_TEXT`. It is displayed literally and never executed.
+
+## Character publisher `setScript(script | null)`
+
+Shows the script now running, with its `name` and `source` (same limits as `runCharacter`), or `null` once it stops, when the name and source are empty and the page shows "No script running". The source is resent to viewers because its hash changes.
 
 ## Character publisher `event(input)` and `record(text, level?)`
 

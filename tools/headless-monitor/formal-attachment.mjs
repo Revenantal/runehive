@@ -9,13 +9,38 @@ import { attachAssetWebSocket } from './asset-websocket.mjs';
 import { attachViewerControl } from './viewer-control.mjs';
 import { createViewerResources } from './viewer-resources.mjs';
 
-/** Attaches a read-only viewer to one formal host-owned session. */
+/** Largest script request the monitor reads; real ones are under a hundred bytes. */
+const maxScriptRequestBytes = 512;
+
+/** True when a browser page from another origin is making this request. */
+function crossOrigin(request) {
+  const origin = request.headers.origin;
+  if (origin === undefined) return false;
+  return (
+    origin !== `http://${request.headers.host}` && origin !== `https://${request.headers.host}`
+  );
+}
+
+/** Reads a small request body, or returns null when it is too large. */
+async function readSmallBody(request) {
+  const chunks = [];
+  let total = 0;
+  for await (const chunk of request) {
+    total += chunk.length;
+    if (total > maxScriptRequestBytes) return null;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+/** Attaches a viewer to one formal host-owned session. */
 export async function startFormalAttachment({
   sourceUrl,
   characterLabel = 'Character 1',
   gameHost,
   bind = '127.0.0.1',
   port = 4310,
+  scriptChoices = [],
 }) {
   if (!/^[A-Za-z0-9.:-]{1,253}$/.test(bind) || !Number.isInteger(port) || port < 0 || port > 65535)
     throw new Error('INVALID_MONITOR_ADDRESS');
@@ -25,8 +50,49 @@ export async function startFormalAttachment({
     throw new Error('INVALID_MONITOR_SCRIPT');
   const monitor = createHeadlessMonitor({ now: () => Date.now() });
   let viewerResources;
+  let scriptControl = null;
+  /** Handles a viewer's request to start or stop one of the fixed sample scripts. */
+  async function handleScriptRequest(request, response) {
+    response.setHeader('Cache-Control', 'no-store');
+    const reply = (status, body = {}) => {
+      response.writeHead(status, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify(body));
+    };
+    if (request.method !== 'POST') return reply(405, { error: 'POST only' });
+    if (
+      crossOrigin(request) ||
+      !String(request.headers['content-type']).startsWith('application/json')
+    )
+      return reply(403, { error: 'refused' });
+    if (!scriptControl) return reply(503, { error: 'no session to control' });
+    let message;
+    try {
+      const text = await readSmallBody(request);
+      if (text === null) return reply(413, { error: 'too large' });
+      message = JSON.parse(text);
+    } catch {
+      return reply(400, { error: 'invalid request' });
+    }
+    const valid =
+      message !== null &&
+      typeof message === 'object' &&
+      ((message.action === 'start' && scriptChoices.includes(message.script)) ||
+        message.action === 'stop');
+    if (!valid) return reply(400, { error: 'unknown action or script' });
+    try {
+      await scriptControl(message.action, message.script);
+      return reply(200, { ok: true });
+    } catch {
+      return reply(500, { error: 'the script did not change' });
+    }
+  }
   const server = createServer((request, response) => {
-    if (viewerResources?.accepts(request.url)) {
+    if (request.url === '/script') {
+      void handleScriptRequest(request, response).catch(() => {
+        if (!response.headersSent) response.writeHead(500);
+        response.end();
+      });
+    } else if (viewerResources?.accepts(request.url)) {
       void viewerResources.handle(request, response).catch(() => {
         if (!response.headersSent) response.writeHead(500);
         response.destroy();
@@ -54,7 +120,7 @@ export async function startFormalAttachment({
     finish = resolve;
   });
   const task = monitor.runCharacter(
-    { id: 'character-1', label: characterLabel, script: { name, source } },
+    { id: 'character-1', label: characterLabel, script: { name, source }, scriptChoices },
     async (character) => {
       publisher = character;
       character.setSession('connecting');
@@ -120,6 +186,14 @@ export async function startFormalAttachment({
     },
     /** Supplies the session's human-input writer; pass null when the session ends. */
     setControl: (writer) => control.setForward(writer),
+    /** Supplies the handler for viewer start and stop requests; pass null when the session ends. */
+    setScriptControl: (handler) => {
+      scriptControl = handler;
+    },
+    /** Shows the running script, or null once it stops. */
+    setScript: (script) => {
+      if (running) publisher.setScript(script);
+    },
     /** Displays optional host-provided progress. */
     setStep: (step) => {
       if (running) publisher.setStep(step);

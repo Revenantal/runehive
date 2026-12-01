@@ -1,0 +1,137 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createScriptRunner } from '../../tools/headless-client/script-runner.mjs';
+import { loadSampleScript, scriptNames } from '../../tools/headless-client/script-catalogue.mjs';
+
+/** A script that records its lifecycle and ends when aborted. */
+function fakeScripts(log, { ignoreAbort = false } = {}) {
+  return async (name) => {
+    if (name === 'missing.mjs') throw new Error('UNKNOWN_SCRIPT');
+    return {
+      source: `// ${name}\n`,
+      run: async (_player, signal) => {
+        log.push(`run:${name}`);
+        if (ignoreAbort) return new Promise(() => {});
+        await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+        log.push(`aborted:${name}`);
+      },
+    };
+  };
+}
+function setup(options = {}) {
+  const log = [];
+  const notes = [];
+  const parent = new AbortController();
+  const runner = createScriptRunner({
+    player: {},
+    load: fakeScripts(log, options),
+    notify: (method, value) => notes.push([method, value]),
+    signal: parent.signal,
+    graceMs: options.graceMs,
+  });
+  return { runner, log, notes, parent };
+}
+const names = (notes) =>
+  notes.filter(([m]) => m === 'event').map(([, e]) => `${e.source}:${e.name}:${e.details.script}`);
+
+test('starting a script shows it and records who asked', async () => {
+  const { runner, notes } = setup();
+  await runner.start('walk.mjs', 'viewer');
+  assert.equal(runner.running(), 'walk.mjs');
+  assert.deepEqual(notes[0], ['setScript', { name: 'walk.mjs', source: '// walk.mjs\n' }]);
+  assert.deepEqual(names(notes), ['viewer:script-started:walk.mjs']);
+  await runner.stop('viewer');
+});
+
+test('stopping aborts the script, clears it and leaves nothing running', async () => {
+  const { runner, log, notes } = setup();
+  await runner.start('walk.mjs', 'bot');
+  assert.equal(await runner.stop('viewer'), true);
+  assert.deepEqual(log, ['run:walk.mjs', 'aborted:walk.mjs']);
+  assert.equal(runner.running(), null);
+  assert.deepEqual(notes.filter(([m]) => m === 'setScript').at(-1), ['setScript', null]);
+  assert.ok(names(notes).includes('viewer:script-stopped:walk.mjs'));
+  assert.equal(await runner.stop('viewer'), false);
+});
+
+test('switching stops the old script fully before the new one starts', async () => {
+  const { runner, log, notes } = setup();
+  await runner.start('walk.mjs', 'bot');
+  await runner.start('tree.mjs', 'viewer');
+  assert.deepEqual(log, ['run:walk.mjs', 'aborted:walk.mjs', 'run:tree.mjs']);
+  assert.deepEqual(
+    names(notes).filter((n) => n.includes('stopped') || n.includes('started')),
+    [
+      'bot:script-started:walk.mjs',
+      'viewer:script-stopped:walk.mjs',
+      'viewer:script-started:tree.mjs',
+    ],
+  );
+  await runner.stop('bot');
+});
+
+test('overlapping requests are handled one after another', async () => {
+  const { runner, log } = setup();
+  await Promise.all([runner.start('walk.mjs'), runner.start('tree.mjs'), runner.stop()]);
+  assert.deepEqual(log, ['run:walk.mjs', 'aborted:walk.mjs', 'run:tree.mjs', 'aborted:tree.mjs']);
+  assert.equal(runner.running(), null);
+});
+
+test('a script that returns or throws is reported and clears the display', async () => {
+  const notes = [];
+  const runner = createScriptRunner({
+    player: {},
+    load: async (name) => ({
+      source: '// x\n',
+      run: async () => {
+        if (name === 'tree.mjs') throw new Error('boom');
+      },
+    }),
+    notify: (m, v) => notes.push([m, v]),
+    signal: new AbortController().signal,
+  });
+  await (
+    await runner.start('walk.mjs')
+  ).done;
+  await (
+    await runner.start('tree.mjs')
+  ).done;
+  assert.ok(names(notes).includes('bot:script-ended:walk.mjs'));
+  assert.ok(names(notes).includes('bot:script-failed:tree.mjs'));
+  assert.equal(runner.running(), null);
+});
+
+test('an unknown script is refused and the running one is not disturbed', async () => {
+  const { runner, log } = setup();
+  await runner.start('walk.mjs');
+  await assert.rejects(runner.start('missing.mjs', 'viewer'), /UNKNOWN_SCRIPT/);
+  assert.equal(runner.running(), null, 'the old script was stopped before the load failed');
+  assert.deepEqual(log, ['run:walk.mjs', 'aborted:walk.mjs']);
+});
+
+test('a script that ignores its stop signal blocks further starts instead of running two', async () => {
+  const { runner, log, notes } = setup({ ignoreAbort: true, graceMs: 20 });
+  await runner.start('walk.mjs');
+  await assert.rejects(runner.stop(), /SCRIPT_DID_NOT_STOP/);
+  await assert.rejects(runner.start('tree.mjs'), /SCRIPT_DID_NOT_STOP/);
+  assert.deepEqual(log, ['run:walk.mjs']);
+  assert.ok(names(notes).includes('bot:script-stop-timeout:walk.mjs'));
+});
+
+test('stopping the whole bot aborts the running script', async () => {
+  const { runner, log, parent } = setup();
+  await runner.start('walk.mjs');
+  parent.abort();
+  await runner.stop();
+  assert.deepEqual(log, ['run:walk.mjs', 'aborted:walk.mjs']);
+});
+
+test('only committed sample scripts load', async () => {
+  for (const name of scriptNames) {
+    const loaded = await loadSampleScript(name);
+    assert.equal(typeof loaded.run, 'function');
+    assert.ok(loaded.source.length > 0);
+  }
+  for (const bad of ['../run.mjs', 'run.mjs', '', 'walk.mjs/../x', 5, undefined])
+    await assert.rejects(loadSampleScript(bad), /UNKNOWN_SCRIPT/);
+});

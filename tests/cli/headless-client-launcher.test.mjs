@@ -7,7 +7,7 @@ import { parseBotArguments } from '../../tools/headless-client/bot-arguments.mjs
 /** Supplies a synthetic host without connecting to a game server. */
 function fixture(attachment) {
   const calls = [];
-  const player = { position: () => ({ status: 'unknown' }) };
+  const player = { position: () => ({ status: 'known', tile: { x: 1, z: 2, level: 0 } }) };
   const base = { close: () => calls.push('transport-close') };
   const wrapped = { close: () => calls.push('wrapped-close') };
   const session = {
@@ -18,6 +18,8 @@ function fixture(attachment) {
     },
     close: () => calls.push('session-close'),
     keepAlive: async () => {},
+    prepareWalking: async () => ({ status: 'ready' }),
+    drainEvidence: () => [],
     sendHumanInput: async (packets) => {
       calls.push(`human-input:${packets.length}`);
       return { status: 'sent' };
@@ -44,6 +46,8 @@ function fixture(attachment) {
       assert.deepEqual(given.position(), player.position());
       assert.ok(signal instanceof AbortSignal);
       calls.push('script');
+      // A monitored bot stays logged in until the host stops it, as an interrupt would.
+      process.emit('SIGINT');
     },
     startAttachment: async () => {
       calls.push('attach');
@@ -125,6 +129,8 @@ test('observer update and cleanup errors do not change the bot outcome', async (
       throw new Error('viewer failed');
     },
     setStep: () => {},
+    setScript: () => {},
+    setScriptControl: () => {},
     record: () => {},
     event: () => {},
     setSession: () => {},
@@ -234,6 +240,8 @@ test('the monitor receives the session writer for viewers and loses it when the 
     connected: () => {},
     setPosition: () => {},
     setStep: () => {},
+    setScript: () => {},
+    setScriptControl: () => {},
     record: () => {},
     event: () => {},
     setSession: () => {},
@@ -248,6 +256,7 @@ test('the monitor receives the session writer for viewers and loses it when the 
     assert.deepEqual(await writer([{ opcode: 51, payload: new Uint8Array(0) }]), {
       status: 'sent',
     });
+    process.emit('SIGINT');
   };
   await runFormalClient({ monitorEnabled: true, env: {}, services });
   assert.ok(calls.includes('control-on'));

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { run } from '../../tools/headless-client/walk-loop.mjs';
+import { run } from '../../tools/headless-client/scripts/walk-loop.mjs';
 
 test('walk loop uses north and exact origin and stops on uncertainty', async () => {
   const destinations = [];

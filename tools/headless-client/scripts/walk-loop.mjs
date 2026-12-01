@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { run as idle } from './observe-position.mjs';
+import { run as idle } from './idle.mjs';
 
 /** Walks two tiles north and back only while each arrival is confirmed. */
 export async function run(player, signal) {

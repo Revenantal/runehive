@@ -1,1 +1,1 @@
-export { run } from '../headless-client/observe-position.mjs';
+export { run } from '../headless-client/scripts/idle.mjs';

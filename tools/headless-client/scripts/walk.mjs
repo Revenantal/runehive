@@ -1,4 +1,4 @@
-import { run as observePosition } from './observe-position.mjs';
+import { run as observePosition } from './idle.mjs';
 
 const distance = 3;
 const directions = [

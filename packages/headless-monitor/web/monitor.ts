@@ -28,6 +28,7 @@ type RunView = {
   scriptName: string;
   hash: string;
   source: string;
+  choices: string[];
   events: MonitorEvent[];
 };
 
@@ -78,6 +79,11 @@ const session = element('#session');
 const position = element('#position');
 const refreshRate = element('#refresh-rate');
 const scriptName = element('#script-name');
+const scriptControls = element('#script-controls');
+const scriptChoice = document.querySelector<HTMLSelectElement>('#script-choice');
+const scriptStart = document.querySelector<HTMLButtonElement>('#script-start');
+const scriptStop = document.querySelector<HTMLButtonElement>('#script-stop');
+const scriptStatus = element('#script-status');
 const source = element('#source');
 const lineNumbers = element('#line-numbers');
 const sourceScroll = element('#source-scroll');
@@ -96,6 +102,8 @@ let viewerRun = '';
 let fpsTimeout: ReturnType<typeof setTimeout> | undefined;
 let renderedEventsKey = '';
 let renderedSource = '';
+let renderedChoices = '';
+let scriptRequestBusy = false;
 // Position events fire on every movement, so they start hidden; every type can be toggled.
 const hiddenTypes = new Set<string>(['position']);
 const hiddenLevels = new Set<string>();
@@ -187,6 +195,8 @@ function applyState(value: Record<string, unknown>): boolean {
     else return false;
     const checkedLast = item.lastKnown === null ? null : readTile(item.lastKnown);
     if (item.lastKnown !== null && !checkedLast) return false;
+    const choices = Array.isArray(script.choices) ? script.choices : [];
+    if (choices.length > 32 || choices.some((choice) => typeof choice !== 'string')) return false;
     const key = `${item.id}#${item.run}`;
     const previous = runs.get(key);
     parsed.push({
@@ -202,6 +212,7 @@ function applyState(value: Record<string, unknown>): boolean {
       scriptName: script.name,
       hash: script.hash,
       source: typeof script.source === 'string' ? script.source : (previous?.source ?? ''),
+      choices: choices,
       events: previous?.events ?? [],
     });
     seen.push(key);
@@ -212,6 +223,53 @@ function applyState(value: Record<string, unknown>): boolean {
   viewerCount.textContent = String(value.viewerCount);
   return true;
 }
+/** Shows the sample-script picker, enabled only while the selected run's session is active. */
+function renderScriptControls(character: RunView | undefined): void {
+  if (!scriptChoice || !scriptStart || !scriptStop) return;
+  const choices = character?.choices ?? [];
+  scriptControls.hidden = choices.length === 0;
+  const key = `${selected}:${choices.join('|')}`;
+  if (renderedChoices !== key) {
+    renderedChoices = key;
+    scriptChoice.replaceChildren(
+      ...choices.map((choice) => {
+        const option = document.createElement('option');
+        option.value = choice;
+        option.textContent = choice;
+        return option;
+      }),
+    );
+    if (character?.scriptName && choices.includes(character.scriptName))
+      scriptChoice.value = character.scriptName;
+  }
+  const live = character !== undefined && !character.stopped && character.session === 'active';
+  scriptChoice.disabled = !live || scriptRequestBusy;
+  scriptStart.disabled = !live || scriptRequestBusy;
+  scriptStop.disabled = !live || scriptRequestBusy || !character?.scriptName;
+}
+/** Asks the host to start or stop a fixed sample script; the stream shows the result. */
+async function requestScript(body: { action: 'start'; script: string } | { action: 'stop' }) {
+  scriptRequestBusy = true;
+  scriptStatus.textContent = body.action === 'start' ? 'Starting…' : 'Stopping…';
+  render();
+  try {
+    const response = await fetch('/script', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    scriptStatus.textContent = response.ok ? '' : 'The script did not change';
+  } catch {
+    scriptStatus.textContent = 'The script did not change';
+  } finally {
+    scriptRequestBusy = false;
+    render();
+  }
+}
+scriptStart?.addEventListener('click', () => {
+  if (scriptChoice?.value) void requestScript({ action: 'start', script: scriptChoice.value });
+});
+scriptStop?.addEventListener('click', () => void requestScript({ action: 'stop' }));
 /** Applies one `events` message by appending only events this page has not seen. */
 function applyEvents(value: Record<string, unknown>): boolean {
   if (
@@ -405,7 +463,8 @@ function render(): void {
     : 'Unknown';
   position.dataset.state = character?.position.status ?? 'unknown';
   if (!available) refreshRate.textContent = '—';
-  scriptName.textContent = character?.scriptName ?? '—';
+  scriptName.textContent = character?.scriptName || '—';
+  renderScriptControls(character);
   const sourceText = character?.source || 'No script running';
   if (renderedSource !== `${selected}:${character?.hash}:${sourceText.length}`) {
     renderedSource = `${selected}:${character?.hash}:${sourceText.length}`;
