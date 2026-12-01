@@ -2,77 +2,70 @@
 
 Autonomous AI agents that learn to play a RuneScape world by playing it.
 
-Runehive runs on a privately hosted [LostCity](https://github.com/LostCityRS) server, targeting historical **Revision 274**. Agents log in as ordinary players and discover the world through play, without a preloaded world map or wiki knowledge. A web app is planned to show what they do and why.
+Runehive runs on a privately hosted [LostCity](https://github.com/LostCityRS) server, targeting historical **Revision 274**. Agents log in as ordinary players and discover the world through play, without a preloaded world map or wiki knowledge. A web Control Center is planned to show what they do and why.
 
-> **Status:** Early development. The headless client can log in and observe position, and an experimental read-only Character Monitor can mirror its game view. Autonomous play, public movement and the full Control Center are not implemented yet. The planning docs describe intent, not a final spec.
+> **Status:** Early development. A headless client can log in, observe, walk and chop trees, and a Character Monitor shows its live game view in your browser. Autonomous play and the Control Center are not built yet. The planning docs describe intent, not a final spec. See [project goals](docs/project-goals.md) and the [architecture](docs/system/architecture.md).
 
-## What it is
+## Quick setup
 
-A learning and systems-design project. Agents play as ordinary players with the same rules as humans, discover how the game works instead of being told, and share what they find. Their goals, decisions, and discoveries are visible in the web app. See [project goals and constraints](docs/project-goals.md) for the full list of goals and non-goals.
-
-## How it works
-
-Each agent plans on three timescales:
-
-| Layer | Question | Timescale |
-|---|---|---|
-| **Goal** | What am I working toward? | Hours to days |
-| **Approach** | What should I try next? | Minutes to hours |
-| **Execution** | How do I carry it out? | Game ticks to minutes |
-
-The main pieces, all TypeScript:
-
-- **Headless client:** a client that connects to LostCity like a normal player.
-- **Agent Runtime:** the three layers, plus Discovery Memory and Event History in SQLite.
-- **Control Center:** a React and Vite web app for watching agents and browsing discoveries.
-- **LostCity:** an unmodified upstream Revision 274 server, kept outside this codebase.
-
-See the [architecture](docs/system/architecture.md) for the full picture.
-
-## Getting started
-
-Setup steps are being written as the milestones land. The repo can fetch the pinned LostCity sources into a Git-ignored `lostcity/` folder and run the local world. This needs Node.js 24 or newer and Git:
+Requires Node.js 24 or newer and Git.
 
 ```sh
-npm install
-npm run runehive -- init   # fetch the pinned LostCity sources
-npm run runehive -- status # check the existing server before starting
-npm start                  # only if stopped; starts services in the background
-npm stop                   # stop all services cleanly
+npm install                # dev tooling and Git hooks
+npm run runehive -- init   # fetch the pinned LostCity sources into lostcity/
+npm run runehive -- status # check the existing server first
+npm start                  # only if status says "stopped"
 ```
 
-Open the printed URL (normally http://localhost:8888/rs2.cgi) to play. Run only **one LostCity server** at a time; if status says `remote`, use the existing server rather than starting another. See [local development](docs/guides/local-development.md) for details.
+Open http://localhost:8888/rs2.cgi to play. Run only **one LostCity server** at a time; if status reports `remote`, use that server instead. See [local development](docs/guides/local-development.md).
 
-## Run a headless bot
+## Helpful commands
 
-With the existing game server running and permission to use a clean ordinary-player account, start the trusted walking-loop bot (this performs real movement):
+| Command                              | What it does                                         |
+| ------------------------------------ | ---------------------------------------------------- |
+| `npm run runehive -- status`         | Show whether the LostCity server is running          |
+| `npm start` / `npm stop`             | Start or stop local services in the background       |
+| `npm run bot`                        | Run the headless client (see below)                  |
+| `npm run bot -- --monitor`           | Run it with the Character Monitor on port 4310       |
+| `npm run experiment:monitor:demo`    | Preview the monitor with synthetic data, no server   |
+| `npm test`                           | Run the automated suite (no server or credentials)   |
+| `npm run check`                      | Lint, format, typecheck and test; required to commit |
+| `npm run docs:sync`                  | Regenerate status charts from front matter           |
+
+## Packages
+
+### Headless client: `packages/headless-client`
+
+A TypeScript client that connects to LostCity like any ordinary player. Short scripts perceive and act through a small documented API: `position()`, opt-in `walkTo()`, and `nearbyLocations()` with `interact()`. The host owns credentials and lifecycle, and uncertain outcomes are reported as `unknown` rather than guessed. Docs: [package README](packages/headless-client/README.md).
 
 ```sh
-npm run bot
+npm run bot                    # default: walk two tiles north and back, repeatedly
+npm run bot -- --idle          # observe only, no movement
+npm run bot -- --walk          # one short walk, then observe
+npm run bot -- --tree          # one chop on the nearest tree (real game action)
 ```
 
-The host opens one normal game session and repeatedly walks two tiles north and back, pausing two seconds after each confirmed arrival. If a leg is refused or uncertain, it stops issuing movement and remains idle. Use `npm run bot -- --idle` for observation without movement. Add `--walk` (`npm run bot -- --walk`) to make it walk once to a nearby tile (three tiles north, east, south or west, whichever the bot can plan) and then keep observing; only run that with an account you are happy to move. Add `--tree` instead (`npm run bot -- --tree`) to make it try one chop on the nearest nearby tree and report the evidence it observes; this performs a real game action, so use a disposable account. If no account is supplied, the host generates a disposable name and password in memory; the server must permit ordinary auto-registration, which creates a normal persistent account. To use an existing account, configure `RUNEHIVE_EXPERIMENT_ACCOUNT` and, if different from the account name, `RUNEHIVE_EXPERIMENT_PASSWORD` in the host environment. Keep credentials out of script source, logs and shared configuration.
+These perform real movement, so use a disposable account. Without one configured, the host generates a name and password in memory (the server must allow auto-registration). To use an existing account set `RUNEHIVE_EXPERIMENT_ACCOUNT` and, if different, `RUNEHIVE_EXPERIMENT_PASSWORD`. Set `RUNEHIVE_EXPERIMENT_HOST` when the server is on another machine; it needs ports 8888 (web/cache) and 43594 (game). Ctrl-C requests logout, though an unconfirmed result is not proof the character logged out.
 
-By default the bot connects to `127.0.0.1`. When the server is on another machine or network, set `RUNEHIVE_EXPERIMENT_HOST` to its reachable address. The bot needs the ordinary web/cache service on port 8888 and game service on port 43594. Ctrl-C requests logout; an unconfirmed outcome is not proof that the character has logged out.
+### Character Monitor: `packages/headless-monitor`
 
-## Watch with the Character Monitor
-
-Add `--monitor` when starting the same bot:
+A developer tool that shows what the bot is doing: the live game view, the running script with syntax colors, position, and a filterable event table. Each viewer's browser runs the pinned graphical client against a replay of the bot's single session, so no Chromium is needed on the host and the toolbar FPS is the client's own. Docs: [package README](packages/headless-monitor/README.md) and [API](packages/headless-monitor/docs/api.md).
 
 ```sh
-npm run bot -- --monitor
+npm run bot -- --monitor       # then open http://127.0.0.1:4310/
+npm run experiment:monitor:demo
 ```
 
-Open **http://127.0.0.1:4310/** on the machine running the bot. The experimental monitor shows the character's game view, current script, position and recent events. It is read-only: viewer game actions are discarded, and the monitor mirrors the existing session rather than creating a second login. The FPS value is the graphical client's own estimate in your browser. If replay becomes unavailable, the bot continues without a game view.
+The monitor is read-only for now: viewer game actions are discarded. It has **no authentication or HTTPS** and exposes the account name (and the password if they match), script source, chat and position to anyone who can reach it. Keep it on loopback or a trusted private tunnel; if the bot runs in an isolated workspace, forward port 4310 privately.
 
-Each viewer runs the pinned graphical client in their browser; no Chromium installation is needed on the bot host. The browser receives rekeyed player-visible packets and ordinary client assets. The monitor has **no authentication or HTTPS** and can expose account name, script source, chat, position and other sensitive game information. If the account name equals its password, the password is exposed too. Keep it on loopback or use a trusted private tunnel. If the bot runs in an isolated workspace, its `127.0.0.1` is not necessarily your browser's machine; forward the port privately from that workspace. `npm run experiment:monitor` is a compatibility alias for the monitored bot command. For a preview without a game session, use `npm run experiment:monitor:demo`.
+### Agent runtime: `packages/agent-runtime`
 
-The launcher runs one built-in script (the default walking loop, idle observation with `--idle`, a single short walk with `--walk`, or one tree interaction with `--tree`), not arbitrary bots. See the [headless client](packages/headless-client/README.md) and [Character Monitor](packages/headless-monitor/README.md) for API contracts, configuration and limitations.
+Reserved for the goal, approach and execution layers, plus Discovery Memory. Not implemented yet.
 
 ## Documentation
 
-- [Documentation index](docs/README.md): roadmap, milestone briefs, system docs, and guides.
-- [Project goals and constraints](docs/project-goals.md): goals, non-goals, and the Revision 274 completeness requirement.
-- [Roadmap](docs/roadmap.md): the milestones, success scenarios, and open questions.
-- [Local development](docs/guides/local-development.md): prerequisites and troubleshooting.
-- [AGENTS.md](AGENTS.md): instructions for AI coding agents working in this repo.
+- [Documentation index](docs/README.md): roadmap, milestone briefs, system docs and guides.
+- [Project goals and constraints](docs/project-goals.md)
+- [Roadmap](docs/roadmap.md)
+- [Local development](docs/guides/local-development.md)
+- [AGENTS.md](AGENTS.md): instructions for AI coding agents working here.
