@@ -9,7 +9,7 @@ export const botUsage = (command) =>
 export async function runBotCommand(args, command, { run = runFormalClient } = {}) {
   if (args.length === 1 && args[0] === '--help') {
     console.log(
-      `${botUsage(command)}\nRuns a two-tile north-and-back walking loop by default, with a two-second pause after each arrival. Use --idle for observation only, --walk for one nearby walk, or --tree for one tree interaction. Add --dev (or --monitor) to open the Character Monitor on port 4310; anyone who can reach it can view and control the character. --debug enables opt-in line tracing and exposes bounded script variables to monitor viewers; it can slow scripts considerably and requires the monitor. --dev-grants separately enables debug-only item grants using separate host credentials.`,
+      `${botUsage(command)}\nRuns a two-tile walk-and-back loop (north, or south near a zone edge) by default, with a two-second pause after each arrival. Use --idle for observation only, --walk for one nearby walk, or --tree for one tree interaction. Add --dev (or --monitor) to open the Character Monitor on port 4310; anyone who can reach it can view and control the character. --debug enables opt-in line tracing and exposes bounded script variables to monitor viewers; it can slow scripts considerably and requires the monitor. --dev-grants separately enables debug-only item grants using separate host credentials.`,
     );
     return 0;
   }

@@ -40,7 +40,7 @@ Open http://localhost:8888/rs2.cgi to play. Run only **one LostCity server** at 
 A TypeScript client that connects to LostCity like any ordinary player. Short scripts perceive and act through a small documented API: `position()`, opt-in `walkTo()`, and `nearbyLocations()` with `interact()`. The host owns credentials and lifecycle, and uncertain outcomes are reported as `unknown` rather than guessed. Docs: [package README](packages/headless-client/README.md).
 
 ```sh
-npm run bot                    # default: walk two tiles north and back, repeatedly
+npm run bot                    # default: walk two tiles away (north, or south at a zone edge) and back
 npm run bot -- --idle          # observe only, no movement
 npm run bot -- --walk          # one short walk, then observe
 npm run bot -- --tree          # one chop on the nearest tree (real game action)

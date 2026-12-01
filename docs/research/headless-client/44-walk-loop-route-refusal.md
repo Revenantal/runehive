@@ -27,3 +27,11 @@ Distinguish static and dynamic collision from unavailable coverage using narrowl
 On 2026-12-01 a viewer click was forwarded while the walk loop's walk to `(3221, 3220)` was in flight (request sent at 21:27:24.850, click forwarded at 21:27:26.185). The monitor recorded that walk as `unknown / human-input-observed` with `requestSent: true`; the character was then observed moving to `(3222, 3222)` and `(3223, 3223)`, tiles the script had not requested. Two seconds later the loop sent a new walk, which was planned from the newly observed position and completed with `arrival-observed`, as did the following walk. The interrupted walk was never reported as completed.
 
 This confirms the human-interruption rule for one walk. It does not show that the server accepted either click, and it does not cover interactions, which remain gated. A scene change during a walk (`observation-invalidated`) was also seen live, followed by a successful walk, before the click test.
+
+## Cause of a later refusal: walking is limited to the character's own zone
+
+After a restart on 2026-12-01 the loop refused every outward walk with `no-route-in-scene` (nothing sent) while its return request reported `already-observed-at-destination`. The character was at `(3221, 3222)` and the loop's far tile was `(3221, 3224)`. The map cache, built with the same static grid code, showed an open straight path between them, so the refusal was not a wall.
+
+`buildCandidateScene` marks every tile outside the character's current 8×8 zone (`centerZone`) as blocked. A zone spans rows `z % 8` of 0 to 7, and `3222 % 8` is 6, so two tiles north falls in the next zone and no route exists in the model. Earlier walks between `z = 3220` and `3222` stayed inside one zone and worked. This is a deliberately conservative coverage limit, not a defect in the gate, and it is the likely reason the loop failed whenever the bot logged in near a zone's northern edge.
+
+The sample walk loop now goes north unless that would leave the zone and south otherwise. This is a sample-level workaround; widening the trusted area to neighbouring zones needs its own scene-coverage work and is not part of it. The earlier same-tile refusal at `(2967, 3378)` is not explained by this, because both tiles there were in one zone.
