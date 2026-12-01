@@ -27,6 +27,7 @@ Open http://localhost:8888/rs2.cgi to play. Run only **one LostCity server** at 
 | `npm start` / `npm stop`             | Start or stop local services in the background       |
 | `npm run bot`                        | Run the headless client (see below)                  |
 | `npm run bot -- --monitor`           | Run it with the Character Monitor on port 4310       |
+| `npm run runehive -- bot [--monitor]`| Same bot, through the `runehive` command             |
 | `npm run experiment:monitor:demo`    | Preview the monitor with synthetic data, no server   |
 | `npm test`                           | Run the automated suite (no server or credentials)   |
 | `npm run check`                      | Lint, format, typecheck and test; required to commit |
@@ -56,7 +57,7 @@ npm run bot -- --monitor       # then open http://127.0.0.1:4310/
 npm run experiment:monitor:demo
 ```
 
-The monitor is read-only for now: viewer game actions are discarded. It has **no authentication or HTTPS** and exposes the account name (and the password if they match), script source, chat and position to anyone who can reach it. Keep it on loopback or a trusted private tunnel; if the bot runs in an isolated workspace, forward port 4310 privately.
+**Anyone who can reach the monitor can view and control the character**: clicks and keys in a viewer's game view act through the bot's session (the monitor prints this notice at start). It has **no authentication or HTTPS** and exposes the account name (and the password if they match), script source, chat and position. Human input appears as `human-input` events and makes any pending bot action `unknown`. Keep it on loopback or a trusted private tunnel; if the bot runs in an isolated workspace, forward port 4310 privately.
 
 ### Agent runtime: `packages/agent-runtime`
 

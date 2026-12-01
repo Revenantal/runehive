@@ -55,3 +55,5 @@ What gets easier, what gets harder, and what we must now do.
 | [0011. Walking uses last-observed evidence](0011-latest-observed-walking.md) | Accepted |
 | [0012. Public walking is bounded, same-region and last-observed](0012-bounded-same-region-walking.md) | Accepted |
 | [0013. Location interaction is opt-in, observed and one at a time](0013-bounded-location-interaction.md) | Accepted |
+| [0014. The monitor runs the game client in each viewer's browser and lets viewers act](0014-viewer-side-client-and-shared-control.md) | Accepted |
+| [0015. Use `ws` for the monitor's WebSocket endpoints](0015-websocket-dependency.md) | Accepted |

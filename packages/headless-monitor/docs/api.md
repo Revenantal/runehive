@@ -40,10 +40,14 @@ Publishes the script's current step in the snapshot (`script.step`). The page do
 
 ## Character publisher `event(input)` and `record(text, level?)`
 
-`event` accepts a type (`session`, `position`, `movement`, `interaction`, `message`, `experience`, `inventory`, `script`, `renderer`, or `error`), a nonblank name of at most 500 characters, optional scalar details, and an optional level (`info`, `success`, `warning`, or `error`). Details contain at most 12 short identifier keys with string, finite number or boolean values; strings are limited to 500 characters. The host must sanitize all fields. `record` remains a compatibility shortcut for a `script` event whose name is the supplied text. Each event receives a per-run sequence and the injected monitor-clock time, not a game tick or independent verification of an outcome. Older events beyond 2,000 are discarded and counted.
+`event` accepts a type (`session`, `position`, `movement`, `interaction`, `message`, `experience`, `inventory`, `script`, `renderer`, `human-input`, or `error`), a nonblank name of at most 500 characters, optional scalar details, and an optional level (`info`, `success`, `warning`, or `error`). Details contain at most 12 short identifier keys with string, finite number or boolean values; strings are limited to 500 characters. The host must sanitize all fields. `record` remains a compatibility shortcut for a `script` event whose name is the supplied text. Each event receives a per-run sequence and the injected monitor-clock time, not a game tick or independent verification of an outcome. Older events beyond 2,000 are discarded and counted.
 
 The table shows local monitor time, newest first, up to 500 matching rows. The Filters drop-down has type and level checkboxes; text terms also filter the retained browser buffer; `-term` excludes matches. Position events are hidden initially. The event count reports matching and retained events and server-side evictions; a matching result beyond the 500-row display limit remains counted but is not shown.
 
 ## `close()`
 
 Ends connected viewer streams and refuses subsequent HTTP requests. It does **not** stop the HTTP server, log out, close a game session, stop a script, or confirm any game action. The host remains responsible for those lifecycles. Active character publishers reject further writes after closure.
+
+## Viewer control (host tool, not part of the package)
+
+`tools/headless-monitor/viewer-control.mjs` adds a `/control` WebSocket (subprotocol `runehive-control`, same origin only) to the monitor's HTTP server. Binary messages carry one viewer client's outgoing bytes in order; a single text message `{"type":"ready"}` says the client has finished the replay. The host decodes the stream with a zero-seed cipher, drops housekeeping and non-intent packets, validates the rest, rate-limits each viewer and calls the writer set with `setForward` (the session's `sendHumanInput`). A framing error or invalid text message closes that viewer. Every outcome is a `human-input` event with bounded details (viewer, packet kinds, counts) and never packet contents. Without a writer every packet is dropped.
