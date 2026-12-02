@@ -84,3 +84,37 @@ test('worker failure and forced termination preserve unknown logout', async () =
   workers[0].emit('exit', 1);
   assert.equal(manager.list()[0].state, 'stopped');
 });
+
+test('a worker crash leaves a pending monitor command unknown and reports exit once', async () => {
+  const worker = new FakeWorker();
+  const seen = [];
+  const manager = createBotManager({
+    launch: () => worker,
+    onMonitorMessage: (bot, message) => seen.push([bot.name, message.type]),
+  });
+  const bot = manager.start(startRequest('Test'), { monitor: true });
+  const pending = manager.monitorCommand('Test', bot.run, { type: 'script', action: 'stop' });
+  worker.emit('exit', 1);
+  await assert.rejects(pending, { message: 'MONITOR_COMMAND_UNKNOWN' });
+  assert.deepEqual(seen, [['Test', 'worker-exit']]);
+  await assert.rejects(manager.monitorCommand('Test', bot.run, {}), {
+    message: 'MONITOR_UNAVAILABLE',
+  });
+});
+
+test('late or forged monitor responses cannot resolve another command', async () => {
+  const worker = new FakeWorker();
+  const manager = createBotManager({ launch: () => worker });
+  const bot = manager.start(startRequest('Test'), { monitor: true });
+  const pending = manager.monitorCommand('Test', bot.run, { type: 'script', action: 'stop' });
+  const real = worker.request.id;
+  worker.emit('message', {
+    type: 'monitor-response',
+    id: '00000000-0000-4000-8000-000000000000',
+    ok: true,
+  });
+  worker.emit('message', { type: 'monitor-response', id: real, ok: false });
+  await assert.rejects(pending, { message: 'MONITOR_COMMAND_FAILED' });
+  worker.emit('message', { type: 'monitor-response', id: real, ok: true });
+  worker.emit('exit', 0);
+});
