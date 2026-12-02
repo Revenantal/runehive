@@ -42,7 +42,7 @@ test('separates read-only player capabilities from host lifecycle and credential
   const result = await openHostSession(socket, inputs, new AbortController().signal);
   assert.equal(result.status, 'accepted');
   const { session } = result;
-  assert.deepEqual(Object.keys(session.player), ['position', 'inventory', 'skills']);
+  assert.deepEqual(Object.keys(session.player), ['position', 'inventory', 'skills', 'messages']);
   assert.deepEqual(session.player.position(), { status: 'unknown' });
   assert.ok(Object.isFrozen(session.player));
   const cipher = new Isaac([51, 52, 53, 54]);

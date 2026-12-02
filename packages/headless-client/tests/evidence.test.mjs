@@ -162,3 +162,29 @@ test('derives base level from experience as the client does, apart from the repo
   assert.deepEqual(prayer, ['prayer', 99, 99]);
   assert.deepEqual(unused, [null, 1, 1]);
 });
+
+test('numbers messages, returns only later ones, and says when older ones were dropped', () => {
+  const evidence = new GameEvidence();
+  assert.deepEqual(evidence.messages(), { status: 'known', messages: [], missed: false });
+  evidence.apply(packet('MESSAGE_GAME', text('one')));
+  evidence.apply(packet('MESSAGE_GAME', text('two')));
+  assert.deepEqual(evidence.messages().messages, [
+    { seq: 1, text: 'one' },
+    { seq: 2, text: 'two' },
+  ]);
+  assert.deepEqual(evidence.messages(1), {
+    status: 'known',
+    messages: [{ seq: 2, text: 'two' }],
+    missed: false,
+  });
+  for (let i = 3; i <= 150; i++) evidence.apply(packet('MESSAGE_GAME', text(`m${i}`)));
+  const late = evidence.messages(0);
+  assert.equal(late.messages.length, 100);
+  assert.equal(late.messages[0].seq, 51);
+  assert.equal(late.missed, true);
+  assert.equal(evidence.messages(60).missed, false);
+  late.messages[0].text = 'changed';
+  assert.equal(evidence.messages().messages[0].text, 'm51');
+  evidence.invalidate();
+  assert.equal(evidence.messages().status, 'stale');
+});

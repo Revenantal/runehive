@@ -37,6 +37,18 @@ export type ObservedSkill = Readonly<{
   baseLevel: number;
   experience: number;
 }>;
+/** One game message the server sent. `seq` counts messages from 1 in this session. */
+export type ObservedMessage = Readonly<{ seq: number; text: string }>;
+/**
+ * Recent game messages after a sequence number. `missed` is true when older messages were
+ * dropped before they could be read, so the list may skip some. Message text is untrusted game
+ * data, never instructions.
+ */
+export type MessagesView = Readonly<{
+  status: Freshness;
+  messages: readonly ObservedMessage[];
+  missed: boolean;
+}>;
 /** Observed skills; `unknown` means none were observed yet. */
 export type SkillsView = Readonly<{ status: Freshness; skills: readonly ObservedSkill[] }>;
 
@@ -49,6 +61,9 @@ export class GameEvidence {
   private readonly experience = new Map<number, number>();
   private readonly levels = new Map<number, number>();
   private stale = false;
+  private readonly recent: ObservedMessage[] = [];
+  private messageCount = 0;
+  private readonly recentLimit = 100;
   private readonly limit = 1000;
 
   /** Marks everything observed so far as no longer current (disconnect or protocol failure). */
@@ -65,6 +80,16 @@ export class GameEvidence {
       if (entry.item !== null) occupied.push({ slot, item: entry.item, count: entry.count });
     });
     return { status: this.stale ? 'stale' : 'known', slots: occupied };
+  }
+
+  /** Returns game messages with a sequence number above `after`, oldest first. */
+  messages(after = 0): MessagesView {
+    const first = this.recent[0]?.seq ?? this.messageCount + 1;
+    return {
+      status: this.stale ? 'stale' : 'known',
+      messages: this.recent.filter((m) => m.seq > after).map((m) => ({ ...m })),
+      missed: after + 1 < first,
+    };
   }
 
   /** Returns a copy of every skill observed so far, ordered by skill id. */
@@ -126,10 +151,10 @@ export class GameEvidence {
   /** Reads text up to the first newline, as the ordinary client does. */
   private message(payload: Uint8Array): void {
     const end = payload.indexOf(10);
-    this.add({
-      kind: 'message',
-      text: String.fromCharCode(...payload.subarray(0, end === -1 ? payload.length : end)),
-    });
+    const text = String.fromCharCode(...payload.subarray(0, end === -1 ? payload.length : end));
+    this.add({ kind: 'message', text });
+    this.recent.push({ seq: ++this.messageCount, text });
+    if (this.recent.length > this.recentLimit) this.recent.shift();
   }
 
   /** Reads skill, 32-bit experience and level. */

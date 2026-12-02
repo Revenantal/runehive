@@ -13,7 +13,7 @@ import { validateHumanPacket } from './protocol/human-input.ts';
 import type { HumanInputPacket } from './protocol/human-input.ts';
 import type { EvidenceEvent } from './state/evidence.ts';
 import { BACKPACK_COMPONENT, WORN_COMPONENT } from './state/evidence.ts';
-import type { ContainerView, SkillsView } from './state/evidence.ts';
+import type { ContainerView, MessagesView, SkillsView } from './state/evidence.ts';
 import type {
   InteractionOutcome,
   NearbyLocation,
@@ -45,6 +45,8 @@ export type PlayerView = Readonly<{
   inventory: () => Readonly<{ backpack: ContainerView; worn: ContainerView }>;
   /** Skill levels and experience last reported by the server, with freshness. */
   skills: () => SkillsView;
+  /** Game messages the server sent after a sequence number (default: all recent ones). */
+  messages: (after?: number) => MessagesView;
   walkTo?: (destination: Tile, signal: AbortSignal) => Promise<WalkOutcome>;
   nearbyLocations?: () => NearbyLocations;
   interact?: (
@@ -81,6 +83,8 @@ export type {
   ContainerView,
   EvidenceEvent,
   Freshness,
+  MessagesView,
+  ObservedMessage,
   ObservedSkill,
   ObservedSlot,
   SkillsView,
@@ -135,6 +139,10 @@ export async function openHostSession(
         worn: internal.evidence.container(WORN_COMPONENT),
       }),
       skills: () => internal.evidence.skills(),
+      messages: (after?: number) =>
+        internal.evidence.messages(
+          typeof after === 'number' && Number.isSafeInteger(after) && after > 0 ? after : 0,
+        ),
       ...(walking
         ? {
             walkTo: async (destination: Tile, deadline: AbortSignal) =>
