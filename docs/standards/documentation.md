@@ -29,3 +29,4 @@
 - Label illustrative values as illustrative.
 - When you add a doc, link it from its folder's owner (docs index, roadmap, or plans index) so the index tests pass.
 - Update the owning doc when behavior or structure changes. Do not leave decisions only in chat.
+- When adding, changing or removing a script-callable capability, update its [implemented API reference](../../packages/headless-client/docs/api/README.md) in the same change. Document its inputs, results, grants, freshness and uncertainty, side effects, failure and safety limits, and an example when useful. Include host-added script helpers as well as `PlayerView` methods. The automated coverage check verifies that capabilities are indexed, but review must still check the contract's accuracy.
