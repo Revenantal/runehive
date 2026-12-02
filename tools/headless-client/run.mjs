@@ -4,6 +4,7 @@ import { createHostTransport, openHostSession } from '../../packages/headless-cl
 import { withOptionalMonitor } from './optional-monitor.mjs';
 import { evidenceEvent, monitorPlayer } from './monitor-player.mjs';
 import { labelledPlayer } from './labelled-player.mjs';
+import { createWorldObserver } from './world-observer.mjs';
 import { createInventoryLabels, loadClientDefinitions } from './inventory-labels.mjs';
 import { loadSampleScript, scriptNames } from './script-catalogue.mjs';
 import { createScriptRunner } from './script-runner.mjs';
@@ -216,9 +217,12 @@ export async function runFormalClient({
                 console.error('Character Monitor evidence observation failed; bot continues.');
               }
             };
+            const world = createWorldObserver(labelledPlayer(session.player, labels), notify);
+            world.observe();
             positionPoll = setInterval(() => {
               observePosition();
               observeEvidence();
+              world.observe();
             }, 250);
           }
           const delayMs = Number(env.RUNEHIVE_SCRIPT_START_DELAY_MS || 0);

@@ -23,6 +23,7 @@ export type MonitorEventType =
   | 'script'
   | 'renderer'
   | 'human-input'
+  | 'world'
   | 'error';
 /**
  * Who produced an event: `script` for a call the running script made, `viewer` for a person's
@@ -146,6 +147,7 @@ const eventTypes = new Set<MonitorEventType>([
   'script',
   'renderer',
   'human-input',
+  'world',
   'error',
 ]);
 const sources = new Set<MonitorEventSource>(['script', 'bot', 'viewer']);

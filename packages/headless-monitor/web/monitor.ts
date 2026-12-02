@@ -51,6 +51,7 @@ const eventTypes: readonly MonitorEventType[] = [
   'script',
   'renderer',
   'human-input',
+  'world',
   'error',
 ];
 const eventSources: readonly MonitorEventSource[] = ['script', 'bot', 'viewer'];
