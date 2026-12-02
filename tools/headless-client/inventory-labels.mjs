@@ -1,5 +1,6 @@
 import { ClientArchive } from '../../packages/headless-client/src/navigation/client-archive.ts';
 import { decodeInterfaces } from '../headless-experiment/interface-components.mjs';
+import { decodeNpcDefinition } from '../headless-experiment/npc-definitions.mjs';
 import { decodeObjectDefinition } from '../headless-experiment/object-definitions.mjs';
 
 /** Reads a big-endian 32-bit checksum from the client's checksum table. */
@@ -30,9 +31,11 @@ export function describeContainer(component) {
  */
 export function createInventoryLabels({ load }) {
   let items = null;
+  let npcs = null;
   let components = null;
   let state = 'idle';
   const names = new Map();
+  const npcLabels = new Map();
   return {
     /** Starts loading once; failure only leaves labels unavailable. */
     async prepare() {
@@ -41,6 +44,7 @@ export function createInventoryLabels({ load }) {
       try {
         const loaded = await load();
         items = loaded.items;
+        npcs = loaded.npcs ?? null;
         components = loaded.components;
         state = 'ready';
       } catch {
@@ -64,6 +68,20 @@ export function createInventoryLabels({ load }) {
       }
       names.set(id, name);
       return name;
+    },
+    /** The client's name and options for an NPC type id, or null when unknown or not loaded. */
+    npc(id) {
+      if (state !== 'ready' || !npcs || !Number.isInteger(id) || id < 0) return null;
+      if (npcLabels.has(id)) return npcLabels.get(id);
+      let label;
+      try {
+        const definition = decodeNpcDefinition(npcs.index, npcs.data, id);
+        label = { name: definition.name, options: definition.options.filter(Boolean) };
+      } catch {
+        label = null;
+      }
+      npcLabels.set(id, label);
+      return label;
     },
     /** `backpack-style`, `equipment-style`, `other`, or `unknown` when interface data is absent. */
     container(id) {
@@ -89,6 +107,7 @@ export function loadClientDefinitions({ source, checksums, signal }) {
     );
     return {
       items: { index: config.get('obj.idx'), data: config.get('obj.dat') },
+      npcs: { index: config.get('npc.idx'), data: config.get('npc.dat') },
       components: decodeInterfaces(interfaces.get('data')),
     };
   };

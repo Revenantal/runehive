@@ -13,6 +13,7 @@ import { validateHumanPacket } from './protocol/human-input.ts';
 import type { HumanInputPacket } from './protocol/human-input.ts';
 import type { EvidenceEvent } from './state/evidence.ts';
 import { BACKPACK_COMPONENT, WORN_COMPONENT } from './state/evidence.ts';
+import type { NpcsView } from './state/npcs.ts';
 import type { ContainerView, MessagesView, SkillsView } from './state/evidence.ts';
 import type {
   InteractionOutcome,
@@ -47,6 +48,8 @@ export type PlayerView = Readonly<{
   skills: () => SkillsView;
   /** Game messages the server sent after a sequence number (default: all recent ones). */
   messages: (after?: number) => MessagesView;
+  /** The NPCs the server last reported in view, each with its server type id and tile. */
+  npcs: () => NpcsView;
   walkTo?: (destination: Tile, signal: AbortSignal) => Promise<WalkOutcome>;
   nearbyLocations?: () => NearbyLocations;
   interact?: (
@@ -79,6 +82,7 @@ export type HostLoginResult =
   | Readonly<{ status: 'rejected'; code: number }>
   | Readonly<{ status: 'elevated-permission' }>;
 export type { HumanInputPacket } from './protocol/human-input.ts';
+export type { NpcsView, ObservedNpc } from './state/npcs.ts';
 export type {
   ContainerView,
   EvidenceEvent,
@@ -139,6 +143,7 @@ export async function openHostSession(
         worn: internal.evidence.container(WORN_COMPONENT),
       }),
       skills: () => internal.evidence.skills(),
+      npcs: () => internal.npcs(),
       messages: (after?: number) =>
         internal.evidence.messages(
           typeof after === 'number' && Number.isSafeInteger(after) && after > 0 ? after : 0,

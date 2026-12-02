@@ -10,6 +10,7 @@ import { encodeHumanPacket } from '../protocol/human-input.ts';
 import type { HumanInputPacket } from '../protocol/human-input.ts';
 import { encodeWalk } from '../protocol/walk.ts';
 import type { GameEvidence } from '../state/evidence.ts';
+import type { NpcsView } from '../state/npcs.ts';
 import { loginSession } from './login-session.ts';
 import type { LoginResult, LoginTransport, SessionLoginInputs } from './login-session.ts';
 import { SessionObservations } from './observations.ts';
@@ -72,6 +73,11 @@ export class ClientSession {
   /** Returns an observed position, not a guessed initial coordinate. */
   position(): PositionObservation {
     return this.observations.snapshot();
+  }
+
+  /** Returns the NPCs last reported in view, with freshness. */
+  npcs(): NpcsView {
+    return this.observations.npcs();
   }
 
   /** Returns internal scene evidence without granting movement authority. */

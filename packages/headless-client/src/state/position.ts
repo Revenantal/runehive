@@ -1,3 +1,4 @@
+import { Bits } from '../protocol/bit-reader.ts';
 /** A tile observed through the ordinary player protocol. */
 export type Tile = Readonly<{ x: number; z: number; level: number }>;
 
@@ -15,27 +16,6 @@ const directions: readonly (readonly [number, number])[] = [
   [0, -1],
   [1, -1],
 ];
-
-/** Reads a bounded number of high-order bits from a packet. */
-class Bits {
-  private offset = 0;
-  private readonly data: Uint8Array;
-  /** Creates a reader over one bounded packet. */
-  constructor(data: Uint8Array) {
-    this.data = data;
-  }
-  /** Consumes bits, rejecting a truncated packet. */
-  read(count: number): number {
-    if (this.offset + count > this.data.length * 8) throw new Error('TRUNCATED_PLAYER_UPDATE');
-    let value = 0;
-    for (let i = 0; i < count; i++) {
-      const byte = this.data[Math.floor(this.offset / 8)] ?? 0;
-      value = (value << 1) | ((byte >> (7 - (this.offset % 8))) & 1);
-      this.offset++;
-    }
-    return value;
-  }
-}
 
 /** Tracks only positions supported by current ordinary-client observations. */
 export class PositionTracker {
@@ -65,7 +45,7 @@ export class PositionTracker {
 
   /** Decodes a complete local-player update before mutating current position. */
   private applyPlayerUpdate(payload: Uint8Array): void {
-    const bits = new Bits(payload);
+    const bits = new Bits(payload, 'TRUNCATED_PLAYER_UPDATE');
     if (bits.read(1) === 0) return;
     const type = bits.read(2);
     if (type === 3) {

@@ -29,3 +29,31 @@ test('reports names as unavailable, not absent, until definitions load', () => {
   assert.deepEqual(result.backpack.slots, [{ slot: 0, item: 1277, count: 1, name: null }]);
   assert.equal(Object.isFrozen(labelledPlayer(player, labels)), true);
 });
+
+test('adds name and options to observed NPCs only once definitions are loaded', () => {
+  const npcPlayer = Object.freeze({
+    npcs: () => ({
+      status: 'known',
+      npcs: [{ index: 4, type: 7, tile: null }],
+    }),
+  });
+  const ready = labelledPlayer(npcPlayer, {
+    ready: () => true,
+    npc: (type) => ({ name: `type ${type}`, options: ['Talk-to'] }),
+  }).npcs();
+  assert.equal(ready.names, 'ready');
+  assert.deepEqual(ready.npcs[0], {
+    index: 4,
+    type: 7,
+    tile: null,
+    name: 'type 7',
+    options: ['Talk-to'],
+  });
+  const notReady = labelledPlayer(npcPlayer, {
+    ready: () => false,
+    npc: () => assert.fail('must not look up'),
+  }).npcs();
+  assert.equal(notReady.names, 'unavailable');
+  assert.equal(notReady.npcs[0].name, null);
+  assert.deepEqual(notReady.npcs[0].options, []);
+});

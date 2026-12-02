@@ -14,6 +14,18 @@ export function labelledPlayer(player, labels) {
   });
   return Object.freeze({
     ...player,
+    npcs: () => {
+      const view = player.npcs();
+      const ready = labels.ready();
+      return {
+        names: ready ? 'ready' : 'unavailable',
+        status: view.status,
+        npcs: view.npcs.map((npc) => {
+          const label = ready ? labels.npc(npc.type) : null;
+          return { ...npc, name: label?.name ?? null, options: label?.options ?? [] };
+        }),
+      };
+    },
     inventory: () => {
       const view = player.inventory();
       const ready = labels.ready();
