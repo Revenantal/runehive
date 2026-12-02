@@ -11,7 +11,7 @@ Read the table in the current build order. Status comes from each milestone's bu
 |---|---|---|---|---|
 | M0 · [Project organization and setup](milestones/project-setup.md) | Done | 3/3 done | — | Written project guides, workspace folders, and a tested init command that fetches the LostCity sources locally. |
 | M1 · [Play LostCity locally](milestones/local-lostcity.md) | Done | 3/3 done | — | A reproducible Revision 274 world the owner can manage from the project CLI and play in the graphical client. |
-| M2 · [Build the Headless Client](milestones/headless-client.md) | In progress | 1/7 done | 3 open | A working Headless Client usable through typed commands and TypeScript scripts. |
+| M2 · [Build the Headless Client](milestones/headless-client.md) | In progress | 1/7 done | 4 open | A working Headless Client usable through typed commands and TypeScript scripts. |
 | M3 · [Build the Execution layer](milestones/execution.md) | In design | 0/4 done | — | A bot can carry out a supplied task and verify the result in-game. |
 | M4 · [Add map navigation and exploration](milestones/navigation-and-exploration.md) | In design | 0/3 done | — | An agent can chart observed areas and investigate a discovered destination. |
 | M5 · [Add Event History and Discovery Memory](milestones/discovery-memory.md) | In design | 0/5 done | — | A real observation becomes a retrievable discovery with evidence that survives a restart. |

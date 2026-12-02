@@ -16,6 +16,8 @@ Responsibilities:
 
 Start with **one bot**, then progress to **three bots** for shared-memory demonstrations. Measure performance rather than assuming a large fleet will work.
 
+[Decision 0019](../decisions/0019-bot-service-and-shared-monitor.md) places a thin bot service above independent bot workers and lets it optionally start one shared Character Monitor. That service is not built yet; the [multi-bot service plan](../plans/multi-bot-service.md) defines the initial two-bot slice and explicitly defers the full Agent Manager responsibilities above.
+
 ## Execution rhythms and cost control
 
 The default design is **burst reasoning, continuous deterministic play**:
