@@ -408,6 +408,86 @@ test('script picker tracks running script but preserves a pending choice', async
   monitor.close();
 });
 
+test('script picker groups category folders and labels their scripts', async () => {
+  const monitor = createHeadlessMonitor({ now: () => 1700000000000 });
+  const response = new Response();
+  const script = new Response();
+  monitor.handle({ method: 'GET', url: '/monitor.js' }, script);
+  monitor.handle({ method: 'GET', url: '/events' }, response);
+  const nodes = new Map();
+  const document = {
+    querySelector(key) {
+      if (!nodes.has(key)) nodes.set(key, node());
+      return nodes.get(key);
+    },
+    createElement: node,
+  };
+  let stream;
+  class EventSource {
+    constructor() {
+      stream = this;
+    }
+  }
+  runInNewContext(script.body.toString(), {
+    document,
+    EventSource,
+    setTimeout: () => 1,
+    setInterval: () => 1,
+    clearTimeout: () => {},
+    window: { addEventListener() {}, location: { origin: 'http://localhost' } },
+  });
+  let publisher;
+  let finish;
+  const task = monitor.runCharacter(
+    {
+      id: 'bot',
+      label: 'Bot',
+      script: { name: 'general/idle.mjs', source: 'idle' },
+      scriptChoices: [
+        'general/idle.mjs',
+        'navigation/walk.mjs',
+        'navigation/walk-loop.mjs',
+        'random-events/solve-box.mjs',
+      ],
+    },
+    (p) => {
+      publisher = p;
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    },
+  );
+  let delivered = 0;
+  const update = () => {
+    while (delivered < response.chunks.length)
+      stream.onmessage({ data: response.chunks[delivered++].slice(6) });
+  };
+  update();
+  assert.equal(nodes.get('#script-state').textContent, 'Unavailable', 'no live session yet');
+  publisher.setSession('active');
+  update();
+  const [general, navigation, chat] = nodes.get('#script-choice').children;
+  assert.equal(general.label, 'General');
+  assert.deepEqual(
+    general.children.map((option) => [option.value, option.textContent]),
+    [['general/idle.mjs', 'Idle']],
+  );
+  assert.equal(navigation.label, 'Navigation');
+  assert.deepEqual(
+    navigation.children.map((option) => [option.value, option.textContent]),
+    [
+      ['navigation/walk.mjs', 'Walk'],
+      ['navigation/walk-loop.mjs', 'Walk Loop'],
+    ],
+  );
+  assert.equal(chat.label, 'Random Events');
+  assert.equal(chat.children[0].textContent, 'Solve Box');
+  assert.equal(nodes.get('#script-choice').children.length, 3);
+  finish();
+  await task;
+  monitor.close();
+});
+
 test('timeline seeks a read-only historical viewer and returns to live', async () => {
   let now = 2000;
   const monitor = createHeadlessMonitor({ now: () => now });

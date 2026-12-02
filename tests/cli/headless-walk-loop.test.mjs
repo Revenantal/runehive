@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { run } from '../../tools/headless-client/scripts/walk-loop.mjs';
+import { run } from '../../tools/headless-client/scripts/navigation/walk-loop.mjs';
 
 test('walks two north then two south from the latest observed position', async () => {
   const destinations = [];

@@ -5,7 +5,7 @@ import path from 'node:path';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import { runSealedScript, wallSelfCheck, wallSupported } from '../../tools/script-wall/wall.mjs';
-import { run as walkLoop } from '../../tools/headless-client/scripts/walk-loop.mjs';
+import { run as walkLoop } from '../../tools/headless-client/scripts/navigation/walk-loop.mjs';
 
 const supported = wallSupported();
 const skip = supported.ok ? false : `sealed wall unavailable: ${supported.reason}`;
@@ -62,7 +62,10 @@ test('a committed sample runs unchanged and stops on cancellation', { skip }, as
   assert.equal(typeof walkLoop, 'function');
   const log = [];
   const controller = new AbortController();
-  const file = new URL('../../tools/headless-client/scripts/walk-loop.mjs', import.meta.url);
+  const file = new URL(
+    '../../tools/headless-client/scripts/navigation/walk-loop.mjs',
+    import.meta.url,
+  );
   const player = fakePlayer(log);
   const running = runSealedScript({
     scriptPath: file.pathname,

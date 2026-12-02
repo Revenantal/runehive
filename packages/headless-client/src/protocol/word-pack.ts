@@ -95,3 +95,34 @@ export function unpackWord(bytes: Uint8Array): string | null {
   }
   return result.join('');
 }
+
+/** The longest public message the client sends, in characters. */
+export const maxPublicMessageLength = 80;
+
+/**
+ * Packs text the way the pinned client does for public chat. Unlike the client, which turns an
+ * unsupported character into a space, this refuses it so a script never sends something else.
+ */
+export function packWord(text: string): Uint8Array {
+  if (typeof text !== 'string' || text.length === 0 || text.length > maxPublicMessageLength)
+    throw new RangeError('INVALID_CHAT_TEXT');
+  const bytes: number[] = [];
+  let carry = -1;
+  for (const character of text.toLowerCase()) {
+    const index = characters.indexOf(character as (typeof characters)[number]);
+    if (index < 0) throw new RangeError('INVALID_CHAT_TEXT');
+    const code = index > 12 ? index + 195 : index;
+    if (carry === -1) {
+      if (code < 13) carry = code;
+      else bytes.push(code);
+    } else if (code < 13) {
+      bytes.push((carry << 4) + code);
+      carry = -1;
+    } else {
+      bytes.push((carry << 4) + (code >> 4));
+      carry = code & 15;
+    }
+  }
+  if (carry !== -1) bytes.push(carry << 4);
+  return Uint8Array.from(bytes);
+}

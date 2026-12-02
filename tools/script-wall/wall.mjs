@@ -25,6 +25,7 @@ const viewNames = [
 const logNames = ['messages', 'publicChat'];
 /** Typed action requests the host validates and performs. */
 const actionNames = [
+  'say',
   'walkTo',
   'interact',
   'interactNpc',

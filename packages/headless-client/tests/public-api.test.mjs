@@ -118,3 +118,34 @@ test('the host can drain server evidence once; scripts never see it', async () =
   assert.deepEqual(session.drainEvidence(), [{ kind: 'message', text: 'You wield it.' }]);
   assert.deepEqual(session.drainEvidence(), []);
 });
+
+test('say exists only when granted, validates text, writes one cipher-framed message and rate limits', async () => {
+  const plain = await openHostSession(transport(), inputs, new AbortController().signal);
+  assert.equal(plain.session.player.say, undefined);
+  const socket = transport();
+  const written = [];
+  socket.write = async (bytes) => {
+    written.push(Uint8Array.from(bytes));
+  };
+  const result = await openHostSession(socket, inputs, new AbortController().signal, {
+    chat: true,
+  });
+  const { player } = result.session;
+  const base = written.length;
+  assert.equal(typeof player.say, 'function');
+  const signal = new AbortController().signal;
+  assert.deepEqual(await player.say('', signal), {
+    status: 'unknown',
+    reason: 'invalid-text',
+    requestSent: false,
+  });
+  assert.equal(written.length, base);
+  const sent = await player.say('Hello', signal);
+  assert.deepEqual(sent, { status: 'sent', reason: 'written', requestSent: true });
+  assert.equal(written.length, base + 1);
+  const frame = written[base];
+  assert.equal(frame[1], frame.length - 2);
+  assert.deepEqual([...frame.slice(2, 4)], [0, 0]);
+  assert.equal((await player.say('Again', signal)).reason, 'rate-limited');
+  assert.equal(written.length, base + 1);
+});

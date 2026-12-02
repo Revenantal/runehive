@@ -55,7 +55,7 @@ test('service binds each monitored worker to its own scoped viewer and script co
   const response = await fetch(new URL(`${prefix(a)}/script`, status.monitorUrl), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'start', script: 'idle.mjs' }),
+    body: JSON.stringify({ action: 'start', script: 'general/idle.mjs' }),
   });
   assert.equal(response.status, 200);
   assert.equal(calls.length, 1);

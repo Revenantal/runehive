@@ -42,7 +42,7 @@ runehive bot-service stop                        # stops every bot, then the ser
 | `--dev` | Alias for `--monitor`; do not combine the two. |
 | `--debug` | Enable script line tracing and bounded variable snapshots. Requires `--monitor` or `--dev`; can slow scripts. |
 
-Debug item grants (`--dev-grants`) are not available through the service. Each bot starts with `idle.mjs`; the monitor picker starts or stops any committed sample listed in `tools/headless-client/script-catalogue.mjs` without logging out. Stopping a script keeps the character logged in with keepalives. Human input or cancellation can leave an action's outcome unknown.
+Debug item grants (`--dev-grants`) are not available through the service. Each bot starts with `general/idle.mjs`; the monitor picker starts or stops any committed sample listed in `tools/headless-client/script-catalogue.mjs`, grouped in the picker by category folder (General, Navigation, Chat, Skilling, Dialogue, Random Events) without logging out. Stopping a script keeps the character logged in with keepalives. Human input or cancellation can leave an action's outcome unknown.
 
 ## Configuration
 

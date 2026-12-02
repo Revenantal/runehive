@@ -6,7 +6,7 @@ const BOOL_FLAGS = new Set(['--monitor', '--dev', '--debug', '--dev-grants']);
 /** Parses the trusted bot script selection without starting a game session. */
 export function parseBotArguments(args) {
   const scriptIdx = args.indexOf('--script');
-  const scriptName = scriptIdx !== -1 ? (args[scriptIdx + 1] ?? '') : 'idle.mjs';
+  const scriptName = scriptIdx !== -1 ? (args[scriptIdx + 1] ?? '') : 'general/idle.mjs';
 
   // Every arg must be a known boolean flag or be the value slot after --script.
   for (let i = 0; i < args.length; i++) {

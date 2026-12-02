@@ -326,6 +326,44 @@ function selectRun(key: string): void {
   if (grantDialog?.open) grantDialog.close();
 }
 
+/** Turns `walk-loop` into `Walk Loop` for display. */
+function titleCase(text: string): string {
+  return text
+    .split('-')
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+}
+
+/**
+ * Builds the script picker's contents: choices named `category/file.mjs` are grouped under their
+ * category, and a name with no folder is listed on its own. The option value stays the full name.
+ */
+function scriptOptions(choices: readonly string[]): HTMLElement[] {
+  const result: HTMLElement[] = [];
+  const groups = new Map<string, HTMLElement>();
+  for (const choice of choices) {
+    const option = document.createElement('option');
+    option.value = choice;
+    const slash = choice.indexOf('/');
+    if (slash <= 0) {
+      option.textContent = choice;
+      result.push(option);
+      continue;
+    }
+    const category = choice.slice(0, slash);
+    option.textContent = titleCase(choice.slice(slash + 1).replace(/\.mjs$/, ''));
+    let group = groups.get(category);
+    if (!group) {
+      group = document.createElement('optgroup');
+      (group as HTMLOptGroupElement).label = titleCase(category);
+      groups.set(category, group);
+      result.push(group);
+    }
+    group.append(option);
+  }
+  return result;
+}
+
 /** Shows the sample-script picker, enabled only while the selected run's session is active. */
 function renderScriptControls(character: RunView | undefined): void {
   if (devTools) devTools.hidden = !character?.devGrantsEnabled;
@@ -347,14 +385,7 @@ function renderScriptControls(character: RunView | undefined): void {
   const key = `${selected}:${choices.join('|')}`;
   if (renderedChoices !== key) {
     renderedChoices = key;
-    scriptChoice.replaceChildren(
-      ...choices.map((choice) => {
-        const option = document.createElement('option');
-        option.value = choice;
-        option.textContent = choice;
-        return option;
-      }),
-    );
+    scriptChoice.replaceChildren(...scriptOptions(choices));
   }
   const runningKey = `${selected}:${character?.scriptName ?? ''}`;
   if (renderedRunningScript !== runningKey || renderedChoices !== key) {

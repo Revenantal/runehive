@@ -1,17 +1,23 @@
 import { readFile } from 'node:fs/promises';
 
 /**
- * The only scripts a viewer can choose: committed samples in `scripts/`, listed here by name.
- * Anything not in this list is refused, so there is no way to upload or point at other code.
+ * The only scripts a viewer can choose: committed samples in `scripts/<category>/`, listed here
+ * by `category/file.mjs`. Anything not in this list is refused, so there is no way to upload or
+ * point at other code. The picker groups names by their folder.
  */
 export const scriptNames = Object.freeze([
-  'idle.mjs',
-  'walk.mjs',
-  'walk-loop.mjs',
-  'tree.mjs',
-  'harass-hans.mjs',
-  'solve-box.mjs',
+  'general/idle.mjs',
+  'navigation/walk.mjs',
+  'navigation/walk-loop.mjs',
+  'chat/send.mjs',
+  'chat/reply.mjs',
+  'skilling/tree.mjs',
+  'dialogue/harass-hans.mjs',
+  'random-events/solve-box.mjs',
 ]);
+
+/** The script a new bot starts with. */
+export const defaultScript = 'general/idle.mjs';
 
 /** Loads one sample script's code and its source text, or refuses an unknown name. */
 export async function loadSampleScript(name) {

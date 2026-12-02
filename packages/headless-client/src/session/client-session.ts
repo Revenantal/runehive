@@ -16,6 +16,7 @@ import type { GroundItemsView } from '../state/ground-items.ts';
 import type { NpcsView } from '../state/npcs.ts';
 import { loginSession } from './login-session.ts';
 import type { LoginResult, LoginTransport, SessionLoginInputs } from './login-session.ts';
+import { packWord } from '../protocol/word-pack.ts';
 import { SessionObservations } from './observations.ts';
 import type { PublicChatView } from '../state/public-chat-log.ts';
 import type { PositionObservation, Tile } from '../state/position.ts';
@@ -238,6 +239,30 @@ export class ClientSession {
     } catch (error) {
       this.close();
       throw error;
+    } finally {
+      this.writing = false;
+    }
+  }
+
+  /**
+   * Sends one public chat message as the ordinary client does (colour 0, effect 0). A completed
+   * write is not proof anyone saw it, so the result only says whether the bytes were written.
+   */
+  async sayPublic(text: string, signal: AbortSignal): Promise<'sent' | 'unknown'> {
+    const packed = packWord(text);
+    if (this.closed || this.loggingOut || signal.aborted) throw new Error('SESSION_CLOSED');
+    if (this.writing) throw new Error('SESSION_WRITE_IN_PROGRESS');
+    this.writing = true;
+    try {
+      const frame = new Uint8Array(4 + packed.length);
+      frame[0] = (253 + this.outgoing.nextInt) & 255;
+      frame[1] = 2 + packed.length;
+      frame.set(packed, 4);
+      await this.transport.write(frame, signal);
+      return 'sent';
+    } catch {
+      this.close();
+      return 'unknown';
     } finally {
       this.writing = false;
     }

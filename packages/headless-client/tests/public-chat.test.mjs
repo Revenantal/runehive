@@ -140,3 +140,15 @@ test('learns a sender name from an appearance block and reuses it for later chat
   );
   assert.equal(view.messages[0].sender, 'Test');
 });
+
+test('packs chat text so the pinned decoder reads it back, and refuses unsupported text', async () => {
+  const { packWord, unpackWord: unpack } = await import('../src/protocol/word-pack.ts');
+  for (const text of ['Hello', 'Hi!', 'Hello there. How are you?', 'a', 'ab']) {
+    const roundTrip = unpack(packWord(text));
+    assert.equal(roundTrip.toLowerCase().trimEnd(), text.toLowerCase().trimEnd());
+  }
+  assert.throws(() => packWord(''), RangeError);
+  assert.throws(() => packWord('x'.repeat(81)), RangeError);
+  assert.throws(() => packWord('hello ☃'), RangeError);
+  assert.throws(() => packWord(5), RangeError);
+});

@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { run as observePosition } from './idle.mjs';
+import { run as observePosition } from '../general/idle.mjs';
 
 /** Tries one nearby tree option, then stays idle. */
 export async function run(player, signal) {

@@ -5,7 +5,7 @@ import { createScriptDebugger } from '../../tools/headless-client/script-debugge
 import { loadSampleScript } from '../../tools/headless-client/script-catalogue.mjs';
 
 test('debugger follows an awaited sample call and captures bounded position locals', async () => {
-  const sample = await loadSampleScript('walk-loop.mjs');
+  const sample = await loadSampleScript('navigation/walk-loop.mjs');
   const snapshots = [];
   const debuggerSession = await createScriptDebugger({
     ...sample,
@@ -39,7 +39,7 @@ test('debugger follows an awaited sample call and captures bounded position loca
 });
 
 test('debugger refuses a displayed source that differs from the executable module', async () => {
-  const sample = await loadSampleScript('idle.mjs');
+  const sample = await loadSampleScript('general/idle.mjs');
   assert.equal(await readFile(new URL(sample.url), 'utf8'), sample.source);
   await assert.rejects(
     createScriptDebugger({ ...sample, source: `${sample.source}\n`, onSnapshot() {} }),

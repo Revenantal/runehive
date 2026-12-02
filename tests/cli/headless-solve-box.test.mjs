@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { run } from '../../tools/headless-client/scripts/solve-box.mjs';
+import { run } from '../../tools/headless-client/scripts/random-events/solve-box.mjs';
 
 const signal = () => new AbortController().signal;
 const player = (inventory) => ({ inventory: () => inventory });

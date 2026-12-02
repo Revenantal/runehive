@@ -147,7 +147,7 @@ test('observer update and cleanup errors do not change the bot outcome', async (
 test('walk flag grants walking and prepares assets only when requested', async () => {
   const source = { marker: 'asset-source' };
   const seen = [];
-  for (const script of ['idle.mjs', 'walk.mjs']) {
+  for (const script of ['general/idle.mjs', 'navigation/walk.mjs']) {
     const { services, calls } = fixture(() => {
       throw new Error('unexpected monitor');
     });
@@ -167,8 +167,10 @@ test('walk flag grants walking and prepares assets only when requested', async (
     };
     services.assetSource = source;
     await runFormalClient({ script, env: {}, services });
-    assert.equal(calls.includes('prepare-walking'), script !== 'idle.mjs');
-    assert.ok(calls.indexOf('prepare-walking') < calls.indexOf('script') || script === 'idle.mjs');
+    assert.equal(calls.includes('prepare-walking'), script !== 'general/idle.mjs');
+    assert.ok(
+      calls.indexOf('prepare-walking') < calls.indexOf('script') || script === 'general/idle.mjs',
+    );
   }
   assert.equal(seen[0], undefined);
   assert.equal(seen[1].walking.source, source);
@@ -188,17 +190,23 @@ test('non-idle scripts grant interaction capability', async () => {
     return result;
   };
   services.assetSource = {};
-  await runFormalClient({ script: 'tree.mjs', env: {}, services });
+  await runFormalClient({ script: 'skilling/tree.mjs', env: {}, services });
   assert.equal(seen[0].interaction, true);
-  await runFormalClient({ script: 'idle.mjs', env: {}, services });
+  await runFormalClient({ script: 'general/idle.mjs', env: {}, services });
   assert.equal(seen[1], undefined);
 });
 
 test('CLI defaults to idle and accepts --script <name>', () => {
-  assert.equal(parseBotArguments([]).script, 'idle.mjs');
-  assert.equal(parseBotArguments(['--monitor']).script, 'idle.mjs');
-  assert.equal(parseBotArguments(['--script', 'walk-loop.mjs']).script, 'walk-loop.mjs');
-  assert.equal(parseBotArguments(['--script', 'solve-box.mjs']).script, 'solve-box.mjs');
+  assert.equal(parseBotArguments([]).script, 'general/idle.mjs');
+  assert.equal(parseBotArguments(['--monitor']).script, 'general/idle.mjs');
+  assert.equal(
+    parseBotArguments(['--script', 'navigation/walk-loop.mjs']).script,
+    'navigation/walk-loop.mjs',
+  );
+  assert.equal(
+    parseBotArguments(['--script', 'random-events/solve-box.mjs']).script,
+    'random-events/solve-box.mjs',
+  );
   assert.equal(parseBotArguments([]).debugEnabled, false);
   assert.equal(parseBotArguments(['--dev']).monitorEnabled, true);
   assert.equal(parseBotArguments(['--dev', '--debug']).debugEnabled, true);

@@ -15,7 +15,7 @@ export async function runFormalClient({
   monitorEnabled = false,
   debugEnabled = false,
   devGrants = false,
-  script = 'idle.mjs',
+  script = 'general/idle.mjs',
   env = process.env,
   services = {},
 } = {}) {
@@ -31,7 +31,7 @@ export async function runFormalClient({
     : loadSampleScript;
   // Non-idle scripts and monitor sessions get walking and interaction prepared up front;
   // a script only acts on capabilities its code actually calls.
-  const capable = scriptFile !== 'idle.mjs' || monitorEnabled;
+  const capable = scriptFile !== 'general/idle.mjs' || monitorEnabled;
   const suppliedAccount = env.RUNEHIVE_EXPERIMENT_ACCOUNT;
   const suppliedPassword = env.RUNEHIVE_EXPERIMENT_PASSWORD;
   if (!suppliedAccount && suppliedPassword) throw new Error('RUNEHIVE_EXPERIMENT_ACCOUNT_REQUIRED');
@@ -134,7 +134,8 @@ export async function runFormalClient({
             AbortSignal.any([stop.signal, AbortSignal.timeout(15000)]),
             capable
               ? {
-                  interaction: scriptFile !== 'idle.mjs' || monitorEnabled,
+                  interaction: scriptFile !== 'general/idle.mjs' || monitorEnabled,
+                  chat: true,
                   walking: { source: assetSource },
                   dialogue: {
                     source: assetSource,

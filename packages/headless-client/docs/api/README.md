@@ -21,6 +21,7 @@ These methods are called on the `player` object supplied to trusted scripts; the
 
 - [`session.player.inventory()`](inventory.md) and [`session.player.skills()`](skills.md) — read the last server-reported backpack, worn items, and skill levels, each with freshness.
 - [`session.player.messages(after?)`](messages.md) — read the game messages the server sent, in order, with a gap flag.
+- [`session.player.say(text, signal)`](say.md) — send one public chat message (host-granted).
 - [`session.player.publicChat(after?)`](public-chat.md) — read public chat lines the graphical client would show, with sender names.
 - [`session.player.npcs()`](npcs.md) — read the NPCs the server reports in view, with type, tile and the client's name and options.
 - [`session.player.groundItems()`](ground-items.md) — read the item stacks on the ground in the zones the server keeps in sync, with the client's names.

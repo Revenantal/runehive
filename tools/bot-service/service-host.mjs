@@ -47,7 +47,7 @@ export async function startBotServiceHost({
     try {
       const { startSharedMonitor } = await import('../headless-monitor/shared-monitor.mjs');
       source = await readFile(
-        new URL('../headless-client/scripts/idle.mjs', import.meta.url),
+        new URL('../headless-client/scripts/general/idle.mjs', import.meta.url),
         'utf8',
       );
       monitor = await startSharedMonitor({
@@ -111,7 +111,7 @@ export async function startBotServiceHost({
       id,
       run,
       label: request.name,
-      script: { name: 'idle.mjs', source },
+      script: { name: 'general/idle.mjs', source },
       scriptChoices: scriptNames,
     });
     if (monitor !== currentMonitor) {

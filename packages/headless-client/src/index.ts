@@ -26,6 +26,7 @@ import type { DialogueView, InterfacesView, MainInterfaceView } from './state/in
 import type { GroundItemsView } from './state/ground-items.ts';
 import type { NpcsView } from './state/npcs.ts';
 import type { ContainerView, MessagesView, SkillsView } from './state/evidence.ts';
+import { packWord } from './protocol/word-pack.ts';
 import type { PublicChatView } from './state/public-chat-log.ts';
 import type {
   InteractionOutcome,
@@ -42,6 +43,10 @@ export type HostSessionOptions = Readonly<{
   walking?: Readonly<{ source: ClientAssetSource }>;
   /** Also grants nearby-location listing and one-at-a-time interaction; requires `walking`. */
   interaction?: boolean;
+  /** Grants `say`, which sends public chat as an ordinary player. */
+  chat?: boolean;
+  /** Monotonic millisecond clock for rate limits; defaults to `performance.now`. */
+  now?: () => number;
   /**
    * Grants NPC options and dialogue answers. The interface definitions load in the background
    * from this source; until they load, `dialogue()` is `unknown` and the actions are refused.
@@ -60,6 +65,14 @@ export type {
 } from './session/host-interaction.ts';
 export type { ClientAssetSource } from './navigation/client-assets.ts';
 export type { WalkOutcome } from './session/host-walking.ts';
+/** The shortest gap between two messages one script may send. */
+const sayIntervalMs = 1200;
+/** Whether a public chat message was written; `sent` is not proof it was seen. */
+export type SayOutcome = Readonly<{
+  status: 'sent' | 'unknown';
+  reason: string;
+  requestSent: boolean;
+}>;
 /** A capability view containing no credentials or lifecycle authority. `walkTo` exists only if the host enabled walking. */
 export type PlayerView = Readonly<{
   position: () => PositionObservation;
@@ -95,6 +108,8 @@ export type PlayerView = Readonly<{
   pressMainButton?: (target: MainButtonTarget, signal: AbortSignal) => Promise<MainButtonOutcome>;
   /** Requests an observed backpack item's validated menu option. */
   interactInventory?: (target: InventoryTarget, signal: AbortSignal) => Promise<MainButtonOutcome>;
+  /** Sends one public chat message (at most 80 supported characters). */
+  say?: (text: string, signal: AbortSignal) => Promise<SayOutcome>;
   walkTo?: (destination: Tile, signal: AbortSignal) => Promise<WalkOutcome>;
   nearbyLocations?: () => NearbyLocations;
   interact?: (
@@ -190,6 +205,7 @@ export async function openHostSession(
     const internal = result.session;
     internalRef = internal;
     let dialogue: HostDialogue | null = null;
+    let lastSay = -Infinity;
     const interaction =
       walking && options.interaction
         ? new HostInteraction(walking, {
@@ -265,6 +281,29 @@ export async function openHostSession(
         internal.publicChat(
           typeof after === 'number' && Number.isSafeInteger(after) && after > 0 ? after : 0,
         ),
+      ...(options.chat
+        ? {
+            say: async (text: string, deadline: AbortSignal): Promise<SayOutcome> => {
+              const now = (options.now ?? (() => performance.now()))();
+              if (now - lastSay < sayIntervalMs)
+                return { status: 'unknown', reason: 'rate-limited', requestSent: false };
+              try {
+                packWord(text);
+              } catch {
+                return { status: 'unknown', reason: 'invalid-text', requestSent: false };
+              }
+              lastSay = now;
+              try {
+                const written = await internal.sayPublic(text, deadline);
+                return written === 'sent'
+                  ? { status: 'sent', reason: 'written', requestSent: true }
+                  : { status: 'unknown', reason: 'write-failed', requestSent: true };
+              } catch {
+                return { status: 'unknown', reason: 'session-busy', requestSent: false };
+              }
+            },
+          }
+        : {}),
       ...(walking
         ? {
             walkTo: async (destination: Tile, deadline: AbortSignal) =>

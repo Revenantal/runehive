@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { run } from '../../tools/headless-client/scripts/harass-hans.mjs';
+import { run } from '../../tools/headless-client/scripts/dialogue/harass-hans.mjs';
 import { parseBotArguments } from '../../tools/headless-client/bot-arguments.mjs';
 import { scriptNames } from '../../tools/headless-client/script-catalogue.mjs';
 
@@ -98,10 +98,14 @@ test('retries soon, not after the long pause, when a talk is not completed', asy
 });
 
 test('is a committed sample selectable via --script', () => {
-  assert.ok(scriptNames.includes('harass-hans.mjs'));
-  assert.equal(parseBotArguments(['--script', 'harass-hans.mjs']).script, 'harass-hans.mjs');
+  assert.ok(scriptNames.includes('dialogue/harass-hans.mjs'));
+  assert.equal(
+    parseBotArguments(['--script', 'dialogue/harass-hans.mjs']).script,
+    'dialogue/harass-hans.mjs',
+  );
   assert.throws(
-    () => parseBotArguments(['--script', 'harass-hans.mjs', '--script', 'tree.mjs']),
+    () =>
+      parseBotArguments(['--script', 'dialogue/harass-hans.mjs', '--script', 'skilling/tree.mjs']),
     /INVALID_BOT_ARGUMENTS/,
   );
 });

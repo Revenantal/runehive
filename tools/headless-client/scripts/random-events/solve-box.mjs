@@ -1,5 +1,5 @@
 import { setTimeout as delay } from 'node:timers/promises';
-import { readPuzzle, solveButton } from '../puzzle-cube.mjs';
+import { readPuzzle, solveButton } from '../../puzzle-cube.mjs';
 
 const wait = (ms, signal) => delay(ms, undefined, { signal }).catch(() => {});
 

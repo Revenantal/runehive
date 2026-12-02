@@ -1,1 +1,1 @@
-export { run } from '../headless-client/scripts/idle.mjs';
+export { run } from '../headless-client/scripts/general/idle.mjs';
