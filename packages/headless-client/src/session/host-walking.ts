@@ -46,6 +46,7 @@ export class HostWalking {
   private readonly source: ClientAssetSource;
   private readonly checksums: Uint8Array;
   private assets: StaticAssets | null = null;
+  private regionKey: string | null = null;
 
   /** The host supplies asset transport and the same checksums used for login. */
   constructor(source: ClientAssetSource, checksums: Uint8Array) {
@@ -57,16 +58,18 @@ export class HostWalking {
   async prepare(position: PositionObservation, signal: AbortSignal): Promise<boolean> {
     if (position.status !== 'known') return false;
     try {
-      this.assets = await loadStaticAssets(
+      // A refresh that fails keeps the previous validated assets; they are replaced atomically.
+      const loaded = await loadStaticAssets(
         this.source,
         this.checksums,
         Math.floor(position.tile.x / 64),
         Math.floor(position.tile.z / 64),
         signal,
       );
+      this.assets = loaded;
+      this.regionKey = `${Math.floor(position.tile.x / 64)},${Math.floor(position.tile.z / 64)}`;
       return true;
     } catch {
-      this.assets = null;
       return false;
     }
   }
@@ -74,6 +77,11 @@ export class HostWalking {
   /** The validated static assets, if prepared. */
   get staticAssets(): StaticAssets | null {
     return this.assets;
+  }
+
+  /** The region the loaded assets were prepared around, or null before preparation. */
+  get preparedRegion(): string | null {
+    return this.regionKey;
   }
 
   /** Whether static assets are loaded for a walk. */

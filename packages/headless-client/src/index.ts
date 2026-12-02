@@ -107,6 +107,8 @@ export type PlayerView = Readonly<{
 export type HostSession = Readonly<{
   player: PlayerView;
   prepareWalking: (signal: AbortSignal) => Promise<Readonly<{ status: 'ready' | 'unavailable' }>>;
+  /** True when the character is in a different 64-tile region than the loaded walking assets. */
+  walkingAssetsStale: () => boolean;
   keepAlive: (signal: AbortSignal) => Promise<void>;
   requestLogout: (signal: AbortSignal) => Promise<Readonly<{ status: 'closed' | 'unknown' }>>;
   /** Sends a person's validated packets; refuses anything outside the intent allow-list. */
@@ -288,6 +290,16 @@ export async function openHostSession(
         walking && (await walking.prepare(internal.position(), deadline))
           ? { status: 'ready' as const }
           : { status: 'unavailable' as const },
+      walkingAssetsStale: () => {
+        const position = internal.position();
+        return (
+          walking !== null &&
+          walking.prepared &&
+          position.status === 'known' &&
+          walking.preparedRegion !==
+            `${Math.floor(position.tile.x / 64)},${Math.floor(position.tile.z / 64)}`
+        );
+      },
       keepAlive: async (deadline: AbortSignal) => {
         try {
           await internal.keepAlive(deadline);

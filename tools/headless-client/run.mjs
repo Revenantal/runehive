@@ -225,7 +225,25 @@ export async function runFormalClient({
             };
             const world = createWorldObserver(labelledPlayer(session.player, labels), notify);
             world.observe();
+            let refreshing = false;
             positionPoll = setInterval(() => {
+              if (capable && !refreshing && session.walkingAssetsStale()) {
+                refreshing = true;
+                void session
+                  .prepareWalking(AbortSignal.any([stop.signal, AbortSignal.timeout(30000)]))
+                  .then((outcome) =>
+                    notify('event', {
+                      type: 'script',
+                      name: 'walking-assets-refreshed',
+                      details: { status: outcome.status },
+                      level: outcome.status === 'ready' ? 'success' : 'warning',
+                    }),
+                  )
+                  .catch(() => {})
+                  .finally(() => {
+                    refreshing = false;
+                  });
+              }
               observePosition();
               observeEvidence();
               observeChat();
