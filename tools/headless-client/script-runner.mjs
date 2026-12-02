@@ -71,13 +71,22 @@ export function createScriptRunner({ player, load, notify, signal, debug, graceM
         notify('setDebug', { status: 'unavailable', line: null, variables: '' });
       }
     }
+    record('script-started', name, source);
     entry.done = (async () => {
       try {
-        if (!controller.signal.aborted) await loaded.run(player, controller.signal);
-        if (current === entry && !controller.signal.aborted)
-          record('script-ended', name, 'bot', 'info', { reason: 'returned' });
+        const result = !controller.signal.aborted
+          ? await loaded.run(player, controller.signal)
+          : undefined;
+        if (current === entry && !controller.signal.aborted) {
+          const message =
+            typeof result?.message === 'string' ? result.message.slice(0, 200) : undefined;
+          record('script-ended', name, 'bot', result?.status === 'warning' ? 'warning' : 'info', {
+            reason: 'returned',
+            ...(message ? { message } : {}),
+          });
+        }
       } catch {
-        record('script-failed', name, 'bot', 'error');
+        if (!controller.signal.aborted) record('script-failed', name, 'bot', 'error');
       } finally {
         debuggerSession?.close();
         signal.removeEventListener('abort', forward);
@@ -87,7 +96,6 @@ export function createScriptRunner({ player, load, notify, signal, debug, graceM
         }
       }
     })();
-    record('script-started', name, source);
     return { done: entry.done };
   }
   /** Stops the running script, reporting whether there was one. */

@@ -111,21 +111,22 @@ export function solveButton(puzzle) {
   let answerText;
   if (colourMatch) {
     const targetShape = colourMatch[1];
-    const found = puzzle.shapes.find((s) => s.shape === targetShape);
-    if (!found) return null;
-    answerText = found.colour;
+    const matches = puzzle.shapes.filter((s) => s.shape === targetShape);
+    if (matches.length !== 1) return null;
+    answerText = matches[0].colour;
   } else if (shapeMatch) {
     const targetColour = shapeMatch[1];
-    const found = puzzle.shapes.find((s) => s.colour === targetColour);
-    if (!found) return null;
-    answerText = found.shape;
+    const matches = puzzle.shapes.filter((s) => s.colour === targetColour);
+    if (matches.length !== 1) return null;
+    answerText = matches[0].shape;
   } else {
     return null;
   }
 
-  // Pair each label with the button at the nearest x-position.
+  // Labels and buttons are both ordered left to right; duplicate answers are ambiguous.
   const labelIndex = puzzle.labels.findIndex((l) => l.text === answerText);
-  if (labelIndex === -1) return null;
+  if (labelIndex === -1 || puzzle.labels.filter((label) => label.text === answerText).length !== 1)
+    return null;
 
   return puzzle.buttons[labelIndex] ?? null;
 }

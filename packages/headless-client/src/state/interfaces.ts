@@ -267,7 +267,8 @@ export class InterfaceTracker {
         }
       });
     };
-    walk(main.id, 0, 0, this.overlay !== null);
+    // The client draws the main modal after the overlay and routes menu actions to the modal.
+    walk(main.id, 0, 0, false);
     return { status, main: { id: main.id, revision: this.changes, components: result, complete } };
   }
 

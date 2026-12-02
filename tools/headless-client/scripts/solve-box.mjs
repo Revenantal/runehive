@@ -6,14 +6,20 @@ const wait = (ms, signal) => delay(ms, undefined, { signal }).catch(() => {});
 const TIMEOUT_OPEN = 15_000;
 const TIMEOUT_ANSWER = 10_000;
 const POLL_MS = 500;
+const MAX_BOXES_PER_RUN = 100;
 
-/** Finds a Strange box slot in the known backpack, or null. */
-function findBoxSlot(player) {
-  const inv = player.inventory();
-  if (inv.backpack?.slots === undefined || inv.backpack.slots === null) return null;
-  return (
-    inv.backpack.slots.find((slot) => slot.item !== null && slot.name === 'Mysterious box') ?? null
-  );
+/** Waits for the selected box slot to decrease; other slots may change independently. */
+async function waitForSlotDecrease(player, selected, signal) {
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_ANSWER)]);
+  while (!deadline.aborted) {
+    const backpack = player.inventory().backpack;
+    if (backpack.status === 'known') {
+      const current = backpack.slots.find((item) => item.slot === selected.slot);
+      if (!current || current.item !== selected.item || current.count < selected.count) return true;
+    }
+    await wait(POLL_MS, deadline);
+  }
+  return false;
 }
 
 /** Waits until mainInterface() reports a known, complete view of interface 6554. */
@@ -34,54 +40,61 @@ async function waitForPuzzle(player, signal) {
  * The solver derives shape and colour from the item ID on each model component (IF_SETOBJECT).
  * Item IDs 3063–3091 (odd-only) are the fifteen Cube part variants. The question text names the
  * target shape or colour; the answer is matched to the button whose label text equals the response.
- * No game knowledge is preloaded; everything comes from what the client currently perceives.
+ * The revision-specific model lookup decodes the currently observed item IDs; it does not preload
+ * an answer to an unseen puzzle.
  */
 export async function run(player, signal) {
-  while (!signal.aborted) {
-    // Find a box in inventory.
-    const slot = findBoxSlot(player);
-    if (!slot) {
-      console.log('No Strange box in inventory.');
-      return;
-    }
+  for (let solved = 0; solved < MAX_BOXES_PER_RUN && !signal.aborted; solved++) {
+    const inventory = player.inventory();
+    if (inventory.backpack.status !== 'known')
+      return { status: 'warning', message: 'Backpack contents are not currently known.' };
+    if (inventory.names !== 'ready')
+      return { status: 'warning', message: 'Item names are not available yet; try again shortly.' };
+    const slot = inventory.backpack.slots.find((item) => item.name === 'Strange box');
+    if (!slot) return { message: 'No Strange box was observed in the backpack.' };
 
-    // Find the Open option.
     const openOption = slot.options?.find((o) => o.label.toLowerCase() === 'open');
-    if (!openOption) {
-      console.log('Strange box has no Open option (definitions not ready?)');
-      await wait(2000, signal);
-      continue;
-    }
+    if (!openOption)
+      return { status: 'warning', message: 'The observed box has no available Open option.' };
 
-    console.log(`Opening Strange box in slot ${slot.slot}…`);
-    const openOutcome = await player.interactInventory(
-      { slot: slot.slot, item: slot.item, option: openOption.number },
-      AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_OPEN)]),
-    );
+    const currentView = player.mainInterface();
+    if (!(currentView.status === 'known' && currentView.main?.id === 6554)) {
+      console.log(`Opening Strange box in slot ${slot.slot}…`);
+      const openOutcome = await player.interactInventory(
+        { slot: slot.slot, item: slot.item, option: openOption.number },
+        AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_OPEN)]),
+      );
 
-    if (openOutcome.status !== 'completed' && openOutcome.status !== 'main-changed') {
-      console.log('Unexpected open outcome:', openOutcome.status);
-      return;
+      if (openOutcome.status !== 'completed') {
+        return {
+          status: 'warning',
+          message: `Opening the box was not confirmed (${openOutcome.reason ?? openOutcome.status}).`,
+        };
+      }
     }
 
     // Wait for the puzzle interface to appear.
     const interfaceView = await waitForPuzzle(player, signal);
     if (!interfaceView) {
-      console.log('Puzzle interface did not open in time.');
-      return;
+      if (signal.aborted) return;
+      return {
+        status: 'warning',
+        message: 'A complete puzzle interface was not observed in time.',
+      };
     }
 
     // Solve.
     const puzzle = readPuzzle(interfaceView);
     if (!puzzle) {
-      console.log('Could not read puzzle from interface (incomplete view?).');
-      return;
+      return { status: 'warning', message: 'Could not read the observed puzzle interface.' };
     }
 
     const buttonId = solveButton(puzzle);
     if (buttonId === null || buttonId === undefined) {
-      console.log('Could not determine correct button for question:', puzzle.question);
-      return;
+      return {
+        status: 'warning',
+        message: 'Could not determine an answer from the observed puzzle.',
+      };
     }
 
     console.log('Question:', puzzle.question);
@@ -100,11 +113,23 @@ export async function run(player, signal) {
     console.log('Button outcome:', pressOutcome.status);
 
     if (pressOutcome.status !== 'completed' && pressOutcome.status !== 'main-changed') {
-      console.log('Unexpected button outcome — stopping.');
-      return;
+      return {
+        status: 'warning',
+        message: `The answer was not confirmed (${pressOutcome.status}).`,
+      };
     }
 
-    // Brief pause before looking for the next box.
-    await wait(1500, signal);
+    if (!(await waitForSlotDecrease(player, slot, signal))) {
+      if (signal.aborted) return;
+      return {
+        status: 'warning',
+        message: 'No decrease in the selected box slot was observed after the answer.',
+      };
+    }
   }
+  if (!signal.aborted)
+    return {
+      status: 'warning',
+      message: 'Stopped after the per-run box limit; start again if needed.',
+    };
 }

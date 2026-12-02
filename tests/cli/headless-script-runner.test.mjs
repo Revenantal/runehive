@@ -96,9 +96,34 @@ test('a script that returns or throws is reported and clears the display', async
   await (
     await runner.start('tree.mjs')
   ).done;
-  assert.ok(names(notes).includes('bot:script-ended:walk.mjs'));
-  assert.ok(names(notes).includes('bot:script-failed:tree.mjs'));
+  assert.deepEqual(names(notes), [
+    'bot:script-started:walk.mjs',
+    'bot:script-ended:walk.mjs',
+    'bot:script-started:tree.mjs',
+    'bot:script-failed:tree.mjs',
+  ]);
   assert.equal(runner.running(), null);
+});
+
+test('a script completion explanation is shown in its monitor event', async () => {
+  const notes = [];
+  const runner = createScriptRunner({
+    player: {},
+    load: async () => ({
+      source: '// sample',
+      run: async () => ({ status: 'warning', message: 'Backpack unknown' }),
+    }),
+    notify: (method, value) => notes.push([method, value]),
+    signal: new AbortController().signal,
+  });
+  await (
+    await runner.start('sample.mjs')
+  ).done;
+  const event = notes.find(
+    ([method, value]) => method === 'event' && value.name === 'script-ended',
+  )[1];
+  assert.equal(event.level, 'warning');
+  assert.equal(event.details.message, 'Backpack unknown');
 });
 
 test('an unknown script is refused and the running one is not disturbed', async () => {

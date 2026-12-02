@@ -170,6 +170,17 @@ test('copies main interface components and server text set before and after open
   assert.equal(tracker.mainInterface().main, null);
 });
 
+test('a main modal remains visible and actionable above an open overlay', () => {
+  const tracker = new InterfaceTracker();
+  tracker.setComponents(components());
+  tracker.apply(packet('IF_OPENOVERLAY', [0, 250]));
+  tracker.apply(packet('IF_OPENMAIN', [0, 200]));
+  const main = tracker.mainInterface().main;
+  assert.equal(tracker.interfaces().open.overlay, 250);
+  assert.equal(main.complete, true);
+  assert.ok(main.components.some((component) => component.id === 202));
+});
+
 test('preserves client overrides across close and fails closed for dynamic geometry', () => {
   const tracker = new InterfaceTracker();
   tracker.setComponents(components());
