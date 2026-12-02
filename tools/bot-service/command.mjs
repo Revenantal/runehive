@@ -6,10 +6,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promptPassword } from './password-prompt.mjs';
 import { sendControlRequest } from './control-client.mjs';
+import { listAccounts, removeAccount, saveAccount, storedPassword } from './accounts.mjs';
 
 const servicePath = fileURLToPath(new URL('./service-process.mjs', import.meta.url));
 const usage = `Usage: runehive bot-service start [--monitor | --dev] [--debug] | stop | status
-       runehive bot-service bot start <name> | stop <name> | list`;
+       runehive bot-service bot start <name> | stop <name> | list
+       runehive bot-service account add <name> | remove <name> | list`;
 
 /** Starts the background service and waits for its private endpoint. */
 async function spawnService(stateDirectory, { monitor, debug }) {
@@ -94,6 +96,24 @@ export async function runBotServiceCommand(
         errors.write('Character Monitor unavailable; bot service remains running.\n');
       return 0;
     }
+    if (args[0] === 'account') {
+      if (args.length === 2 && args[1] === 'list') {
+        const names = listAccounts(root);
+        output.write(names.length ? `${names.join('\n')}\n` : 'No stored accounts.\n');
+        return 0;
+      }
+      if (args.length === 3 && args[1] === 'add') {
+        saveAccount(root, args[2], await promptPassword({ input, output: errors }));
+        output.write(`Stored account ${args[2]}.\n`);
+        return 0;
+      }
+      if (args.length === 3 && args[1] === 'remove') {
+        output.write(removeAccount(root, args[2]) ? `Removed ${args[2]}.\n` : 'No such account.\n');
+        return 0;
+      }
+      errors.write(`${usage}\n`);
+      return 2;
+    }
     let request;
     if (args.length === 1 && args[0] === 'status') request = { version: 1, command: 'status' };
     else if (args.length === 1 && args[0] === 'stop')
@@ -105,7 +125,8 @@ export async function runBotServiceCommand(
     else if (args.length === 3 && args[0] === 'bot' && args[1] === 'start') {
       const status = await sendControlRequest(socketPath, { version: 1, command: 'status' });
       if (!status?.ok || status.state !== 'running') throw new Error('SERVICE_UNAVAILABLE');
-      const password = await promptPassword({ input, output: errors });
+      const password =
+        storedPassword(root, args[2]) ?? (await promptPassword({ input, output: errors }));
       request = { version: 1, command: 'bot-start', name: args[2], password };
     } else {
       errors.write(`${usage}\n`);
@@ -134,6 +155,9 @@ export async function runBotServiceCommand(
       'PASSWORD_PROMPT_CANCELLED',
       'PASSWORD_PROMPT_UNAVAILABLE',
       'INVALID_PASSWORD',
+      'UNSUPPORTED_ACCOUNT_NAME',
+      'UNSAFE_ACCOUNT_FILE',
+      'INVALID_ACCOUNT_FILE',
       'INVALID_CONTROL_REQUEST',
     ];
     errors.write(

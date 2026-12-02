@@ -102,5 +102,6 @@ Not built or not verified:
 - No live two-account run has happened. Real replay volume, login pacing against the real server and viewer behavior across worker restarts are untested.
 - The single-bot `runehive bot` command and the formal attachment are unchanged and remain available.
 - Debug grants (`--dev-grants`) are not available through the service.
+- Stored accounts (plaintext, Git-ignored, `0600`) exist per [decision 0020](../decisions/0020-private-bot-account-file.md); encrypted storage does not.
 - The service does not restart workers, and a monitor restart does not recover a replay.
 - The standard parallel `npm run check` has failed in this sandbox from process and thread exhaustion; the suite passes with test concurrency 1.

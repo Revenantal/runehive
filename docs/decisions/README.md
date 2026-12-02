@@ -61,3 +61,4 @@ What gets easier, what gets harder, and what we must now do.
 | [0017. Scripts see what the client perceives, not what it stores](0017-scripts-see-client-perception.md) | Accepted |
 | [0018. Generated scripts run in a sealed child process, on Linux only](0018-sealed-child-process-for-generated-scripts.md) | Accepted |
 | [0019. A bot service supervises bots and optionally starts one shared monitor](0019-bot-service-and-shared-monitor.md) | Accepted |
+| [0020. Stored bot accounts live in a private, Git-ignored file](0020-private-bot-account-file.md) | Accepted |
