@@ -46,6 +46,7 @@ export function monitorPlayer(player, notify) {
     inventory: () => player.inventory(),
     skills: () => player.skills(),
     messages: (after) => player.messages(after),
+    publicChat: (after) => player.publicChat(after),
     npcs: () => player.npcs(),
     groundItems: () => player.groundItems(),
     interfaces: () => player.interfaces(),
@@ -53,6 +54,23 @@ export function monitorPlayer(player, notify) {
     dialogue: () => player.dialogue(),
     ...(player.nearbyLocations && {
       nearbyLocations: (...args) => player.nearbyLocations(...args),
+    }),
+    ...(player.say && {
+      say: async (text, signal) => {
+        const outcome = await player.say(text, signal);
+        notify('event', {
+          type: 'message',
+          source: 'script',
+          name: 'say',
+          details: {
+            status: outcome.status,
+            reason: outcome.reason,
+            text: String(text).slice(0, 80),
+          },
+          level: outcome.status === 'sent' ? 'success' : 'warning',
+        });
+        return outcome;
+      },
     }),
     ...(player.walkTo && {
       walkTo: async (destination, signal) => {

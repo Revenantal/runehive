@@ -68,3 +68,20 @@ test('evidence becomes host-observed events, with the component for slot changes
   );
   assert.equal(evidenceEvent({ kind: 'message', text: 'hi' }).type, 'message');
 });
+
+test('public chat reading and saying pass through, and a say is published as an event', async () => {
+  const events = [];
+  const outcome = { status: 'sent', reason: 'written', requestSent: true };
+  const chat = { status: 'known', messages: [], missed: false };
+  const observed = monitorPlayer(
+    { publicChat: () => chat, say: async () => outcome },
+    (method, event) => events.push([method, event]),
+  );
+  assert.equal(observed.publicChat(0), chat);
+  assert.equal(await observed.say('Hello', undefined), outcome);
+  assert.deepEqual(
+    events.map(([, event]) => [event.type, event.name, event.details.text]),
+    [['message', 'say', 'Hello']],
+  );
+  assert.equal(monitorPlayer({}, () => {}).say, undefined);
+});
