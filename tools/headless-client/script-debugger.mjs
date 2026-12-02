@@ -1,6 +1,6 @@
 import inspector from 'node:inspector';
 
-const variables = new Set(['start', 'origin', 'forward', 'destination']);
+const variables = new Set(['start', 'origin', 'forward', 'destination', 'north', 'south']);
 const fields = new Set(['status', 'tile', 'x', 'z', 'level']);
 
 /** Observes executable locations in one verified trusted sample without changing its source. */

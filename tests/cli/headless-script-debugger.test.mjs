@@ -30,12 +30,11 @@ test('debugger follows an awaited sample call and captures bounded position loca
     sample.source.split('\n')[last.line - 1].trim().startsWith('await player.walkTo('),
     true,
   );
-  assert.deepEqual(last.locals.start, position);
-  assert.deepEqual(last.locals.forward, { x: 10, z: 22, level: 0 });
+  assert.deepEqual(last.locals.north, position.tile);
   assert.equal('player' in last.locals, false);
   abort.abort();
   finishWalk({ status: 'unknown' });
-  await done;
+  await assert.rejects(done, { name: 'AbortError' });
   debuggerSession.close();
 });
 
