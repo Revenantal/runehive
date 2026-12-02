@@ -21,8 +21,22 @@ const housekeeping = /^(NO_TIMEOUT|IDLE_TIMER|EVENT_|ANTICHEAT_|MAP_BUILD_COMPLE
  */
 export function attachViewerControl(
   server,
-  { onEvent = () => {}, maximumPerSecond = 20, now = () => Date.now() } = {},
+  {
+    onEvent = () => {},
+    maximumPerSecond = 20,
+    now = () => Date.now(),
+    path = '/control',
+    canAccept = () => true,
+  } = {},
 ) {
+  if (
+    path !== '/control' &&
+    (typeof path !== 'string' ||
+      !/^\/runs\/[A-Za-z0-9_-]{1,64}\/[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}\/control$/.test(
+        path,
+      ))
+  )
+    throw new Error('INVALID_CONTROL_PATH');
   if (!Number.isSafeInteger(maximumPerSecond) || maximumPerSecond < 1 || maximumPerSecond > 200)
     throw new Error('INVALID_CONTROL_LIMIT');
   const serverSocket = new WebSocketServer({
@@ -44,10 +58,17 @@ export function attachViewerControl(
   }
   /** Accepts only the fixed control path from the monitor's own origin. */
   function upgrade(request, socket, head) {
-    if (request.url !== '/control') return;
+    if (request.url !== path) return;
+    let permitted = false;
+    try {
+      permitted = canAccept() === true;
+    } catch {
+      // A failing monitor limit check must not affect bot sessions.
+    }
     if (
       stopped ||
       connections.size >= maximumConnections ||
+      !permitted ||
       crossOrigin(request) ||
       request.headers['sec-websocket-protocol'] !== 'runehive-control'
     ) {

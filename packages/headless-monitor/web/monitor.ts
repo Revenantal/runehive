@@ -19,6 +19,7 @@ type RunView = {
   id: string;
   label: string;
   run: number;
+  routeKey?: string;
   session: string;
   position: MonitorPosition;
   lastKnown: Readonly<{ x: number; z: number; level: number }> | null;
@@ -141,6 +142,7 @@ const textFilter = filterInput();
 const runs = new Map<string, RunView>();
 let order: string[] = [];
 let selected = '';
+let selectionEpoch = 0;
 let connected = false;
 let viewerRun = '';
 let fpsTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -222,6 +224,12 @@ function applyState(value: Record<string, unknown>): boolean {
       typeof item.id !== 'string' ||
       typeof item.label !== 'string' ||
       typeof item.run !== 'number' ||
+      (item.routeKey !== undefined &&
+        (typeof item.routeKey !== 'string' ||
+          !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(
+            item.routeKey,
+          ) ||
+          !/^[A-Za-z0-9_-]{1,64}$/.test(item.id))) ||
       typeof item.stopped !== 'boolean' ||
       typeof item.droppedEvents !== 'number' ||
       (item.renderer !== 'loading' &&
@@ -264,6 +272,7 @@ function applyState(value: Record<string, unknown>): boolean {
       id: item.id,
       label: item.label,
       run: item.run,
+      ...(typeof item.routeKey === 'string' ? { routeKey: item.routeKey } : {}),
       session: item.session,
       position: checkedPosition,
       lastKnown: checkedLast,
@@ -292,6 +301,31 @@ function applyState(value: Record<string, unknown>): boolean {
   viewerCount.textContent = String(value.viewerCount);
   return true;
 }
+/** Resolves routes only from validated state for the currently selected run. */
+function routePrefix(character: RunView | undefined): string {
+  return character?.routeKey ? `/runs/${character.id}/${character.routeKey}` : '';
+}
+
+/** Resets view and outstanding request state before changing the selected run. */
+function selectRun(key: string): void {
+  if (selected === key) return;
+  selected = key;
+  selectionEpoch++;
+  reviewAt = null;
+  replayRange = null;
+  draggingTimeline = false;
+  replayRequestBusy = false;
+  scriptRequestBusy = false;
+  grantBusy = false;
+  viewerRun = '';
+  viewerScreen.removeAttribute('src');
+  refreshRate.textContent = '—';
+  clearTimeout(fpsTimeout);
+  scriptStatus.textContent = '';
+  if (grantStatus) grantStatus.textContent = '';
+  if (grantDialog?.open) grantDialog.close();
+}
+
 /** Shows the sample-script picker, enabled only while the selected run's session is active. */
 function renderScriptControls(character: RunView | undefined): void {
   if (devTools) devTools.hidden = !character?.devGrantsEnabled;
@@ -357,21 +391,27 @@ function renderScriptControls(character: RunView | undefined): void {
 }
 /** Asks the host to start or stop a fixed sample script; the stream shows the result. */
 async function requestScript(body: { action: 'start'; script: string } | { action: 'stop' }) {
+  const character = runs.get(selected);
+  if (!character || character.stopped || character.session !== 'active') return;
+  const epoch = selectionEpoch;
   scriptRequestBusy = true;
   scriptStatus.textContent = body.action === 'start' ? 'Starting…' : 'Stopping…';
   render();
   try {
-    const response = await fetch('/script', {
+    const response = await fetch(`${routePrefix(character)}/script`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
-    scriptStatus.textContent = response.ok ? '' : 'The script did not change';
+    if (epoch === selectionEpoch)
+      scriptStatus.textContent = response.ok ? '' : 'The script did not change';
   } catch {
-    scriptStatus.textContent = 'The script did not change';
+    if (epoch === selectionEpoch) scriptStatus.textContent = 'The script did not change';
   } finally {
-    scriptRequestBusy = false;
-    render();
+    if (epoch === selectionEpoch) {
+      scriptRequestBusy = false;
+      render();
+    }
   }
 }
 scriptChoice?.addEventListener('change', () => render());
@@ -384,26 +424,38 @@ grantCancel?.addEventListener('click', () => grantDialog?.close());
 grantForm?.addEventListener('submit', (event) => {
   event.preventDefault();
   if (!grantItem || !grantCount || !grantStatus || grantBusy) return;
+  const character = runs.get(selected);
+  if (
+    !character ||
+    !character.devGrantsEnabled ||
+    character.stopped ||
+    character.session !== 'active'
+  )
+    return;
+  const epoch = selectionEpoch;
   grantBusy = true;
   grantStatus.textContent = 'Sending…';
   render();
   void (async () => {
     try {
-      const response = await fetch('/dev-grant', {
+      const response = await fetch(`${routePrefix(character)}/dev-grant`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ item: grantItem.value, count: Number(grantCount.value) }),
       });
       const result: unknown = await response.json();
+      if (epoch !== selectionEpoch) return;
       grantStatus.textContent =
         response.ok && record(result) && result.status === 'submitted'
           ? 'Request sent; item change not confirmed'
           : 'Grant outcome unknown or refused';
     } catch {
-      grantStatus.textContent = 'Grant outcome unknown';
+      if (epoch === selectionEpoch) grantStatus.textContent = 'Grant outcome unknown';
     } finally {
-      grantBusy = false;
-      render();
+      if (epoch === selectionEpoch) {
+        grantBusy = false;
+        render();
+      }
     }
   })();
 });
@@ -433,10 +485,14 @@ function applyEvents(value: Record<string, unknown>): boolean {
 /** Updates the in-memory replay bounds without moving a user's historical selection. */
 async function refreshReplayRange(): Promise<void> {
   if (!connected || replayRequestBusy) return;
+  const character = runs.get(selected);
+  if (!character) return;
+  const epoch = selectionEpoch;
   replayRequestBusy = true;
   try {
-    const response = await fetch('/replay-info', { cache: 'no-store' });
+    const response = await fetch(`${routePrefix(character)}/replay-info`, { cache: 'no-store' });
     const value: unknown = await response.json();
+    if (epoch !== selectionEpoch) return;
     if (
       !response.ok ||
       !record(value) ||
@@ -450,11 +506,13 @@ async function refreshReplayRange(): Promise<void> {
       replayRange = null;
     else replayRange = { start: value.replay.start, end: value.replay.end };
   } catch {
-    replayRange = null;
+    if (epoch === selectionEpoch) replayRange = null;
   } finally {
-    replayRequestBusy = false;
-    renderTimeline();
-    renderEvents();
+    if (epoch === selectionEpoch) {
+      replayRequestBusy = false;
+      renderTimeline();
+      renderEvents();
+    }
   }
 }
 /** Renders review state separately from the still-live character status and events. */
@@ -514,7 +572,7 @@ function seekReplay(at: number): void {
   const character = runs.get(selected);
   if (!character || character.stopped || character.renderer !== 'available') return;
   reviewAt = at;
-  viewerScreen.setAttribute('src', `/viewer?at=${at}`);
+  viewerScreen.setAttribute('src', `${routePrefix(character)}/viewer?at=${at}`);
   renderedEventsKey = '';
   render();
 }
@@ -525,7 +583,7 @@ timelinePosition?.addEventListener('change', () => {
 timelineLive?.addEventListener('click', () => {
   reviewAt = null;
   renderedEventsKey = '';
-  viewerScreen.setAttribute('src', '/viewer');
+  viewerScreen.setAttribute('src', `${routePrefix(runs.get(selected))}/viewer`);
   render();
 });
 setInterval(() => void refreshReplayRange(), 5000);
@@ -719,7 +777,7 @@ function render(): void {
     ? 'Waiting for a character to come online.'
     : 'Trying to reconnect to the monitor…';
   if (!runs.has(selected))
-    selected = order.find((key) => key.startsWith(`${selected.split('#')[0]}#`)) ?? order[0] ?? '';
+    selectRun(order.find((key) => key.startsWith(`${selected.split('#')[0]}#`)) ?? order[0] ?? '');
   selector.replaceChildren();
   if (order.length === 0) {
     const option = document.createElement('option');
@@ -768,7 +826,7 @@ function render(): void {
   if (available && !character.stopped && viewerRun !== selected) {
     viewerRun = selected;
     refreshRate.textContent = '—';
-    viewerScreen.setAttribute('src', '/viewer');
+    viewerScreen.setAttribute('src', `${routePrefix(character)}/viewer`);
     viewerScreen.hidden = false;
     sceneMessage.hidden = true;
   } else if (!available || character?.stopped) {
@@ -843,6 +901,8 @@ window.addEventListener('message', (event: MessageEvent<unknown>) => {
     event.source !== (viewerScreen as HTMLIFrameElement).contentWindow ||
     !record(event.data) ||
     event.data.type !== 'runehive-viewer-fps' ||
+    (runs.get(selected)?.routeKey !== undefined &&
+      event.data.runPrefix !== routePrefix(runs.get(selected))) ||
     typeof event.data.fps !== 'number' ||
     !Number.isInteger(event.data.fps) ||
     event.data.fps < 0 ||
@@ -859,7 +919,7 @@ sourceScroll.addEventListener('scroll', () => {
   lineNumbers.scrollTop = sourceScroll.scrollTop;
 });
 selector.addEventListener('change', () => {
-  selected = selector.value;
+  selectRun(selector.value);
   renderedEventsKey = '';
   render();
 });
@@ -873,6 +933,7 @@ stream.onopen = () => {
 };
 stream.onerror = () => {
   connected = false;
+  selectRun('');
   modeDev.textContent = 'unknown';
   modeDebug.textContent = 'unknown';
   modeGrants.textContent = 'unknown';

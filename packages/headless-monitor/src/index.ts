@@ -60,6 +60,7 @@ export type MonitorCharacter = Readonly<{
   label: string;
   /** Distinguishes successive runs that reuse one identifier. */
   run: number;
+  routeKey?: string;
   session: MonitorSessionStatus;
   position: MonitorPosition;
   lastKnown: Readonly<{ x: number; z: number; level: number }> | null;
@@ -119,6 +120,7 @@ export type HeadlessMonitor = Readonly<{
     character: Readonly<{
       id: string;
       label: string;
+      routeKey?: string;
       script: Readonly<{ name: string; source: string }>;
       scriptChoices?: readonly string[];
       devGrantsEnabled?: boolean;
@@ -215,6 +217,7 @@ type RunState = {
   id: string;
   label: string;
   run: number;
+  routeKey?: string;
   session: MonitorSessionStatus;
   position: MonitorPosition;
   lastKnown: { x: number; z: number; level: number } | null;
@@ -264,6 +267,7 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
       id: state.id,
       label: state.label,
       run: state.run,
+      ...(state.routeKey ? { routeKey: state.routeKey } : {}),
       session: state.session,
       position: positionCopy(state.position),
       lastKnown: state.lastKnown ? { ...state.lastKnown } : null,
@@ -357,6 +361,7 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
         id: state.id,
         label: state.label,
         run: state.run,
+        ...(state.routeKey ? { routeKey: state.routeKey } : {}),
         session: state.session,
         position: positionCopy(state.position),
         lastKnown: state.lastKnown,
@@ -476,6 +481,7 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
     character: Readonly<{
       id: string;
       label: string;
+      routeKey?: string;
       script: Readonly<{ name: string; source: string }>;
       scriptChoices?: readonly string[];
       devGrantsEnabled?: boolean;
@@ -489,6 +495,13 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
     const name = bounded(character.script.name, 200);
     const source = bounded(character.script.source, 65536);
     const choices = (character.scriptChoices ?? []).map((choice) => bounded(choice, 200));
+    if (
+      character.routeKey !== undefined &&
+      !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(
+        character.routeKey,
+      )
+    )
+      throw new Error('INVALID_MONITOR_ROUTE');
     if (choices.length > 32) throw new Error('INVALID_MONITOR_TEXT');
     if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error('INVALID_MONITOR_ID');
     if (active.has(id)) throw new Error('MONITOR_CHARACTER_EXISTS');
@@ -498,6 +511,7 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
       id,
       label,
       run: ++runCounter,
+      ...(character.routeKey ? { routeKey: character.routeKey } : {}),
       session: 'waiting',
       position: { status: 'unknown' },
       lastKnown: null,

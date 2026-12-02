@@ -1,6 +1,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createViewerSynchronization } from '../../tools/headless-monitor/viewer-synchronization.mjs';
+import {
+  createViewerSynchronization,
+  viewerRunPrefix,
+} from '../../tools/headless-monitor/viewer-synchronization.mjs';
+
+test('viewer paths bind to an exact generation without global fallback', () => {
+  const prefix = '/runs/test/00000000-0000-4000-8000-000000000001';
+  assert.equal(viewerRunPrefix('/viewer'), '');
+  assert.equal(viewerRunPrefix(`${prefix}/viewer`), prefix);
+  assert.equal(viewerRunPrefix('/runs/test/not-a-run/viewer'), null);
+  assert.equal(viewerRunPrefix(`${prefix}/viewer/other`), null);
+  assert.equal(viewerRunPrefix('/control'), null);
+});
 
 test('requires the live marker, login and consecutive empty stream polls', () => {
   const sync = createViewerSynchronization({ quietPolls: 3 });

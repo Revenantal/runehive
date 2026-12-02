@@ -51,15 +51,18 @@ function node() {
     },
   };
 }
-function start(monitor, id, source = '<script>unsafe()</script>') {
+function start(monitor, id, source = '<script>unsafe()</script>', routeKey) {
   let publisher;
   let finish;
-  const task = monitor.runCharacter({ id, label: id, script: { name: id, source } }, (value) => {
-    publisher = value;
-    return new Promise((resolve) => {
-      finish = resolve;
-    });
-  });
+  const task = monitor.runCharacter(
+    { id, label: id, ...(routeKey ? { routeKey } : {}), script: { name: id, source } },
+    (value) => {
+      publisher = value;
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    },
+  );
   return { publisher, finish, task };
 }
 function rows(nodes) {
@@ -68,6 +71,59 @@ function rows(nodes) {
 function cells(row) {
   return row.children.map((cell) => cell.textContent);
 }
+
+test('browser switches viewer routes between exact run generations', async () => {
+  const monitor = createHeadlessMonitor({ now: () => 42 });
+  const viewer = new Response();
+  const scriptResponse = new Response();
+  monitor.handle({ method: 'GET', url: '/monitor.js' }, scriptResponse);
+  monitor.handle({ method: 'GET', url: '/events' }, viewer);
+  const nodes = new Map();
+  const document = {
+    querySelector(selector) {
+      if (!nodes.has(selector)) nodes.set(selector, node());
+      return nodes.get(selector);
+    },
+    createElement: node,
+  };
+  let stream;
+  class EventSource {
+    constructor() {
+      stream = this;
+    }
+  }
+  runInNewContext(scriptResponse.body.toString(), {
+    document,
+    EventSource,
+    setTimeout: () => 1,
+    setInterval: () => 1,
+    clearTimeout: () => {},
+    window: { addEventListener() {}, location: { origin: 'http://localhost' } },
+  });
+  let delivered = 0;
+  const update = () => {
+    while (delivered < viewer.chunks.length)
+      stream.onmessage({ data: viewer.chunks[delivered++].slice(6) });
+  };
+  const firstKey = '00000000-0000-4000-8000-000000000001';
+  const secondKey = '00000000-0000-4000-8000-000000000002';
+  const first = start(monitor, 'test', 'first', firstKey);
+  const second = start(monitor, 'adrian', 'second', secondKey);
+  first.publisher.setSession('active');
+  second.publisher.setSession('active');
+  first.publisher.setViewerAvailable();
+  second.publisher.setViewerAvailable();
+  update();
+  assert.equal(nodes.get('#viewer-screen')['attr:src'], `/runs/test/${firstKey}/viewer`);
+  const selected = monitor.snapshot().characters.find((character) => character.id === 'adrian');
+  nodes.get('#character').value = `adrian#${selected.run}`;
+  nodes.get('#character').handlers.change();
+  assert.equal(nodes.get('#viewer-screen')['attr:src'], `/runs/adrian/${secondKey}/viewer`);
+  first.finish();
+  second.finish();
+  await Promise.all([first.task, second.task]);
+  monitor.close();
+});
 
 test('browser applies incremental updates, filters events and keeps stopped runs', async () => {
   let time = 1_700_000_000_000;

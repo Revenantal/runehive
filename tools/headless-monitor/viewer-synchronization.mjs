@@ -1,3 +1,13 @@
+/** Returns the exact scoped route prefix, or null for an invalid viewer path. */
+export function viewerRunPrefix(pathname) {
+  if (pathname === '/viewer') return '';
+  if (typeof pathname !== 'string') return null;
+  const match = pathname.match(
+    /^(\/runs\/[A-Za-z0-9_-]{1,64}\/[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})\/viewer$/,
+  );
+  return match?.[1] ?? null;
+}
+
 /** Tracks the end of replay delivery and a drained client input buffer. */
 export function createViewerSynchronization({ quietPolls = 5 } = {}) {
   if (!Number.isSafeInteger(quietPolls) || quietPolls < 1) throw new Error('INVALID_SYNC_POLLS');

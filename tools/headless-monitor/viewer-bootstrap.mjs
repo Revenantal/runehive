@@ -1,12 +1,14 @@
 /* global document, EventSource, location */
 import { createMirrorSocket } from './mirror-socket.mjs';
-import { createViewerSynchronization } from './viewer-synchronization.mjs';
+import { createViewerSynchronization, viewerRunPrefix } from './viewer-synchronization.mjs';
 
 const state = document.querySelector('#state');
 const syncMessage = document.querySelector('#sync-message');
 const progressBar = document.querySelector('#sync-progress');
 const canvas = document.querySelector('#canvas');
 const synchronization = createViewerSynchronization();
+const runPrefix = viewerRunPrefix(location.pathname);
+if (runPrefix === null) throw new Error('INVALID_VIEWER_PATH');
 /** Keeps a failed viewer masked instead of displaying a partial or stale replay. */
 function showUnavailable(message) {
   synchronization.fail();
@@ -27,7 +29,10 @@ const historical = moment !== null;
  */
 function createControl() {
   const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
-  const socket = new NativeWebSocket(`${scheme}://${location.host}/control`, 'runehive-control');
+  const socket = new NativeWebSocket(
+    `${scheme}://${location.host}${runPrefix}/control`,
+    'runehive-control',
+  );
   socket.binaryType = 'arraybuffer';
   let queue = [];
   let queued = 0;
@@ -110,7 +115,7 @@ globalThis.__runehiveReady = (client) => {
       client.wj <= 1000
     )
       globalThis.parent.postMessage(
-        { type: 'runehive-viewer-fps', fps: client.wj },
+        { type: 'runehive-viewer-fps', fps: client.wj, runPrefix },
         globalThis.location.origin,
       );
     if (globalThis.__runehiveMirrorState === 'connected' && !client.ingame) {
@@ -131,7 +136,7 @@ globalThis.__runehiveReady = (client) => {
     });
 };
 const events = new EventSource(
-  historical ? `/packets?at=${encodeURIComponent(moment)}` : '/packets',
+  historical ? `${runPrefix}/packets?at=${encodeURIComponent(moment)}` : `${runPrefix}/packets`,
 );
 events.onmessage = (event) => {
   try {

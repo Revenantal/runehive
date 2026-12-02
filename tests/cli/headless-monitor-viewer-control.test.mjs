@@ -56,6 +56,55 @@ async function cleanup(fixture) {
 }
 const ready = (socket) => socket.send(JSON.stringify({ type: 'ready' }));
 
+test('run-scoped sockets stay bound to their own writer and close independently', async () => {
+  const server = createServer((_request, response) => response.writeHead(404).end());
+  const aPath = '/runs/test/00000000-0000-4000-8000-000000000001/control';
+  const bPath = '/runs/adrian/00000000-0000-4000-8000-000000000002/control';
+  const a = attachViewerControl(server, { path: aPath });
+  const b = attachViewerControl(server, { path: bPath });
+  const receivedA = [];
+  const receivedB = [];
+  a.setForward(async (packets) => {
+    receivedA.push(packets);
+    return { status: 'sent' };
+  });
+  b.setForward(async (packets) => {
+    receivedB.push(packets);
+    return { status: 'sent' };
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const host = `127.0.0.1:${server.address().port}`;
+  const socketA = new WebSocket(`ws://${host}${aPath}`, 'runehive-control', {
+    headers: { origin: `http://${host}` },
+  });
+  const socketB = new WebSocket(`ws://${host}${bPath}`, 'runehive-control', {
+    headers: { origin: `http://${host}` },
+  });
+  try {
+    await Promise.all([once(socketA, 'open'), once(socketB, 'open')]);
+    ready(socketA);
+    ready(socketB);
+    await wait();
+    const opcode = opcodeOf('CLOSE_MODAL');
+    const frame = () => Buffer.from([(opcode + new Isaac([0, 0, 0, 0]).nextInt) & 255]);
+    socketA.send(frame());
+    socketB.send(frame());
+    await wait();
+    assert.equal(receivedA.length, 1);
+    assert.equal(receivedB.length, 1);
+    a.close();
+    assert.equal(b.connections(), 1);
+    assert.equal(receivedB.length, 1);
+  } finally {
+    socketA.terminate();
+    socketB.terminate();
+    a.close();
+    b.close();
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
+
 test('packets before ready are dropped but keep the cipher in step with later ones', async () => {
   const fixture = await setup();
   try {

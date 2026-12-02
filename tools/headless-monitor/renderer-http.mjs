@@ -59,6 +59,7 @@ export function createRendererHandler({
   fetchAsset,
   onAssetError = () => {},
   maxPacketViewers = 1,
+  acquireViewer = () => () => {},
   viewerMode = false,
   pinnedAssets = musicAssets,
 }) {
@@ -80,6 +81,17 @@ export function createRendererHandler({
       response.end();
       return;
     }
+    let releaseViewer;
+    try {
+      releaseViewer = acquireViewer();
+    } catch {
+      releaseViewer = null;
+    }
+    if (typeof releaseViewer !== 'function') {
+      response.writeHead(503);
+      response.end();
+      return;
+    }
     packetViewers++;
     response.writeHead(200, {
       'Content-Type': 'text/event-stream; charset=utf-8',
@@ -97,6 +109,11 @@ export function createRendererHandler({
       if (ended) return;
       ended = true;
       packetViewers--;
+      try {
+        releaseViewer();
+      } catch {
+        // Cleanup must continue even when shared accounting fails.
+      }
       pending = [];
       pendingOffset = 0;
       pendingBytes = 0;
