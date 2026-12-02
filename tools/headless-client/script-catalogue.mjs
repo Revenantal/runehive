@@ -10,6 +10,7 @@ export const scriptNames = Object.freeze([
   'walk-loop.mjs',
   'tree.mjs',
   'harass-hans.mjs',
+  'solve-box.mjs',
 ]);
 
 /** Loads one sample script's code and its source text, or refuses an unknown name. */
