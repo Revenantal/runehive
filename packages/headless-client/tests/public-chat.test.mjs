@@ -74,3 +74,69 @@ test('returns null permanently after malformed player history', () => {
   assert.equal(tracker.apply(Buffer.concat([local, Buffer.from([0x40, 0])])), null);
   assert.equal(tracker.apply(Buffer.concat([local, Buffer.from([0x40, 0, 0, 0, 1, 0x10])])), null);
 });
+
+test('log keeps only lines with a known sender, bounded, with sequence numbers', async () => {
+  const { PublicChatLog } = await import('../src/state/public-chat-log.ts');
+  const log = new PublicChatLog();
+  assert.equal(log.view(0).status, 'unknown');
+  // A local chat update with no observed appearance has no known sender and is dropped.
+  const local = bits([
+    [1, 1],
+    [0, 2],
+    [0, 8],
+    [2047, 11],
+  ]);
+  log.apply(Buffer.concat([local, Buffer.from([0x40, 0, 0, 0, 3, 0x61, 0xbb, 0x40])]));
+  assert.deepEqual(log.view(0), { status: 'known', messages: [], missed: false });
+  log.invalidate();
+  assert.equal(log.view(0).status, 'stale');
+});
+
+test('learns a sender name from an appearance block and reuses it for later chat', async () => {
+  const { PublicChatLog } = await import('../src/state/public-chat-log.ts');
+  const hash = [...'test'].reduce((n, c) => n * 37n + BigInt(c.charCodeAt(0) - 96), 0n);
+  const name = [];
+  for (let i = 7; i >= 0; i--) name.push(Number((hash >> BigInt(i * 8)) & 0xffn));
+  const appearance = [
+    0,
+    0,
+    ...new Array(12).fill(0),
+    ...new Array(5).fill(0),
+    ...new Array(14).fill(0),
+    ...name,
+    3,
+    0,
+    0,
+  ];
+  const header = bits([
+    [1, 1],
+    [0, 2],
+    [0, 8],
+    [2047, 11],
+  ]);
+  const log = new PublicChatLog();
+  log.apply(
+    Buffer.concat([
+      header,
+      Buffer.from([0x41, appearance.length, ...appearance, 0, 0, 0, 3, 0x61, 0xbb, 0x40]),
+    ]),
+  );
+  let view = log.view(0);
+  assert.deepEqual(
+    view.messages.map((m) => [m.seq, m.sender, m.local, m.text]),
+    [[1, 'Test', true, 'Hello ']],
+  );
+  const later = bits([
+    [1, 1],
+    [0, 2],
+    [0, 8],
+    [2047, 11],
+  ]);
+  log.apply(Buffer.concat([later, Buffer.from([0x40, 0, 0, 0, 3, 0x61, 0xbb, 0x40])]));
+  view = log.view(1);
+  assert.deepEqual(
+    view.messages.map((m) => m.seq),
+    [2],
+  );
+  assert.equal(view.messages[0].sender, 'Test');
+});

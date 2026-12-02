@@ -207,11 +207,28 @@ export async function runFormalClient({
                 console.error('Character Monitor evidence observation failed; bot continues.');
               }
             };
+            let chatSeq = 0;
+            const observeChat = () => {
+              try {
+                const view = session.player.publicChat(chatSeq);
+                for (const line of view.messages) {
+                  chatSeq = line.seq;
+                  notify('event', {
+                    type: 'message',
+                    name: 'public-chat',
+                    details: { sender: line.sender, local: line.local, text: line.text },
+                  });
+                }
+              } catch {
+                console.error('Character Monitor chat observation failed; bot continues.');
+              }
+            };
             const world = createWorldObserver(labelledPlayer(session.player, labels), notify);
             world.observe();
             positionPoll = setInterval(() => {
               observePosition();
               observeEvidence();
+              observeChat();
               world.observe();
             }, 250);
           }

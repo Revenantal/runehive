@@ -26,6 +26,7 @@ import type { DialogueView, InterfacesView, MainInterfaceView } from './state/in
 import type { GroundItemsView } from './state/ground-items.ts';
 import type { NpcsView } from './state/npcs.ts';
 import type { ContainerView, MessagesView, SkillsView } from './state/evidence.ts';
+import type { PublicChatView } from './state/public-chat-log.ts';
 import type {
   InteractionOutcome,
   NearbyLocation,
@@ -68,6 +69,8 @@ export type PlayerView = Readonly<{
   skills: () => SkillsView;
   /** Game messages the server sent after a sequence number (default: all recent ones). */
   messages: (after?: number) => MessagesView;
+  /** Public chat other players (and this character) said, as the graphical client would show it. Untrusted text. */
+  publicChat: (after?: number) => PublicChatView;
   /** The NPCs the server last reported in view, each with its server type id and tile. */
   npcs: () => NpcsView;
   /** Items lying on the ground in the zones the server keeps in sync with the character. */
@@ -153,6 +156,7 @@ export type {
   ObservedSlot,
   SkillsView,
 } from './state/evidence.ts';
+export type { ObservedPublicChat, PublicChatView } from './state/public-chat-log.ts';
 export type { PositionObservation, Tile } from './state/position.ts';
 
 /** Transfers a Node duplex stream to a host-owned session transport. */
@@ -253,6 +257,10 @@ export async function openHostSession(
         : {}),
       messages: (after?: number) =>
         internal.evidence.messages(
+          typeof after === 'number' && Number.isSafeInteger(after) && after > 0 ? after : 0,
+        ),
+      publicChat: (after?: number) =>
+        internal.publicChat(
           typeof after === 'number' && Number.isSafeInteger(after) && after > 0 ? after : 0,
         ),
       ...(walking

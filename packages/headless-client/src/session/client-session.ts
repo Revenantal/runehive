@@ -17,6 +17,7 @@ import type { NpcsView } from '../state/npcs.ts';
 import { loginSession } from './login-session.ts';
 import type { LoginResult, LoginTransport, SessionLoginInputs } from './login-session.ts';
 import { SessionObservations } from './observations.ts';
+import type { PublicChatView } from '../state/public-chat-log.ts';
 import type { PositionObservation, Tile } from '../state/position.ts';
 
 /** Host-owned transport that can hand off login bytes to ordered session observation. */
@@ -119,6 +120,11 @@ export class ClientSession {
   /** Captures a verified scene through the host-supplied provider, or null. */
   captureScene(): MovementScene | null {
     return this.sceneProvider(this.observations.scene);
+  }
+
+  /** Returns recent public chat the graphical client would show, with freshness. */
+  publicChat(after: number): PublicChatView {
+    return this.observations.publicChat.view(after);
   }
 
   /** Returns the ordered log of messages, experience and backpack changes. */

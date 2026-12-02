@@ -9,6 +9,7 @@ import type { GroundItemsView } from '../state/ground-items.ts';
 import { InterfaceTracker } from '../state/interfaces.ts';
 import { NpcTracker } from '../state/npcs.ts';
 import type { NpcsView } from '../state/npcs.ts';
+import { PublicChatLog } from '../state/public-chat-log.ts';
 import { PositionTracker } from '../state/position.ts';
 import type { PositionObservation } from '../state/position.ts';
 
@@ -19,6 +20,7 @@ export class SessionObservations {
   readonly scene = new SceneFreshness();
   readonly journal = new SceneJournal();
   readonly evidence = new GameEvidence();
+  readonly publicChat = new PublicChatLog();
   private readonly npcTracker = new NpcTracker();
   private readonly groundTracker = new GroundItemTracker();
   readonly interfaceState = new InterfaceTracker();
@@ -43,8 +45,10 @@ export class SessionObservations {
         this.evidence.apply(packet);
         this.interfaceState.apply(packet);
         if (packet.name === 'REBUILD_NORMAL') this.position.rebuild(packet.payload);
-        else if (packet.name === 'PLAYER_INFO') this.position.update(packet.payload);
-        else if (packet.name === 'NPC_INFO') {
+        else if (packet.name === 'PLAYER_INFO') {
+          this.position.update(packet.payload);
+          this.publicChat.apply(packet.payload);
+        } else if (packet.name === 'NPC_INFO') {
           const own = this.position.snapshot();
           this.npcTracker.apply(packet.payload, own.status === 'known' ? own.tile : null);
         }
@@ -57,6 +61,7 @@ export class SessionObservations {
         this.failure = this.frames.error;
         this.position.invalidate();
         this.evidence.invalidate();
+        this.publicChat.invalidate();
         this.npcTracker.invalidate();
         this.groundTracker.invalidate();
         this.interfaceState.invalidate();
@@ -68,6 +73,7 @@ export class SessionObservations {
       this.failure = 'INVALID_STATE_PACKET';
       this.position.invalidate();
       this.evidence.invalidate();
+      this.publicChat.invalidate();
       this.npcTracker.invalidate();
       this.groundTracker.invalidate();
       this.interfaceState.invalidate();
@@ -92,6 +98,7 @@ export class SessionObservations {
     this.failure ??= 'DISCONNECTED';
     this.position.invalidate();
     this.evidence.invalidate();
+    this.publicChat.invalidate();
     this.npcTracker.invalidate();
     this.groundTracker.invalidate();
     this.interfaceState.invalidate();

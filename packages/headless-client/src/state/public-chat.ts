@@ -9,11 +9,66 @@ export type PackedPublicChat = Readonly<{
   effect: number;
   rights: number;
   packed: Uint8Array;
+  /** The sender's screen name from their appearance, or null when it was never observed. */
+  sender: string | null;
 }>;
+
+const NAME_LETTERS = '_abcdefghijklmnopqrstuvwxyz0123456789';
+
+/** Decodes a base-37 account hash and formats it like the graphical client's screen name. */
+function screenName(value: bigint): string | null {
+  if (value <= 0n || value >= 6582952005840035281n || value % 37n === 0n) return null;
+  const letters: string[] = [];
+  let rest = value;
+  while (rest !== 0n) {
+    const next = rest / 37n;
+    letters.unshift(NAME_LETTERS[Number(rest - next * 37n)] as string);
+    rest = next;
+  }
+  const out = letters.map((letter, index) =>
+    letter === '_'
+      ? ' '
+      : letters[index - 1] === '_' || index === 0
+        ? letter.toUpperCase()
+        : letter,
+  );
+  return out.join('');
+}
+
+/** Reads the display name from an appearance block, or null if the block is not well formed. */
+function appearanceName(data: Uint8Array): string | null {
+  try {
+    let at = 2;
+    const read = (): number => {
+      const value = data[at++];
+      if (value === undefined) throw new Error('TRUNCATED_APPEARANCE');
+      return value;
+    };
+    if (data.length < 2) return null;
+    for (let part = 0; part < 12; part++) {
+      const high = read();
+      if (high === 0) continue;
+      const low = read();
+      if (part === 0 && (high << 8) + low === 65535) {
+        at += 2;
+        break;
+      }
+    }
+    at += 5 + 14;
+    if (at + 8 > data.length) return null;
+    let hash = 0n;
+    for (let i = 0; i < 8; i++) hash = (hash << 8n) | BigInt(read());
+    return screenName(hash);
+  } catch {
+    return null;
+  }
+}
 
 /** Tracks visible player slots and extracts chat without interpreting sender identity. */
 export class PublicChatTracker {
   private visible: number[] = [];
+  /** Appearance names by slot, kept after a player leaves as the client caches appearances. */
+  private readonly names = new Map<number, string>();
   private broken = false;
 
   /** Decodes a complete player update atomically; a lost slot history cannot be resumed. */
@@ -64,11 +119,17 @@ export class PublicChatTracker {
         return value;
       };
       const messages: PackedPublicChat[] = [];
+      const learned = new Map<number, string>();
+      const nameOf = (id: number | null): string | null =>
+        learned.get(id ?? -1) ?? this.names.get(id ?? -1) ?? null;
       for (const id of updates) {
         let mask = byte();
         if ((mask & 0x80) !== 0) mask |= byte() << 8;
         if ((mask & ~0x7ff) !== 0) throw new Error('UNKNOWN_PLAYER_MASK');
-        if ((mask & 1) !== 0) take(byte());
+        if ((mask & 1) !== 0) {
+          const name = appearanceName(take(byte()));
+          if (name !== null) learned.set(id ?? -1, name);
+        }
         if ((mask & 2) !== 0) take(3);
         if ((mask & 4) !== 0) take(2);
         if ((mask & 8) !== 0)
@@ -88,6 +149,7 @@ export class PublicChatTracker {
             effect,
             rights,
             packed,
+            sender: nameOf(id),
           });
         }
         if ((mask & 0x100) !== 0) take(6);
@@ -96,6 +158,7 @@ export class PublicChatTracker {
       }
       if (offset !== payload.length) throw new Error('TRAILING_PLAYER_INFO');
       this.visible = next;
+      for (const [id, name] of learned) this.names.set(id, name);
       return messages;
     } catch {
       this.broken = true;
