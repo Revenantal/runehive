@@ -13,7 +13,7 @@ export const scriptNames = Object.freeze([
   'chat/reply.mjs',
   'skilling/tree.mjs',
   'dialogue/harass-hans.mjs',
-  'random-events/solve-box.mjs',
+  'random-events/strange-box.mjs',
 ]);
 
 /** The script a new bot starts with. */

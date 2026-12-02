@@ -447,7 +447,7 @@ test('script picker groups category folders and labels their scripts', async () 
         'general/idle.mjs',
         'navigation/walk.mjs',
         'navigation/walk-loop.mjs',
-        'random-events/solve-box.mjs',
+        'random-events/strange-box.mjs',
       ],
     },
     (p) => {
@@ -481,7 +481,7 @@ test('script picker groups category folders and labels their scripts', async () 
     ],
   );
   assert.equal(chat.label, 'Random Events');
-  assert.equal(chat.children[0].textContent, 'Solve Box');
+  assert.equal(chat.children[0].textContent, 'Strange Box');
   assert.equal(nodes.get('#script-choice').children.length, 3);
   finish();
   await task;

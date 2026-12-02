@@ -204,8 +204,8 @@ test('CLI defaults to idle and accepts --script <name>', () => {
     'navigation/walk-loop.mjs',
   );
   assert.equal(
-    parseBotArguments(['--script', 'random-events/solve-box.mjs']).script,
-    'random-events/solve-box.mjs',
+    parseBotArguments(['--script', 'random-events/strange-box.mjs']).script,
+    'random-events/strange-box.mjs',
   );
   assert.equal(parseBotArguments([]).debugEnabled, false);
   assert.equal(parseBotArguments(['--dev']).monitorEnabled, true);
