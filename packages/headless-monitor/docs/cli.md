@@ -14,6 +14,31 @@ npm run experiment:monitor:demo           # synthetic; no game server
 
 Open <http://127.0.0.1:4310/> after the bot says the monitor is listening. Ctrl-C requests logout; an uncertain result does not confirm logout. The monitor ends with the bot. An open browser reconnects automatically if the monitor returns, but a new browser cannot open its page while the monitor server is stopped.
 
+## Bot service with a shared monitor
+
+The bot service runs several independent bots under one optional monitor. Each bot is its own ordinary-player session in its own process. The bot name is its game login name; no accounts are created.
+
+```sh
+runehive bot-service start --monitor [--debug]   # --dev is an alias for --monitor
+runehive bot-service bot start test              # prompts for the password, hidden
+runehive bot-service bot start adrian
+runehive bot-service bot list
+runehive bot-service bot stop test
+runehive bot-service status
+runehive bot-service stop                        # stops every bot, then the service
+```
+
+- Check `npm run runehive -- status` first and use the existing server; the service never starts LostCity.
+- Use `npm run runehive -- bot-service ...` unless `runehive` is on your `PATH` (for example after `npm link` in this checkout; that changes your global installation, so do it yourself).
+- Passwords are read from a terminal prompt without echo and travel only over a private same-user local socket and process pipe. They are never accepted as arguments or environment variables. A non-interactive terminal is refused. Persistent or encrypted credential storage does not exist.
+- Control is a Unix socket under `.runehive/bot-service/` (directory `0700`, socket `0600`). Any process running as your user can use it; other users cannot. A stale directory after a crash is refused rather than deleted; remove `.runehive/bot-service` yourself once you are sure the service is gone.
+- With `--monitor`, one monitor starts on `RUNEHIVE_MONITOR_BIND`/`RUNEHIVE_MONITOR_PORT`. Select a character in the page; its game view, timeline, events, script picker and input go only to that bot's current run. Switching closes the previous view, and requests that finish late are ignored. A bot that is stopped stays listed as stopped.
+- The monitor failing, or a bot's replay overflowing, makes only the view unavailable; the bots stay logged in. Stopping one bot does not affect the others.
+- At most 8 bots run at once, logins are paced two seconds apart, and at most 16 replay viewers connect across the whole monitor.
+- The monitor has no authentication or encryption. It does not offer debug item grants; `--dev-grants` is not available through the service.
+- Stopping a bot or the service requests logout and waits a bounded time. A forced stop or a missing close is reported as `logout: unknown`; do not read it as confirmed.
+- Only the committed sample scripts can be chosen. Generated scripts remain blocked until the sealed execution wall is built.
+
 ## Flags
 
 Pass flags after `npm run bot --`. `--help` must be used alone.

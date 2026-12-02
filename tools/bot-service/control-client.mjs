@@ -5,7 +5,7 @@ import { createControlFrameDecoder, encodeControlFrame } from './control-framing
 import { parseControlRequest } from './control-requests.mjs';
 
 /** Sends one validated request to a local endpoint and receives one bounded response. */
-export function sendControlRequest(socketPath, request, { timeoutMs = 5000 } = {}) {
+export function sendControlRequest(socketPath, request, { timeoutMs = 15000 } = {}) {
   const frame = encodeControlFrame(parseControlRequest(request));
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 30000)
     throw new Error('INVALID_CONTROL_TIMEOUT');

@@ -14,7 +14,7 @@ async function checkPrivateDirectory(directory) {
 }
 
 /** Starts one same-user Unix control listener, refusing existing or stale ownership. */
-export async function startControlServer({ stateDirectory, handleRequest }) {
+export async function startControlServer({ stateDirectory, handleRequest, onResponseFlushed }) {
   if (typeof handleRequest !== 'function') throw new Error('INVALID_CONTROL_HANDLER');
   await checkPrivateDirectory(stateDirectory);
   const directory = path.join(stateDirectory, 'bot-service');
@@ -30,7 +30,7 @@ export async function startControlServer({ stateDirectory, handleRequest }) {
   const connections = new Set();
   const server = net.createServer((socket) => {
     connections.add(socket);
-    const deadline = setTimeout(() => socket.destroy(), 5000);
+    const deadline = setTimeout(() => socket.destroy(), 15000);
     deadline.unref();
     socket.once('close', () => {
       clearTimeout(deadline);
@@ -55,7 +55,15 @@ export async function startControlServer({ stateDirectory, handleRequest }) {
       socket.pause();
       Promise.resolve()
         .then(() => handleRequest(request))
-        .then((response) => socket.end(encodeControlFrame(response)))
+        .then((response) =>
+          socket.end(encodeControlFrame(response), () => {
+            try {
+              onResponseFlushed?.(request);
+            } catch {
+              // The control response is already complete.
+            }
+          }),
+        )
         .catch(() =>
           socket.end(encodeControlFrame({ ok: false, error: 'CONTROL_REQUEST_FAILED' })),
         );

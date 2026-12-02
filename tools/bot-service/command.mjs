@@ -1,0 +1,137 @@
+import { fork } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promptPassword } from './password-prompt.mjs';
+import { sendControlRequest } from './control-client.mjs';
+
+const servicePath = fileURLToPath(new URL('./service-process.mjs', import.meta.url));
+const usage = `Usage: runehive bot-service start [--monitor | --dev] [--debug] | stop | status
+       runehive bot-service bot start <name> | stop <name> | list`;
+
+/** Starts the background service and waits for its private endpoint. */
+async function spawnService(stateDirectory, { monitor, debug }) {
+  const env = Object.fromEntries(
+    Object.entries(process.env).filter(
+      ([key]) => !/password|secret|credential|token|key/i.test(key),
+    ),
+  );
+  const child = fork(servicePath, [], {
+    env,
+    detached: true,
+    stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
+  });
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const timer = setTimeout(() => finish(false), 10000);
+    /** Releases the launcher only after readiness or a bounded failure. */
+    function finish(ok) {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      if (!ok) {
+        child.kill('SIGTERM');
+        reject(new Error('SERVICE_START_FAILED'));
+      } else {
+        child.unref();
+        resolve();
+      }
+    }
+    child.once('error', () => finish(false));
+    child.once('exit', () => finish(false));
+    child.once('message', (message) => finish(message?.ok === true));
+    child.send({ stateDirectory, monitor, debug }, (error) => {
+      if (error) finish(false);
+    });
+  });
+}
+
+/** Runs one bot-service command without exposing credentials in arguments or logs. */
+export async function runBotServiceCommand(
+  args,
+  { root, input = process.stdin, output = process.stdout, errors = process.stderr } = {},
+) {
+  if (args.length === 1 && ['--help', '-h'].includes(args[0])) {
+    output.write(`${usage}\n`);
+    return 0;
+  }
+  const stateDirectory = path.join(root, '.runehive');
+  const socketPath = path.join(stateDirectory, 'bot-service', 'control.sock');
+  try {
+    if (args[0] === 'start') {
+      const flags = args.slice(1);
+      if (
+        flags.some((flag) => !['--monitor', '--dev', '--debug'].includes(flag)) ||
+        new Set(flags).size !== flags.length ||
+        (flags.includes('--monitor') && flags.includes('--dev')) ||
+        (flags.includes('--debug') && !flags.includes('--monitor') && !flags.includes('--dev'))
+      ) {
+        errors.write(`${usage}\n`);
+        return 2;
+      }
+      try {
+        process.loadEnvFile(path.join(root, '.env'));
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+      mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
+      const monitor = flags.includes('--monitor') || flags.includes('--dev');
+      await spawnService(stateDirectory, { monitor, debug: flags.includes('--debug') });
+      const state = await sendControlRequest(socketPath, { version: 1, command: 'status' });
+      output.write('Bot service started.\n');
+      if (monitor && state.monitor === 'running')
+        output.write(
+          `Character Monitor: ${state.monitorUrl}. Anyone who can reach it can view and control characters; it has no authentication or encryption.\n`,
+        );
+      else if (monitor)
+        errors.write('Character Monitor unavailable; bot service remains running.\n');
+      return 0;
+    }
+    let request;
+    if (args.length === 1 && args[0] === 'status') request = { version: 1, command: 'status' };
+    else if (args.length === 1 && args[0] === 'stop')
+      request = { version: 1, command: 'service-stop' };
+    else if (args.length === 2 && args[0] === 'bot' && args[1] === 'list')
+      request = { version: 1, command: 'list' };
+    else if (args.length === 3 && args[0] === 'bot' && args[1] === 'stop')
+      request = { version: 1, command: 'bot-stop', name: args[2] };
+    else if (args.length === 3 && args[0] === 'bot' && args[1] === 'start') {
+      const status = await sendControlRequest(socketPath, { version: 1, command: 'status' });
+      if (!status?.ok || status.state !== 'running') throw new Error('SERVICE_UNAVAILABLE');
+      const password = await promptPassword({ input, output: errors });
+      request = { version: 1, command: 'bot-start', name: args[2], password };
+    } else {
+      errors.write(`${usage}\n`);
+      return 2;
+    }
+    const result = await sendControlRequest(socketPath, request);
+    if (!result?.ok) {
+      errors.write(
+        `Bot service request failed: ${typeof result?.error === 'string' && /^[A-Z_]+$/.test(result.error) ? result.error : 'UNKNOWN'}.\n`,
+      );
+      return 1;
+    }
+    if (result.bots)
+      for (const bot of result.bots)
+        output.write(`${bot.name}: ${bot.state} (logout: ${bot.logout})\n`);
+    else if (result.bot)
+      output.write(`${result.bot.name}: ${result.bot.state} (logout: ${result.bot.logout})\n`);
+    else
+      output.write(
+        `Bot service: ${result.state ?? 'stopped'}${result.monitor ? `; monitor: ${result.monitor}${result.monitorUrl ? ` (${result.monitorUrl})` : ''}` : ''}.\n`,
+      );
+    return 0;
+  } catch (error) {
+    const known = [
+      'PASSWORD_TERMINAL_REQUIRED',
+      'PASSWORD_PROMPT_CANCELLED',
+      'PASSWORD_PROMPT_UNAVAILABLE',
+      'INVALID_PASSWORD',
+      'INVALID_CONTROL_REQUEST',
+    ];
+    errors.write(
+      `Bot service unavailable or request failed${known.includes(error.message) ? `: ${error.message}` : ''}.\n`,
+    );
+    return 1;
+  }
+}

@@ -47,7 +47,7 @@ runehive bot-service bot stop <name>
 runehive bot-service bot list
 ```
 
-These commands are the agreed target, not implemented behavior. The root package already declares the `runehive` executable; document and verify an explicit local installation or linking setup that makes it available on the user's `PATH` without `npm run`. Do not change the user's global installation automatically. The service is long-running; define exact background ownership, readiness and shutdown reporting during implementation. A bot name is its game login name. `bot start` prompts interactively for a hidden password; do not echo it or put it in command arguments, logs, browser traffic, monitor events, scripts or retained state. A noninteractive terminal must fail clearly without attempting a login. Deliver the password to the service and worker only through a bounded, private, local control channel; do not invent encrypted command-line fields or persistent credential storage. Specify permissions, peer/trust assumptions, lifetime and disconnect handling before selecting an IPC mechanism. Do not expose the service's administrative channel to the monitor browser.
+These commands exist; see the [monitor CLI guide](../../packages/headless-monitor/docs/cli.md#bot-service-with-a-shared-monitor). Live two-account verification has not been done; do not treat the service as verified. The root package already declares the `runehive` executable; document and verify an explicit local installation or linking setup that makes it available on the user's `PATH` without `npm run`. Do not change the user's global installation automatically. The service is long-running; define exact background ownership, readiness and shutdown reporting during implementation. A bot name is its game login name. `bot start` prompts interactively for a hidden password; do not echo it or put it in command arguments, logs, browser traffic, monitor events, scripts or retained state. A noninteractive terminal must fail clearly without attempting a login. Deliver the password to the service and worker only through a bounded, private, local control channel; do not invent encrypted command-line fields or persistent credential storage. Specify permissions, peer/trust assumptions, lifetime and disconnect handling before selecting an IPC mechanism. Do not expose the service's administrative channel to the monitor browser.
 
 `--monitor` opts into the shared monitor; `--debug` requires it. Existing `--dev` means monitor alias in the single-bot CLI; do not silently change it into a privilege flag. Debug grants remain separately gated by [decision 0016](../decisions/0016-debug-item-grants.md); teleportation and other privileges are not authorized by this plan. Preserve or explicitly migrate the existing single-bot command and document compatibility rather than breaking it silently.
 
@@ -91,4 +91,16 @@ These items remain necessary for the wider project, but are **not** prerequisite
 
 ## Implementation
 
-Started with bounded control-frame encoding and decoding, strict versioned request validation, and a same-user Unix socket prototype under an owner-only directory. The listener admits one request per connection and bounds connections and deadlines; a stale ownership directory is refused rather than deleted. Same-user processes are trusted, and these primitives are not yet wired to a service or reviewed as a complete credential boundary. Worker lifecycle, response validation, cancellation and monitor integration remain to be built. The current bot launcher, monitor attachment and experimental supervisor remain as they are until this plan is built.
+Built, with server-free tests only:
+
+- `tools/bot-service/`: bounded framing, strict request validation, a same-user Unix socket (directory `0700`, socket `0600`, stale ownership refused), hidden password prompt, a worker per bot with credentials passed over its process pipe, a manager that bounds bots (8), login pacing and pending commands, and the `runehive bot-service` commands.
+- `tools/headless-monitor/`: one shared listener with per-run routes (`/runs/<id>/<run>/...`), a registry that refuses stale or reused generations, per-run bounded rekeyed replay forwarded from the worker with gap and backpressure invalidation, per-run control sockets and script control, and a monitor-wide viewer cap.
+- `packages/headless-monitor`: the page resets view, timeline, busy and dialog state on every selection change and ignores responses that finish after a change.
+
+Not built or not verified:
+
+- No live two-account run has happened. Real replay volume, login pacing against the real server and viewer behavior across worker restarts are untested.
+- The single-bot `runehive bot` command and the formal attachment are unchanged and remain available.
+- Debug grants (`--dev-grants`) are not available through the service.
+- The service does not restart workers, and a monitor restart does not recover a replay.
+- The standard parallel `npm run check` has failed in this sandbox from process and thread exhaustion; the suite passes with test concurrency 1.

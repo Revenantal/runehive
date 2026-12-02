@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { createBotManager } from '../../tools/bot-service/bot-manager.mjs';
+
+class FakeWorker extends EventEmitter {
+  send(message, callback) {
+    this.request = message;
+    callback(null);
+  }
+  kill(signal) {
+    this.signal = signal;
+    return true;
+  }
+}
+
+const startRequest = (name) => ({ version: 1, command: 'bot-start', name, password: 'sample' });
+
+test('manages independent runs and never includes credentials in status', async () => {
+  const workers = [];
+  let clock = 0;
+  const manager = createBotManager({
+    now: () => clock,
+    launch: () => {
+      const worker = new FakeWorker();
+      workers.push(worker);
+      return worker;
+    },
+  });
+  assert.equal(manager.start(startRequest('Test')).state, 'starting');
+  assert.throws(() => manager.start(startRequest('test')), { message: 'BOT_ALREADY_ACTIVE' });
+  assert.throws(() => manager.start(startRequest('Adrian')), { message: 'LOGIN_RATE_LIMITED' });
+  clock += 2000;
+  manager.start(startRequest('Adrian'));
+  workers[0].emit('message', { type: 'connected' });
+  workers[1].emit('message', { type: 'connected' });
+  assert.deepEqual(
+    manager.list().map((bot) => bot.state),
+    ['running', 'running'],
+  );
+  assert.equal(JSON.stringify(manager.list()).includes('sample'), false);
+  const stopped = manager.stop('TEST');
+  assert.equal(workers[0].signal, 'SIGTERM');
+  workers[0].emit('message', { type: 'logout', status: 'closed' });
+  workers[0].emit('exit', 0);
+  assert.equal((await stopped).logout, 'closed');
+  assert.equal(manager.list()[1].state, 'running');
+});
+
+test('monitor commands address only the active worker generation', async () => {
+  const worker = new FakeWorker();
+  const manager = createBotManager({ launch: () => worker });
+  const bot = manager.start(startRequest('Test'), { monitor: true });
+  const response = manager.monitorCommand('Test', bot.run, { type: 'script', action: 'stop' });
+  const request = worker.request;
+  assert.equal(request.type, 'monitor-command');
+  worker.emit('message', { type: 'monitor-response', id: request.id, ok: true, status: 'done' });
+  assert.deepEqual(await response, { status: 'refused' });
+  await assert.rejects(manager.monitorCommand('Test', '00000000-0000-4000-8000-000000000001', {}), {
+    message: 'MONITOR_UNAVAILABLE',
+  });
+  manager.stopMonitoring('Test', bot.run);
+  await assert.rejects(manager.monitorCommand('Test', bot.run, {}), {
+    message: 'MONITOR_UNAVAILABLE',
+  });
+  worker.emit('exit', 0);
+});
+
+test('worker failure and forced termination preserve unknown logout', async () => {
+  const workers = [];
+  const manager = createBotManager({
+    stopTimeoutMs: 5,
+    launch: () => {
+      const worker = new FakeWorker();
+      workers.push(worker);
+      return worker;
+    },
+  });
+  manager.start(startRequest('Test'));
+  const result = await manager.stop('Test');
+  assert.equal(result.logout, 'unknown');
+  assert.equal(result.state, 'stopping');
+  assert.equal(workers[0].signal, 'SIGKILL');
+  workers[0].emit('exit', 1);
+  assert.equal(manager.list()[0].state, 'stopped');
+});

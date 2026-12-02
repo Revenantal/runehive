@@ -127,7 +127,7 @@ export async function runFormalClient({
             {
               account,
               password,
-              deviceId: randomBytes(4).readUInt32BE() & 0x7fffffff,
+              deviceId: services.deviceId ?? randomBytes(4).readUInt32BE() & 0x7fffffff,
               checksums,
               clientSeed,
             },
@@ -148,6 +148,11 @@ export async function runFormalClient({
           session = result.session;
           void labels.prepare();
           console.log('Ordinary-player session accepted.');
+          try {
+            services.onConnected?.();
+          } catch {
+            console.error('Bot lifecycle observer failed; session continues.');
+          }
           notify('connected');
           // Viewers of the monitor act through this same session; the host validates their input.
           notify('setControl', (packets) =>
@@ -309,6 +314,11 @@ export async function runFormalClient({
           notify('event', { type: 'session', name: 'logout', details: { status: logout.status } });
           notify('setSession', 'closed');
           console.log(`Logout outcome: ${logout.status}`);
+          try {
+            services.onLogout?.(logout.status);
+          } catch {
+            console.error('Bot lifecycle observer failed; session continues.');
+          }
         } catch (error) {
           notify('setSession', 'error');
           notify('setStep', 'Session unavailable; no gameplay retry was attempted');
