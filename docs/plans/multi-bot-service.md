@@ -1,6 +1,6 @@
 ---
 title: "Build a multi-bot service and shared monitor"
-status: in-design
+status: in-progress
 milestone: M2
 system: [headless-client-modules, agent-runtime]
 ---
@@ -10,7 +10,7 @@ system: [headless-client-modules, agent-runtime]
 [Roadmap](../roadmap.md) · [Decision 0019](../decisions/0019-bot-service-and-shared-monitor.md)
 
 <!-- status:start -->
-- **Status:** In design
+- **Status:** In progress
 - **Milestone:** [M2 · Build the Headless Client](../milestones/headless-client.md)
 - **System docs changed:** [Headless client modules](../system/headless-client-modules.md), [Agent Runtime](../system/agent-runtime.md)
 <!-- status:end -->
@@ -91,4 +91,4 @@ These items remain necessary for the wider project, but are **not** prerequisite
 
 ## Implementation
 
-Not started. The current bot launcher, monitor attachment and experimental supervisor remain as they are until this plan is built.
+Started with bounded control-frame encoding and decoding, strict versioned request validation, and a same-user Unix socket prototype under an owner-only directory. The listener admits one request per connection and bounds connections and deadlines; a stale ownership directory is refused rather than deleted. Same-user processes are trusted, and these primitives are not yet wired to a service or reviewed as a complete credential boundary. Worker lifecycle, response validation, cancellation and monitor integration remain to be built. The current bot launcher, monitor attachment and experimental supervisor remain as they are until this plan is built.
