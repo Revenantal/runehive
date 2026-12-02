@@ -11,7 +11,15 @@ export type InterfaceComponent = Readonly<{
   id: number;
   type: number;
   buttonType: number;
+  clientCode: number;
+  width: number;
+  height: number;
+  hidden: boolean;
+  scrollable: boolean;
+  conditional: boolean;
+  text: string | null;
   children: readonly number[];
+  childPositions: readonly Readonly<{ x: number; y: number }>[];
 }>;
 /** Every component of the client's interface archive, by id. */
 export type InterfaceComponents = ReadonlyMap<number, InterfaceComponent>;
@@ -31,10 +39,19 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
     const start = take(2);
     return ((data[start] ?? 0) << 8) | (data[start + 1] ?? 0);
   };
-  const skipString = (): void => {
+  const string = (): string => {
+    const start = cursor;
     while (g1() !== 10) {
       // Scan to the terminator.
     }
+    return String.fromCharCode(...data.subarray(start, cursor - 1));
+  };
+  const skipString = (): void => {
+    string();
+  };
+  const signed2 = (): number => {
+    const value = g2();
+    return value > 32767 ? value - 65536 : value;
   };
   const count = g2();
   const components = new Map<number, InterfaceComponent>();
@@ -47,20 +64,26 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
     }
     const type = g1();
     const buttonType = g1();
-    g2(); // client code
-    g2(); // width
-    g2(); // height
+    const clientCode = g2();
+    const width = g2();
+    const height = g2();
     take(1); // transparency
     if (g1() !== 0) g1(); // over-layer
-    for (let i = g1(); i > 0; i--) take(3); // script comparators
-    for (let i = g1(); i > 0; i--) take(g2() * 2); // scripts
+    const comparators = g1();
+    for (let i = comparators; i > 0; i--) take(3);
+    const scripts = g1();
+    for (let i = scripts; i > 0; i--) take(g2() * 2);
     const children: number[] = [];
+    const childPositions: { x: number; y: number }[] = [];
+    let hidden = false;
+    let scrollable = false;
+    let text: string | null = null;
     if (type === 0) {
-      g2(); // scroll height
-      g1(); // hidden
+      scrollable = g2() > height;
+      hidden = g1() !== 0;
       for (let i = g2(); i > 0; i--) {
         children.push(g2());
-        take(4); // child x and y
+        childPositions.push({ x: signed2(), y: signed2() });
       }
     }
     if (type === 1) take(3);
@@ -77,7 +100,7 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
     if (type === 3) take(1);
     if (type === 4 || type === 1) take(3);
     if (type === 4) {
-      skipString();
+      text = string();
       skipString();
     }
     if (type === 1 || type === 3 || type === 4) take(4);
@@ -100,7 +123,20 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
       take(2);
     }
     if ([1, 4, 5, 6].includes(buttonType)) skipString();
-    components.set(id, { id, type, buttonType, children });
+    components.set(id, {
+      id,
+      type,
+      buttonType,
+      clientCode,
+      width,
+      height,
+      hidden,
+      scrollable,
+      conditional: comparators > 0 || scripts > 0,
+      text,
+      children,
+      childPositions,
+    });
     highest = Math.max(highest, id);
   }
   if (components.size === 0 || count <= highest) throw new Error('INVALID_INTERFACE_DATA');

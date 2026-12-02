@@ -15,8 +15,14 @@ import type { EvidenceEvent } from './state/evidence.ts';
 import { BACKPACK_COMPONENT, WORN_COMPONENT } from './state/evidence.ts';
 import { loadInterfaceComponents } from './interface/components.ts';
 import { HostDialogue } from './session/host-dialogue.ts';
-import type { DialogueOutcome, NpcTarget } from './session/host-dialogue.ts';
-import type { DialogueView, InterfacesView } from './state/interfaces.ts';
+import type {
+  DialogueOutcome,
+  InventoryTarget,
+  MainButtonOutcome,
+  MainButtonTarget,
+  NpcTarget,
+} from './session/host-dialogue.ts';
+import type { DialogueView, InterfacesView, MainInterfaceView } from './state/interfaces.ts';
 import type { GroundItemsView } from './state/ground-items.ts';
 import type { NpcsView } from './state/npcs.ts';
 import type { ContainerView, MessagesView, SkillsView } from './state/evidence.ts';
@@ -39,7 +45,11 @@ export type HostSessionOptions = Readonly<{
    * Grants NPC options and dialogue answers. The interface definitions load in the background
    * from this source; until they load, `dialogue()` is `unknown` and the actions are refused.
    */
-  dialogue?: Readonly<{ source: ClientAssetSource }>;
+  dialogue?: Readonly<{
+    source: ClientAssetSource;
+    /** Host-only option resolver for a currently observed backpack item. */
+    inventoryOptions?: (item: number) => readonly number[] | null;
+  }>;
 }>;
 export type {
   InteractionEvidence,
@@ -64,6 +74,8 @@ export type PlayerView = Readonly<{
   groundItems: () => GroundItemsView;
   /** Which interfaces the server has open (main, side, chat, overlay). */
   interfaces: () => InterfacesView;
+  /** The open main interface's observed components and layout. */
+  mainInterface: () => MainInterfaceView;
   /** The open dialogue page: speaker, lines, whether it can continue, and any options. */
   dialogue: () => DialogueView;
   /** Sends one numbered option for an NPC in view; completes when a dialogue page opens. */
@@ -76,6 +88,10 @@ export type PlayerView = Readonly<{
   continueDialogue?: (signal: AbortSignal) => Promise<DialogueOutcome>;
   /** Presses option `number` (from 1) on the open page; completes when the page changes. */
   chooseDialogue?: (number: number, signal: AbortSignal) => Promise<DialogueOutcome>;
+  /** Presses one observed main-interface button against an exact snapshot. */
+  pressMainButton?: (target: MainButtonTarget, signal: AbortSignal) => Promise<MainButtonOutcome>;
+  /** Requests an observed backpack item's validated menu option. */
+  interactInventory?: (target: InventoryTarget, signal: AbortSignal) => Promise<MainButtonOutcome>;
   walkTo?: (destination: Tile, signal: AbortSignal) => Promise<WalkOutcome>;
   nearbyLocations?: () => NearbyLocations;
   interact?: (
@@ -108,13 +124,21 @@ export type HostLoginResult =
   | Readonly<{ status: 'rejected'; code: number }>
   | Readonly<{ status: 'elevated-permission' }>;
 export type { HumanInputPacket } from './protocol/human-input.ts';
-export type { DialogueOutcome, NpcTarget } from './session/host-dialogue.ts';
+export type {
+  DialogueOutcome,
+  InventoryTarget,
+  MainButtonOutcome,
+  MainButtonTarget,
+  NpcTarget,
+} from './session/host-dialogue.ts';
 export type {
   DialogueChoice,
   DialoguePage,
   DialogueSpeaker,
   DialogueView,
   InterfacesView,
+  MainInterfaceComponent,
+  MainInterfaceView,
   OpenInterfaces,
 } from './state/interfaces.ts';
 export type { GroundItemsView, ObservedGroundItem } from './state/ground-items.ts';
@@ -159,6 +183,7 @@ export async function openHostSession(
     if (result.status !== 'accepted') return result;
     const internal = result.session;
     internalRef = internal;
+    let dialogue: HostDialogue | null = null;
     const interaction =
       walking && options.interaction
         ? new HostInteraction(walking, {
@@ -166,16 +191,20 @@ export async function openHostSession(
             sceneJournal: () => internal.sceneJournal(),
             evidence: internal.evidence,
             scene: () => internal.captureScene(),
-            hasUnresolvedMovement: () => internal.hasUnresolvedMovement(),
+            hasUnresolvedMovement: () =>
+              internal.hasUnresolvedMovement() || Boolean(dialogue?.mainActionUnresolved),
             send: (start, waypoints, request, deadline) =>
               internal.sendInteraction(start, waypoints, request, deadline),
           })
         : null;
-    const dialogue = options.dialogue
+    dialogue = options.dialogue
       ? new HostDialogue(
           {
             npcs: () => internal.npcs(),
-            hasUnresolvedMovement: () => internal.hasUnresolvedMovement(),
+            inventory: () => internal.evidence.container(BACKPACK_COMPONENT),
+            inventoryOptions: (item) => options.dialogue?.inventoryOptions?.(item) ?? null,
+            hasUnresolvedMovement: () =>
+              internal.hasUnresolvedMovement() || Boolean(interaction?.unresolved),
             send: (build, deadline) => internal.sendIntent(build, deadline),
           },
           internal.interfaceState,
@@ -207,6 +236,7 @@ export async function openHostSession(
       npcs: () => internal.npcs(),
       groundItems: () => internal.groundItems(),
       interfaces: () => internal.interfaceState.interfaces(),
+      mainInterface: () => internal.interfaceState.mainInterface(),
       dialogue: () => internal.interfaceState.dialogue(),
       ...(dialogue
         ? {
@@ -215,6 +245,10 @@ export async function openHostSession(
             continueDialogue: (deadline: AbortSignal) => dialogue.continueDialogue(deadline),
             chooseDialogue: (number: number, deadline: AbortSignal) =>
               dialogue.chooseDialogue(number, deadline),
+            pressMainButton: (target: MainButtonTarget, deadline: AbortSignal) =>
+              dialogue.pressMainButton(target, deadline),
+            interactInventory: (target: InventoryTarget, deadline: AbortSignal) =>
+              dialogue.interactInventory(target, deadline),
           }
         : {}),
       messages: (after?: number) =>
@@ -226,7 +260,7 @@ export async function openHostSession(
             walkTo: async (destination: Tile, deadline: AbortSignal) =>
               !walking.prepared
                 ? describeWalk({ status: 'unknown', reason: 'walking-not-prepared' })
-                : interaction?.unresolved
+                : interaction?.unresolved || dialogue?.mainActionUnresolved
                   ? describeWalk({ status: 'unknown', reason: 'action-unresolved' })
                   : describeWalk(await internal.moveTo(destination, deadline)),
           }
@@ -253,7 +287,10 @@ export async function openHostSession(
           throw new Error('KEEPALIVE_FAILED');
         }
       },
-      requestLogout: (deadline: AbortSignal) => internal.requestLogout(deadline),
+      requestLogout: (deadline: AbortSignal) =>
+        dialogue?.mainActionUnresolved
+          ? Promise.resolve({ status: 'unknown' as const })
+          : internal.requestLogout(deadline),
       sendHumanInput: async (packets: readonly HumanInputPacket[], deadline: AbortSignal) => {
         if (packets.length === 0 || !packets.every((packet) => validateHumanPacket(packet)))
           return { status: 'refused' as const };

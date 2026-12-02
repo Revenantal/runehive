@@ -49,6 +49,7 @@ export function monitorPlayer(player, notify) {
     npcs: () => player.npcs(),
     groundItems: () => player.groundItems(),
     interfaces: () => player.interfaces(),
+    mainInterface: () => player.mainInterface(),
     dialogue: () => player.dialogue(),
     ...(player.nearbyLocations && {
       nearbyLocations: (...args) => player.nearbyLocations(...args),
@@ -88,6 +89,21 @@ export function monitorPlayer(player, notify) {
       chooseDialogue: (number, signal) =>
         observeDialogueAction(notify, 'dialogue-choice', { choice: number }, () =>
           player.chooseDialogue(number, signal),
+        ),
+    }),
+    ...(player.pressMainButton && {
+      pressMainButton: (target, signal) =>
+        observeDialogueAction(notify, 'main-button', { component: target?.component }, () =>
+          player.pressMainButton(target, signal),
+        ),
+    }),
+    ...(player.interactInventory && {
+      interactInventory: (target, signal) =>
+        observeDialogueAction(
+          notify,
+          'inventory-option',
+          { item: target?.item, slot: target?.slot, option: target?.option },
+          () => player.interactInventory(target, signal),
         ),
     }),
     ...(player.interact && {

@@ -1,6 +1,18 @@
-import { encodeButton, encodeContinue, encodeNpcOption } from '../protocol/intent.ts';
+import {
+  encodeButton,
+  encodeContinue,
+  encodeHeldOption,
+  encodeNpcOption,
+} from '../protocol/intent.ts';
+import { BACKPACK_COMPONENT } from '../state/evidence.ts';
+import type { ContainerView } from '../state/evidence.ts';
 import type { OpcodeCipher } from '../protocol/packet-stream.ts';
-import type { DialoguePage, DialogueView, InterfaceTracker } from '../state/interfaces.ts';
+import type {
+  DialoguePage,
+  DialogueView,
+  InterfaceTracker,
+  MainInterfaceView,
+} from '../state/interfaces.ts';
 import type { NpcsView } from '../state/npcs.ts';
 
 /** An NPC as the script saw it: its index and type must still match what the server reports. */
@@ -14,9 +26,26 @@ export type DialogueOutcome = Readonly<{
   page: DialoguePage | null;
 }>;
 
+/** An explicitly observed button in a particular main-interface snapshot. */
+export type InventoryTarget = Readonly<{ slot: number; item: number; option: number }>;
+export type MainButtonTarget = Readonly<{
+  interfaceId: number;
+  revision: number;
+  component: number;
+}>;
+/** An interface action outcome; a changed view is evidence, not proof of correctness. */
+export type MainButtonOutcome = Readonly<{
+  status: 'completed' | 'unknown';
+  reason: string;
+  requestSent: boolean;
+  view: MainInterfaceView;
+}>;
+
 /** Session pieces the actions need; none expose credentials or lifecycle control. */
 export type DialogueSession = Readonly<{
   npcs(): NpcsView;
+  inventory?(): ContainerView;
+  inventoryOptions?(item: number): readonly number[] | null;
   hasUnresolvedMovement(): boolean;
   send(build: (cipher: OpcodeCipher) => Uint8Array, signal: AbortSignal): Promise<void>;
 }>;
@@ -29,6 +58,12 @@ export class HostDialogue {
   private busy = false;
   private humanInput = false;
   private choicePage = -1;
+  private mainUnresolved = false;
+
+  /** Blocks other bot actions while an interface button outcome is unresolved. */
+  get mainActionUnresolved(): boolean {
+    return this.mainUnresolved;
+  }
 
   /** Binds the actions to one session's NPC view and interface tracker. */
   constructor(session: DialogueSession, tracker: InterfaceTracker) {
@@ -107,10 +142,115 @@ export class HostDialogue {
     );
   }
 
+  /** Presses one button only from the exact current, unambiguously visible main snapshot. */
+  async pressMainButton(target: MainButtonTarget, signal: AbortSignal): Promise<MainButtonOutcome> {
+    const outcome = (
+      status: 'completed' | 'unknown',
+      reason: string,
+      requestSent: boolean,
+    ): MainButtonOutcome => ({ status, reason, requestSent, view: this.tracker.mainInterface() });
+    const refusal = this.refuse(signal);
+    if (refusal) return outcome(refusal.status, refusal.reason, false);
+    const view = this.tracker.mainInterface();
+    const main = view.main;
+    if (view.status !== 'known' || !main) return outcome('unknown', 'main-unavailable', false);
+    if (!target || target.interfaceId !== main.id || target.revision !== main.revision)
+      return outcome('unknown', 'main-changed', false);
+    const button = main.components.find((component) => component.id === target.component);
+    if (!button || button.buttonType !== 1 || button.visibility !== 'known' || !main.complete)
+      return outcome('unknown', 'button-unavailable', false);
+    const overlaps = main.components.some(
+      (other) =>
+        other.id !== button.id &&
+        other.buttonType !== 0 &&
+        button.x < other.x + other.width &&
+        other.x < button.x + button.width &&
+        button.y < other.y + other.height &&
+        other.y < button.y + button.height,
+    );
+    if (overlaps) return outcome('unknown', 'button-ambiguous', false);
+    const before = JSON.stringify(main.components);
+    this.mainUnresolved = true;
+    const result = await this.run(
+      (cipher) => encodeButton(cipher, button.id),
+      signal,
+      () => {
+        const current = this.tracker.mainInterface();
+        if (current.status !== 'known') return null;
+        if (!current.main) return 'main-closed';
+        if (current.main.id !== main.id || JSON.stringify(current.main.components) !== before)
+          return 'main-changed';
+        return null;
+      },
+      () => undefined,
+    );
+    if (result.status === 'completed') this.mainUnresolved = false;
+    return outcome(result.status, result.reason, result.requestSent);
+  }
+
+  /** Requests a validated backpack option and waits for the item or main interface to change. */
+  async interactInventory(
+    target: InventoryTarget,
+    signal: AbortSignal,
+  ): Promise<MainButtonOutcome> {
+    const outcome = (
+      status: 'completed' | 'unknown',
+      reason: string,
+      requestSent: boolean,
+    ): MainButtonOutcome => ({ status, reason, requestSent, view: this.tracker.mainInterface() });
+    const refusal = this.refuse(signal);
+    if (refusal) return outcome(refusal.status, refusal.reason, false);
+    const inventory = this.session.inventory?.();
+    if (!target || inventory?.status !== 'known')
+      return outcome('unknown', 'inventory-unavailable', false);
+    const slot = inventory.slots.find(
+      (entry) => entry.slot === target.slot && entry.item === target.item,
+    );
+    const options = this.session.inventoryOptions?.(target.item);
+    if (
+      !slot ||
+      !Number.isInteger(target.option) ||
+      target.option < 1 ||
+      target.option > 5 ||
+      !options?.includes(target.option)
+    )
+      return outcome('unknown', 'item-or-option-unavailable', false);
+    const before = this.tracker.mainInterface();
+    if (before.status !== 'known') return outcome('unknown', 'main-unavailable', false);
+    this.mainUnresolved = true;
+    const result = await this.run(
+      (cipher) =>
+        encodeHeldOption(cipher, target.item, target.slot, BACKPACK_COMPONENT, target.option),
+      signal,
+      () => {
+        const current = this.tracker.mainInterface();
+        if (
+          current.status === 'known' &&
+          current.main &&
+          (!before.main ||
+            current.main.id !== before.main.id ||
+            JSON.stringify(current.main.components) !== JSON.stringify(before.main.components))
+        )
+          return 'main-changed';
+        const observed = this.session.inventory?.();
+        if (observed?.status === 'known') {
+          const now = observed.slots.find((entry) => entry.slot === target.slot);
+          if (!now || now.item !== slot.item || now.count !== slot.count)
+            return 'inventory-changed';
+        }
+        return null;
+      },
+      () => undefined,
+    );
+    if (result.status === 'completed') this.mainUnresolved = false;
+    return outcome(result.status, result.reason, result.requestSent);
+  }
+
   /** Why a new request cannot start, or null. */
   private refuse(signal: AbortSignal): DialogueOutcome | null {
     if (signal.aborted) return this.unsent('cancelled');
     if (this.busy) return this.unsent('action-in-progress');
+    if (this.mainUnresolved) return this.unsent('action-unresolved');
     if (this.session.hasUnresolvedMovement()) return this.unsent('movement-unresolved');
     if (this.tracker.dialogue().status !== 'known') return this.unsent('dialogue-unavailable');
     return null;

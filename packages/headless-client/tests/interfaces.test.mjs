@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decodeInterfaceComponents } from '../src/interface/components.ts';
 import { InterfaceTracker } from '../src/state/interfaces.ts';
-import { archive, label, layer } from './interface-fixture.mjs';
+import { archive, graphicButton, label, layer, positionedLayer } from './interface-fixture.mjs';
 
 // Interface 100: a speaker head and two lines (101, 102); interface 200 is a menu with a
 // title (201) and two options (202, 203); interface 300 is a page with a continue button (301).
@@ -34,6 +34,15 @@ test('decodes layers, children and button types from the client encoding', () =>
   assert.deepEqual([...(decoded.get(100)?.children ?? [])], [101, 102, 103, 104]);
   assert.equal(decoded.get(104)?.buttonType, 6);
   assert.equal(decoded.get(202)?.buttonType, 1);
+  assert.deepEqual(decoded.get(100)?.childPositions, [
+    { x: 0, y: 0 },
+    { x: 0, y: 0 },
+    { x: 0, y: 0 },
+    { x: 0, y: 0 },
+  ]);
+  assert.equal(decoded.get(100)?.hidden, false);
+  assert.equal(decoded.get(202)?.text, '');
+  assert.equal(decoded.get(202)?.conditional, false);
   assert.throws(() => decodeInterfaceComponents(Uint8Array.of(0, 5, 1)), /TRUNCATED|INVALID/);
 });
 
@@ -134,4 +143,82 @@ test('a malformed interface packet makes the views unknown; invalidation makes t
   broken.apply(packet('IF_OPENCHAT', [1]));
   assert.deepEqual(broken.dialogue(), { status: 'unknown', page: null });
   assert.equal(broken.interfaces().status, 'unknown');
+});
+
+test('copies main interface components and server text set before and after opening', () => {
+  const tracker = new InterfaceTracker();
+  tracker.setComponents(components());
+  tracker.apply(say(201, 'What colour?'));
+  tracker.apply(say(202, 'Red'));
+  tracker.apply(packet('IF_OPENMAIN', [0, 200]));
+  let view = tracker.mainInterface();
+  assert.equal(view.status, 'known');
+  assert.equal(view.main.id, 200);
+  assert.equal(view.main.components.find((component) => component.id === 201).text, 'What colour?');
+  assert.equal(view.main.components.find((component) => component.id === 202).text, 'Red');
+  const revision = view.main.revision;
+  tracker.apply(say(203, 'Blue'));
+  view = tracker.mainInterface();
+  assert.ok(view.main.revision > revision);
+  assert.equal(view.main.components.find((component) => component.id === 203).text, 'Blue');
+  tracker.apply(packet('IF_SETHIDE', [0, 202, 1]));
+  assert.equal(
+    tracker.mainInterface().main.components.some((component) => component.id === 202),
+    false,
+  );
+  tracker.apply(packet('IF_CLOSE', []));
+  assert.equal(tracker.mainInterface().main, null);
+});
+
+test('preserves client overrides across close and fails closed for dynamic geometry', () => {
+  const tracker = new InterfaceTracker();
+  tracker.setComponents(components());
+  tracker.apply(say(202, 'Red'));
+  tracker.apply(packet('IF_OPENMAIN', [0, 200]));
+  tracker.apply(packet('IF_CLOSE', []));
+  tracker.apply(packet('IF_OPENMAIN', [0, 200]));
+  assert.equal(
+    tracker.mainInterface().main.components.find((entry) => entry.id === 202).text,
+    'Red',
+  );
+  tracker.apply(packet('IF_SETPOSITION', [0, 202, 0, 1, 0, 1]));
+  const moved = tracker.mainInterface().main;
+  assert.equal(
+    moved.components.some((entry) => entry.id === 202),
+    false,
+  );
+  assert.equal(moved.complete, false);
+  tracker.apply(packet('IF_CLOSE', []));
+  tracker.apply(packet('IF_OPENMAIN', [0, 200]));
+  assert.equal(tracker.mainInterface().main.complete, false);
+  assert.equal(
+    tracker.mainInterface().main.components.some((entry) => entry.id === 202),
+    false,
+  );
+});
+
+test('keeps clickable graphics and nearby labels as separate layout components', () => {
+  const tracker = new InterfaceTracker();
+  tracker.setComponents(
+    decodeInterfaceComponents(
+      archive(
+        positionedLayer(200, [
+          { id: 202, x: 0, y: 0 },
+          { id: 203, x: 0, y: 0 },
+        ]),
+        graphicButton(202),
+        label(203),
+      ),
+    ),
+  );
+  tracker.apply(say(203, 'Blue'));
+  tracker.apply(packet('IF_OPENMAIN', [0, 200]));
+  const main = tracker.mainInterface().main;
+  const button = main.components.find((entry) => entry.id === 202);
+  const textComponent = main.components.find((entry) => entry.id === 203);
+  assert.equal(button.type, 5);
+  assert.equal(button.buttonType, 1);
+  assert.equal(button.text, null);
+  assert.equal(textComponent.text, 'Blue');
+  assert.deepEqual([button.x, button.y], [textComponent.x, textComponent.y]);
 });

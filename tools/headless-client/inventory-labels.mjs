@@ -56,6 +56,19 @@ export function createInventoryLabels({ load }) {
     ready() {
       return state === 'ready';
     },
+    /** Client-visible backpack options for an item; null means definitions are unavailable. */
+    inventoryOptions(id) {
+      if (state !== 'ready' || !Number.isInteger(id) || id < 0) return null;
+      try {
+        const definition = decodeObjectDefinition(items.index, items.data, id);
+        return definition.inventoryOptions.flatMap((label, index) => {
+          const text = label || (index === 4 ? 'Drop' : null);
+          return text ? [{ number: index + 1, label: text }] : [];
+        });
+      } catch {
+        return null;
+      }
+    },
     /** The client's name for an item id, or null when unknown or not loaded. */
     itemName(id) {
       if (state !== 'ready' || !Number.isInteger(id) || id < 0) return null;

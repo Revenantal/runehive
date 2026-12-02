@@ -22,6 +22,16 @@ export const layer = (id, children) => [
   ...g2(children.length),
   ...children.flatMap((child) => [...g2(child), 0, 0, 0, 0]),
 ];
+/** A layer with explicitly positioned synthetic children. */
+export const positionedLayer = (id, children) => [
+  ...common(id, 0, 0),
+  ...g2(0),
+  0,
+  ...g2(children.length),
+  ...children.flatMap(({ id: child, x, y }) => [...g2(child), ...g2(x & 65535), ...g2(y & 65535)]),
+];
+/** A clickable graphic, separate from any text label. */
+export const graphicButton = (id) => [...common(id, 5, 1), ...text(), ...text(), ...text('')];
 /** A text component; `buttonType` 1 is an option and 6 is a continue button. */
 export const label = (id, buttonType = 0) => [
   ...common(id, 4, buttonType),

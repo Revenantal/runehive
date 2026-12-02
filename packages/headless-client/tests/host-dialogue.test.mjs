@@ -32,6 +32,8 @@ function setup({ unresolved = false, npcs } = {}) {
   const actions = new HostDialogue(
     {
       npcs: () => view,
+      inventory: () => ({ status: 'known', slots: [{ slot: 4, item: 10, count: 1 }] }),
+      inventoryOptions: (item) => (item === 10 ? [1] : null),
       hasUnresolvedMovement: () => unresolved,
       send: async (build) => {
         sent.push([...build({ nextInt: 0 })]);
@@ -156,4 +158,100 @@ test('only one request runs at a time, and a lost session is unknown', async () 
   assert.equal(second.reason, 'action-in-progress');
   tracker.invalidate();
   assert.equal((await first).reason, 'session-lost');
+});
+
+test('presses an exact observed main button once and reports only the observed close', async () => {
+  const { tracker, actions, sent, whenSent } = setup();
+  tracker.apply(say(201, 'Question'));
+  tracker.apply(say(202, 'Choice'));
+  tracker.apply(packet('IF_OPENMAIN', [0, 200]));
+  const ambiguous = tracker.mainInterface().main;
+  assert.equal(
+    (
+      await actions.pressMainButton(
+        { interfaceId: ambiguous.id, revision: ambiguous.revision, component: 202 },
+        forever(),
+      )
+    ).reason,
+    'button-ambiguous',
+  );
+  tracker.apply(packet('IF_SETHIDE', [0, 203, 1]));
+  const snapshot = tracker.mainInterface().main;
+  const target = { interfaceId: snapshot.id, revision: snapshot.revision, component: 202 };
+  assert.equal(
+    (await actions.pressMainButton({ ...target, revision: target.revision - 1 }, forever())).reason,
+    'main-changed',
+  );
+  assert.equal(
+    (await actions.pressMainButton({ ...target, component: 201 }, forever())).reason,
+    'button-unavailable',
+  );
+  whenSent(() => setTimeout(() => tracker.apply(packet('IF_CLOSE', [])), 30));
+  const result = await actions.pressMainButton(target, forever());
+  assert.deepEqual(sent, [[9, 0, 202]]);
+  assert.equal(result.status, 'completed');
+  assert.equal(result.reason, 'main-closed');
+  assert.equal(actions.mainActionUnresolved, false);
+});
+
+test('an unconfirmed main button remains gated against later actions', async () => {
+  const { tracker, actions, sent } = setup();
+  tracker.apply(packet('IF_SETHIDE', [0, 203, 1]));
+  tracker.apply(packet('IF_OPENMAIN', [0, 200]));
+  const snapshot = tracker.mainInterface().main;
+  const target = { interfaceId: snapshot.id, revision: snapshot.revision, component: 202 };
+  const first = await actions.pressMainButton(target, soon());
+  assert.equal(first.status, 'unknown');
+  assert.equal(first.requestSent, true);
+  assert.equal(actions.mainActionUnresolved, true);
+  assert.equal((await actions.pressMainButton(target, soon())).reason, 'action-unresolved');
+  assert.equal(
+    (await actions.interactNpc({ index: 9, type: 5 }, 1, soon())).reason,
+    'action-unresolved',
+  );
+  assert.equal(sent.length, 1);
+});
+
+test('requests only an observed item and validated option and reports an opened interface', async () => {
+  const { tracker, actions, sent, whenSent } = setup();
+  for (const target of [
+    { slot: 3, item: 10, option: 1 },
+    { slot: 4, item: 11, option: 1 },
+    { slot: 4, item: 10, option: 2 },
+  ]) {
+    const refused = await actions.interactInventory(target, forever());
+    assert.equal(refused.requestSent, false);
+  }
+  whenSent(() => setTimeout(() => tracker.apply(packet('IF_OPENMAIN', [0, 200])), 30));
+  const outcome = await actions.interactInventory({ slot: 4, item: 10, option: 1 }, forever());
+  assert.deepEqual(sent, [[185, 0, 10, 0, 4, 12, 142]]);
+  assert.equal(outcome.status, 'completed');
+  assert.equal(outcome.reason, 'main-changed');
+  assert.equal(outcome.view.main.id, 200);
+});
+
+test('human interference and a lost session keep a sent interface action unresolved', async () => {
+  const human = setup();
+  human.tracker.apply(packet('IF_SETHIDE', [0, 203, 1]));
+  human.tracker.apply(packet('IF_OPENMAIN', [0, 200]));
+  let main = human.tracker.mainInterface().main;
+  human.whenSent(() => setTimeout(() => human.actions.noteHumanInput(), 20));
+  let result = await human.actions.pressMainButton(
+    { interfaceId: main.id, revision: main.revision, component: 202 },
+    forever(),
+  );
+  assert.equal(result.reason, 'human-input-observed');
+  assert.equal(human.actions.mainActionUnresolved, true);
+
+  const lost = setup();
+  lost.tracker.apply(packet('IF_SETHIDE', [0, 203, 1]));
+  lost.tracker.apply(packet('IF_OPENMAIN', [0, 200]));
+  main = lost.tracker.mainInterface().main;
+  lost.whenSent(() => setTimeout(() => lost.tracker.invalidate(), 20));
+  result = await lost.actions.pressMainButton(
+    { interfaceId: main.id, revision: main.revision, component: 202 },
+    forever(),
+  );
+  assert.equal(result.reason, 'session-lost');
+  assert.equal(lost.actions.mainActionUnresolved, true);
 });

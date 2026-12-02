@@ -13,10 +13,13 @@ test('adds names only to observed slots and keeps ids', () => {
   const labels = {
     ready: () => true,
     itemName: (id) => (asked.push(id), 'Bronze axe'),
+    inventoryOptions: () => [{ number: 1, label: 'Wield' }],
   };
   const result = labelledPlayer(player, labels).inventory();
   assert.equal(result.names, 'ready');
-  assert.deepEqual(result.backpack.slots, [{ slot: 0, item: 1277, count: 1, name: 'Bronze axe' }]);
+  assert.deepEqual(result.backpack.slots, [
+    { slot: 0, item: 1277, count: 1, name: 'Bronze axe', options: [{ number: 1, label: 'Wield' }] },
+  ]);
   assert.deepEqual(result.worn, { status: 'unknown', slots: [] });
   assert.deepEqual(asked, [1277]);
   assert.equal(view.backpack.slots[0].name, undefined);
@@ -26,7 +29,9 @@ test('reports names as unavailable, not absent, until definitions load', () => {
   const labels = { ready: () => false, itemName: () => assert.fail('must not look up') };
   const result = labelledPlayer(player, labels).inventory();
   assert.equal(result.names, 'unavailable');
-  assert.deepEqual(result.backpack.slots, [{ slot: 0, item: 1277, count: 1, name: null }]);
+  assert.deepEqual(result.backpack.slots, [
+    { slot: 0, item: 1277, count: 1, name: null, options: null },
+  ]);
   assert.equal(Object.isFrozen(labelledPlayer(player, labels)), true);
 });
 

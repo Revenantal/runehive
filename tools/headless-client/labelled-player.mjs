@@ -5,11 +5,12 @@
  * were not loaded (yet), not because the items have no name.
  */
 export function labelledPlayer(player, labels) {
-  const label = (container, ready) => ({
+  const label = (container, ready, backpack = false) => ({
     ...container,
     slots: container.slots.map((slot) => ({
       ...slot,
       name: ready ? labels.itemName(slot.item) : null,
+      ...(backpack && { options: ready ? (labels.inventoryOptions?.(slot.item) ?? null) : null }),
     })),
   });
   return Object.freeze({
@@ -67,7 +68,7 @@ export function labelledPlayer(player, labels) {
       const ready = labels.ready();
       return {
         names: ready ? 'ready' : 'unavailable',
-        backpack: label(view.backpack, ready),
+        backpack: label(view.backpack, ready, true),
         worn: label(view.worn, ready),
       };
     },

@@ -40,8 +40,39 @@ export type DialoguePage = Readonly<{
 /** The dialogue state. `page: null` with status `known` means no chat page is open. */
 export type DialogueView = Readonly<{ status: Freshness; page: DialoguePage | null }>;
 
+/** One component in an open main interface; layout and text are client data, not puzzle answers. */
+export type MainInterfaceComponent = Readonly<{
+  id: number;
+  type: number;
+  buttonType: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  text: string | null;
+  object: number | null;
+  visibility: 'known';
+}>;
+/** A copied view of the current main interface; null means none is open. */
+export type MainInterfaceView = Readonly<{
+  status: Freshness;
+  main: Readonly<{
+    id: number;
+    revision: number;
+    components: readonly MainInterfaceComponent[];
+    /** False when some component visibility could not be established. */
+    complete: boolean;
+  }> | null;
+}>;
+
 type Head = Readonly<{ kind: 'npc'; npcType: number }> | Readonly<{ kind: 'player' }>;
-type ComponentState = { text?: string; head?: Head };
+type ComponentState = {
+  text?: string;
+  head?: Head;
+  object?: number | null;
+  hidden?: boolean;
+  layoutChanged?: boolean;
+};
 type Chat = {
   id: number;
   page: number;
@@ -59,6 +90,11 @@ const contentPackets = new Set([
   'IF_SETTEXT',
   'IF_SETNPCHEAD',
   'IF_SETPLAYERHEAD',
+  'IF_SETOBJECT',
+  'IF_SETHIDE',
+  'IF_SETPOSITION',
+  'IF_SETSCROLLPOS',
+  'IF_SETMODEL',
 ]);
 
 /** Tracks the server's interface and chat packets, interpreting them with the client's definitions. */
@@ -69,6 +105,9 @@ export class InterfaceTracker {
   private overlay: number | null = null;
   private chatId: number | null = null;
   private chat: Chat | null = null;
+  private mainContent: Chat | null = null;
+  private mainHistory = new Map<number, ComponentState>();
+  private mainHistoryLost = false;
   private recent = new Map<number, ComponentState>();
   private backlog: ServerPacket[] = [];
   private pageCount = 0;
@@ -114,11 +153,15 @@ export class InterfaceTracker {
       if (this.components) this.content(packet);
       else {
         this.backlog.push(packet);
-        if (this.backlog.length > BACKLOG) this.backlog.shift();
+        if (this.backlog.length > BACKLOG) {
+          this.backlog.shift();
+          this.mainHistoryLost = true;
+        }
       }
     } catch {
       this.broken = true;
       this.chat = null;
+      this.mainContent = null;
       this.chatId = null;
       this.changes++;
     }
@@ -169,6 +212,63 @@ export class InterfaceTracker {
         choices,
       },
     };
+  }
+
+  /** Copies the open main interface's client components and server-set text and models. */
+  mainInterface(): MainInterfaceView {
+    if (this.broken || !this.seen || !this.components || this.mainHistoryLost)
+      return { status: this.stale ? 'stale' : 'unknown', main: null };
+    const status = this.stale ? 'stale' : 'known';
+    if (this.main === null) return { status, main: null };
+    const main = this.mainContent;
+    if (!main || main.id !== this.main || !main.members.has(main.id))
+      return { status: 'unknown', main: null };
+    const result: MainInterfaceComponent[] = [];
+    let complete = true;
+    const visited = new Set<number>();
+    const walk = (id: number, x: number, y: number, uncertain: boolean): void => {
+      if (visited.has(id)) return;
+      visited.add(id);
+      const component = this.components?.get(id);
+      if (!component) return;
+      const state = main.states.get(id);
+      if (state?.hidden ?? component.hidden) return;
+      const unknown =
+        uncertain ||
+        component.conditional ||
+        component.clientCode !== 0 ||
+        Boolean(state?.layoutChanged);
+      if (unknown) {
+        complete = false;
+        return;
+      }
+      result.push({
+        id,
+        type: component.type,
+        buttonType: component.buttonType,
+        x,
+        y,
+        width: component.width,
+        height: component.height,
+        text: state?.text ?? component.text,
+        object: state?.object ?? null,
+        visibility: 'known',
+      });
+      component.children.forEach((child, index) => {
+        const position = component.childPositions[index];
+        const descendant = this.components?.get(child);
+        if (position && descendant) {
+          const clipped =
+            position.x < 0 ||
+            position.y < 0 ||
+            position.x + descendant.width > component.width ||
+            position.y + descendant.height > component.height;
+          walk(child, x + position.x, y + position.y, unknown || component.scrollable || clipped);
+        }
+      });
+    };
+    walk(main.id, 0, 0, this.overlay !== null);
+    return { status, main: { id: main.id, revision: this.changes, components: result, complete } };
   }
 
   /** The component to press to continue the open page, or null if not exactly one. */
@@ -230,6 +330,7 @@ export class InterfaceTracker {
     const { name, payload } = packet;
     const short = (at: number): number => ((payload[at] ?? 0) << 8) | (payload[at + 1] ?? 0);
     if (name === 'IF_OPENCHAT') {
+      this.mainContent = null;
       const id = short(0);
       const members = interfaceMembers(components, id);
       const states = new Map<number, ComponentState>();
@@ -244,15 +345,42 @@ export class InterfaceTracker {
       this.resumed = false;
     } else if (name === 'IF_CLOSE') {
       this.chat = null;
+      this.mainContent = null;
       this.recent.clear();
-    } else if (name === 'IF_OPENMAIN' || name === 'IF_OPENSIDE' || name === 'IF_OPENMAIN_SIDE') {
+    } else if (name === 'IF_OPENMAIN' || name === 'IF_OPENMAIN_SIDE') {
       this.chat = null;
       this.resumed = false;
-    } else if (name === 'IF_SETTEXT' || name === 'IF_SETNPCHEAD' || name === 'IF_SETPLAYERHEAD') {
+      const id = short(0);
+      const members = interfaceMembers(components, id);
+      const states = new Map<number, ComponentState>();
+      for (const [component, state] of this.mainHistory)
+        if (members.has(component)) states.set(component, { ...state });
+      this.pageCount++;
+      this.mainContent = { id, page: this.pageCount, members, states };
+    } else if (name === 'IF_OPENSIDE') {
+      this.chat = null;
+      this.mainContent = null;
+      this.resumed = false;
+    } else if (
+      name === 'IF_SETTEXT' ||
+      name === 'IF_SETNPCHEAD' ||
+      name === 'IF_SETPLAYERHEAD' ||
+      name === 'IF_SETOBJECT' ||
+      name === 'IF_SETHIDE' ||
+      name === 'IF_SETPOSITION' ||
+      name === 'IF_SETSCROLLPOS' ||
+      name === 'IF_SETMODEL'
+    ) {
       if (name === 'IF_SETTEXT' && payload.length < 3) throw new Error('INVALID_TEXT_PACKET');
       if (name === 'IF_SETNPCHEAD' && payload.length !== 4) throw new Error('INVALID_HEAD_PACKET');
       if (name === 'IF_SETPLAYERHEAD' && payload.length !== 2)
         throw new Error('INVALID_HEAD_PACKET');
+      if (name === 'IF_SETOBJECT' && payload.length !== 6) throw new Error('INVALID_OBJECT_PACKET');
+      if (name === 'IF_SETHIDE' && payload.length !== 3) throw new Error('INVALID_HIDE_PACKET');
+      if (name === 'IF_SETPOSITION' && payload.length !== 6)
+        throw new Error('INVALID_POSITION_PACKET');
+      if ((name === 'IF_SETSCROLLPOS' || name === 'IF_SETMODEL') && payload.length !== 4)
+        throw new Error('INVALID_COMPONENT_PACKET');
       const component = short(0);
       let change: ComponentState;
       if (name === 'IF_SETTEXT') {
@@ -260,9 +388,25 @@ export class InterfaceTracker {
         change = {
           text: String.fromCharCode(...payload.subarray(2, end === -1 ? payload.length : end)),
         };
-      } else if (name === 'IF_SETNPCHEAD') change = { head: { kind: 'npc', npcType: short(2) } };
-      else change = { head: { kind: 'player' } };
-      const target = this.chat?.members.has(component) ? this.chat.states : this.recent;
+      } else if (name === 'IF_SETNPCHEAD')
+        change = { head: { kind: 'npc', npcType: short(2) }, object: null };
+      else if (name === 'IF_SETPLAYERHEAD') change = { head: { kind: 'player' }, object: null };
+      else if (name === 'IF_SETOBJECT') change = { object: short(2) === 65535 ? null : short(2) };
+      else if (name === 'IF_SETHIDE') change = { hidden: payload[2] === 1 };
+      else if (name === 'IF_SETMODEL') change = { object: null };
+      else change = { layoutChanged: true };
+      if (!this.mainHistoryLost) {
+        this.mainHistory.set(component, { ...(this.mainHistory.get(component) ?? {}), ...change });
+        if (this.mainHistory.size > 1000) {
+          this.mainHistory.clear();
+          this.mainHistoryLost = true;
+        }
+      }
+      const target = this.chat?.members.has(component)
+        ? this.chat.states
+        : this.mainContent?.members.has(component)
+          ? this.mainContent.states
+          : this.recent;
       target.set(component, { ...(target.get(component) ?? {}), ...change });
       if (target.size > BOUND) target.delete(target.keys().next().value as number);
     }

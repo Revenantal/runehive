@@ -49,6 +49,7 @@ test('separates read-only player capabilities from host lifecycle and credential
     'npcs',
     'groundItems',
     'interfaces',
+    'mainInterface',
     'dialogue',
     'messages',
   ]);

@@ -128,6 +128,13 @@ export async function runFormalClient({
             (
               await import('../headless-experiment/client-assets-source.mjs')
             ).createClientAssetSource(gameHost);
+          const labels = createInventoryLabels({
+            load: loadClientDefinitions({
+              source: assetSource,
+              checksums,
+              signal: AbortSignal.any([stop.signal, AbortSignal.timeout(30000)]),
+            }),
+          });
           const result = await openSession(
             transport,
             {
@@ -142,12 +149,17 @@ export async function runFormalClient({
               ? {
                   interaction: tree || monitorEnabled,
                   walking: { source: assetSource },
-                  dialogue: { source: assetSource },
+                  dialogue: {
+                    source: assetSource,
+                    inventoryOptions: (item) =>
+                      labels.inventoryOptions(item)?.map((option) => option.number) ?? null,
+                  },
                 }
               : undefined,
           );
           if (result.status !== 'accepted') throw new Error('LOGIN_NOT_ACCEPTED');
           session = result.session;
+          void labels.prepare();
           console.log('Ordinary-player session accepted.');
           notify('connected');
           // Viewers of the monitor act through this same session; the host validates their input.
@@ -155,20 +167,6 @@ export async function runFormalClient({
             session.sendHumanInput(packets, AbortSignal.timeout(2000)),
           );
           if (capable) await prepareWalking(session, stop.signal, notify);
-          // Item names and container styles come from the client's own verified configuration;
-          // until they load, or if they fail, labels are unavailable and ids still work.
-          const labels = createInventoryLabels({
-            load: loadClientDefinitions({
-              source:
-                services.assetSource ??
-                (
-                  await import('../headless-experiment/client-assets-source.mjs')
-                ).createClientAssetSource(gameHost),
-              checksums,
-              signal: AbortSignal.any([stop.signal, AbortSignal.timeout(30000)]),
-            }),
-          });
-          void labels.prepare();
           keepalive = setInterval(() => {
             void session.keepAlive(AbortSignal.timeout(2000)).catch(() => {
               if (!running) return;

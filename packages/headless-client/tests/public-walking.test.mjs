@@ -65,6 +65,7 @@ test('a granted walk is unsent until assets are prepared from a known position',
     'groundItems',
     'interfaces',
     'inventory',
+    'mainInterface',
     'messages',
     'npcs',
     'position',
@@ -111,6 +112,7 @@ test('interaction needs both the walking and interaction grants', async () => {
     'interact',
     'interfaces',
     'inventory',
+    'mainInterface',
     'messages',
     'nearbyLocations',
     'npcs',
@@ -144,7 +146,13 @@ test('NPC and dialogue actions need the dialogue grant, and its definitions load
   const granted = await openHostSession(transport(), inputs, new AbortController().signal, {
     dialogue: { source: dialogueSource },
   });
-  for (const name of ['interactNpc', 'continueDialogue', 'chooseDialogue'])
+  for (const name of [
+    'interactNpc',
+    'continueDialogue',
+    'chooseDialogue',
+    'pressMainButton',
+    'interactInventory',
+  ])
     assert.equal(typeof granted.session.player[name], 'function');
   await new Promise((resolve) => setTimeout(resolve, 20));
   assert.deepEqual(requested, ['interface']);

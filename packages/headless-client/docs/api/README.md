@@ -13,7 +13,9 @@
 - [`session.sendHumanInput(packets, signal)`](send-human-input.md) — forward a person's validated intent packets through the same writer; marks pending bot actions unknown.
 - [`session.close()`](close.md) — close the local transport without claiming logout.
 
-## Script-safe read-only view
+## Script-facing capabilities
+
+These methods are called on the `player` object supplied to trusted scripts; they are not HTTP endpoints or visual interfaces. Availability depends on the host's grants. See the linked contracts for freshness, side effects and uncertainty.
 
 - [`session.player.position()`](position.md) — read the most recent supported position observation.
 
@@ -21,8 +23,10 @@
 - [`session.player.messages(after?)`](messages.md) — read the game messages the server sent, in order, with a gap flag.
 - [`session.player.npcs()`](npcs.md) — read the NPCs the server reports in view, with type, tile and the client's name and options.
 - [`session.player.groundItems()`](ground-items.md) — read the item stacks on the ground in the zones the server keeps in sync, with the client's names.
-- [`session.player.dialogue()` and `session.player.interfaces()`](dialogue.md) — read the open chat page (speaker, lines, options) and which interfaces are open.
-- [`session.player.interactNpc`, `continueDialogue`, `chooseDialogue`](interact-npc.md) — talk to an NPC and answer a page; present only when the host grants `dialogue`.
+- [`session.player.dialogue()`](dialogue.md) and [`session.player.interfaces()`](dialogue.md) — read the open chat page and which interfaces are open.
+- [`session.player.interactNpc()`](interact-npc.md), [`session.player.continueDialogue()`](interact-npc.md), and [`session.player.chooseDialogue()`](interact-npc.md) — talk to an NPC and answer a page; present only when the host grants `dialogue`.
+- [`session.player.talkTo()`](interact-npc.md) — bot-host helper that selects an observed NPC's `Talk-to` option.
+- [`session.player.mainInterface()`](main-interface.md), [`session.player.pressMainButton()`](main-interface.md), and [`session.player.interactInventory()`](main-interface.md) — inspect a main interface and request a checked button or backpack option.
 
 - [`session.player.walkTo(destination, signal)`](walk-to.md) — one short same-region walk; present only when the host grants walking.
 
