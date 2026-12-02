@@ -49,7 +49,7 @@ test('worker bridge forwards only rekeyed replay and delegates validated control
   });
 });
 
-test('monitor backpressure does not throw into the game session', () => {
+test('a send that reports backpressure does not disable the monitor', () => {
   const sent = [];
   const monitor = createWorkerMonitor({
     send(message) {
@@ -57,17 +57,13 @@ test('monitor backpressure does not throw into the game session', () => {
       return false;
     },
     createMirror() {
-      return {
-        transport: {},
-        subscribe() {
-          throw new Error('must not subscribe');
-        },
-      };
+      return { transport: {}, subscribe: () => () => {} };
     },
   });
   assert.doesNotThrow(() => monitor.wrapTransport({}, new Uint8Array(8)));
+  monitor.setStep('Waiting');
   assert.deepEqual(
     sent.map((item) => item.type),
-    ['monitor-replay', 'monitor-unavailable'],
+    ['monitor-replay', 'monitor-update'],
   );
 });

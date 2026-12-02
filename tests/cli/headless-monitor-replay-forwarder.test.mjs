@@ -35,12 +35,45 @@ test('forwards rekeyed frames in order and preserves copied replay', () => {
   assert.equal(removed, true);
 });
 
-test('IPC backpressure invalidates the monitor without affecting the mirror', () => {
+test('a login burst is queued and delivered in order as IPC drains', () => {
+  let subscriber;
+  let invalidated = 0;
+  const callbacks = [];
+  const sent = [];
+  startReplayForwarder({
+    mirror: {
+      subscribe(callback) {
+        subscriber = callback;
+        return () => {};
+      },
+    },
+    send(message, callback) {
+      sent.push(message);
+      callbacks.push(callback);
+      return false;
+    },
+    onUnavailable() {
+      invalidated++;
+    },
+  });
+  for (let index = 0; index < 200; index++)
+    subscriber({ type: 'frame', bytes: Uint8Array.of(index) });
+  assert.equal(sent.length, 64);
+  assert.equal(invalidated, 0);
+  while (callbacks.length > 0) callbacks.shift()(null);
+  assert.equal(sent.length, 201);
+  assert.deepEqual(
+    sent.map((message) => message.sequence),
+    sent.map((_, index) => index),
+  );
+  assert.equal(invalidated, 0);
+});
+
+test('an unbounded backlog or IPC error invalidates the monitor only', () => {
   let subscriber;
   let removed = false;
   let invalidated = 0;
-  const messages = [];
-  const forwarder = startReplayForwarder({
+  startReplayForwarder({
     mirror: {
       subscribe(callback) {
         subscriber = callback;
@@ -49,22 +82,15 @@ test('IPC backpressure invalidates the monitor without affecting the mirror', ()
         };
       },
     },
-    send(message, callback) {
-      messages.push(message);
-      if (message.type === 'begin') {
-        callback(null);
-        return true;
-      }
+    send() {
       return false;
     },
     onUnavailable() {
       invalidated++;
     },
   });
-  subscriber({ type: 'frame', bytes: Uint8Array.of(42) });
-  subscriber({ type: 'frame', bytes: Uint8Array.of(43) });
-  assert.equal(messages.length, 2);
+  const frame = new Uint8Array(65000);
+  for (let index = 0; index < 200; index++) subscriber({ type: 'frame', bytes: frame });
   assert.equal(invalidated, 1);
   assert.equal(removed, true);
-  forwarder.close();
 });

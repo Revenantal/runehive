@@ -1,5 +1,6 @@
 const maxPendingFrames = 64;
 const maxPendingBytes = 1024 * 1024;
+const maxQueuedBytes = 8 * 1024 * 1024;
 
 /** Forwards a single rekeyed mirror stream to a monitor-only IPC channel. */
 export function startReplayForwarder({ mirror, send, onUnavailable }) {
@@ -26,23 +27,36 @@ export function startReplayForwarder({ mirror, send, onUnavailable }) {
       // Monitor failure never interrupts the game session.
     }
   }
-  /** Queues one bounded message and fails closed when IPC is backpressured. */
+  const queue = [];
+  let queuedBytes = 0;
+  /** Sends queued messages while the IPC window has room; the session keeps its own copy. */
+  function pump() {
+    while (active && queue.length > 0 && pendingFrames < maxPendingFrames) {
+      const item = queue[0];
+      if (pendingFrames > 0 && pendingBytes + item.size > maxPendingBytes) return;
+      queue.shift();
+      queuedBytes -= item.size;
+      pendingFrames++;
+      pendingBytes += item.size;
+      try {
+        send({ ...item.message, sequence: sequence++ }, (error) => {
+          pendingFrames--;
+          pendingBytes -= item.size;
+          if (error) return fail();
+          pump();
+        });
+      } catch {
+        return fail();
+      }
+    }
+  }
+  /** Queues one message and fails closed only when the unsent backlog exceeds the replay bound. */
   function forward(message, size = 0) {
     if (!active) return;
-    if (pendingFrames >= maxPendingFrames || pendingBytes + size > maxPendingBytes) return fail();
-    pendingFrames++;
-    pendingBytes += size;
-    let returned;
-    try {
-      returned = send({ ...message, sequence: sequence++ }, (error) => {
-        pendingFrames--;
-        pendingBytes -= size;
-        if (error) fail();
-      });
-    } catch {
-      return fail();
-    }
-    if (returned === false) fail();
+    if (queuedBytes + size > maxQueuedBytes) return fail();
+    queue.push({ message, size });
+    queuedBytes += size;
+    pump();
   }
   forward({ type: 'begin' });
   if (active) {

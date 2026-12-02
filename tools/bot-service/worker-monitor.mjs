@@ -38,12 +38,11 @@ export function createWorkerMonitor({ send, createMirror = createMirrorTransport
     pending++;
     pendingBytes += size;
     try {
-      const accepted = send(message, (error) => {
+      send(message, (error) => {
         pending--;
         pendingBytes -= size;
         if (error) fail();
       });
-      if (accepted === false) fail();
     } catch {
       fail();
     }

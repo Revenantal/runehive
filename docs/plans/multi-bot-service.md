@@ -99,7 +99,7 @@ Built, with server-free tests only:
 
 Not built or not verified:
 
-- No live two-account run has happened. Real replay volume, login pacing against the real server and viewer behavior across worker restarts are untested.
+- One live run has happened: `test` logged in through the service, was stopped with a confirmed `closed` logout, and showed a known position, an available renderer and events in the shared monitor. No live two-account run, chat test or viewer-switching check has happened. Real replay volume, login pacing against the real server and viewer behavior across worker restarts are untested.
 - The single-bot `runehive bot` command and the formal attachment are unchanged and remain available.
 - Debug grants (`--dev-grants`) are not available through the service.
 - Stored accounts (plaintext, Git-ignored, `0600`) exist per [decision 0020](../decisions/0020-private-bot-account-file.md); encrypted storage does not.
