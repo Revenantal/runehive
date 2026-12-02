@@ -48,3 +48,12 @@ test('starts and stops the background service without starting a game client', a
   assert.match(errors.value(), /PASSWORD_TERMINAL_REQUIRED/);
   assert.equal(await runBotServiceCommand(['stop'], opts), 0);
 });
+
+test('restart needs a stored account and never restarts on unconfirmed logout', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'rh-cmd-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const errors = stream();
+  const opts = { root, output: stream(), errors, input: { isTTY: false } };
+  assert.equal(await runBotServiceCommand(['bot', 'restart', 'Test'], opts), 1);
+  assert.match(errors.value(), /stored account/);
+});

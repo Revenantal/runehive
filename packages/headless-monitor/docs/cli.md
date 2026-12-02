@@ -15,6 +15,7 @@ runehive bot-service start --monitor [--debug]   # --dev is an alias for --monit
 runehive bot-service bot start test              # prompts for the password, hidden
 runehive bot-service bot start adrian
 runehive bot-service bot list
+runehive bot-service bot restart test            # stop, then start again; needs a stored account
 runehive bot-service bot stop test
 runehive bot-service status
 runehive bot-service stop                        # stops every bot, then the service
@@ -29,6 +30,7 @@ runehive bot-service stop                        # stops every bot, then the ser
 - The monitor failing, or a bot's replay overflowing, makes only the view unavailable; the bots stay logged in. Stopping one bot does not affect the others.
 - At most 8 bots run at once, logins are paced two seconds apart, and at most 16 replay viewers connect across the whole monitor.
 - The monitor has no authentication or encryption. It does not offer debug item grants; `--dev-grants` is not available through the service.
+- `bot restart` starts again only after a confirmed `closed` logout, never after `unknown`. It waits about 8 seconds first, because an immediate login right after logout failed in live use, then retries up to twice. A dropped bot is not restarted automatically.
 - Stopping a bot or the service requests logout and waits a bounded time. A forced stop or a missing close is reported as `logout: unknown`; do not read it as confirmed.
 - Only the committed sample scripts can be chosen. Generated scripts remain blocked until the sealed execution wall is built.
 

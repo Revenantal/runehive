@@ -10,7 +10,7 @@ import { listAccounts, removeAccount, saveAccount, storedPassword } from './acco
 
 const servicePath = fileURLToPath(new URL('./service-process.mjs', import.meta.url));
 const usage = `Usage: runehive bot-service start [--monitor | --dev] [--debug] | stop | status
-       runehive bot-service bot start <name> | stop <name> | list
+       runehive bot-service bot start <name> | stop <name> | restart <name> | list
        runehive bot-service account add <name> | remove <name> | list`;
 
 /** Starts the background service and waits for its private endpoint. */
@@ -113,6 +113,65 @@ export async function runBotServiceCommand(
       }
       errors.write(`${usage}\n`);
       return 2;
+    }
+    if (args.length === 3 && args[0] === 'bot' && args[1] === 'restart') {
+      const password = storedPassword(root, args[2]);
+      if (password === undefined) {
+        errors.write('Restart needs a stored account; add one with account add.\n');
+        return 1;
+      }
+      const stopped = await sendControlRequest(socketPath, {
+        version: 1,
+        command: 'bot-stop',
+        name: args[2],
+      });
+      if (!stopped?.ok) throw new Error('INVALID_CONTROL_REQUEST');
+      output.write(`${stopped.bot.name}: ${stopped.bot.state} (logout: ${stopped.bot.logout})\n`);
+      if (stopped.bot.logout !== 'closed') {
+        errors.write(
+          'Logout was not confirmed, so the bot was not restarted. Check the character first.\n',
+        );
+        return 1;
+      }
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      // The server can keep a just-logged-out character online briefly, which refuses an immediate login.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        await sleep(attempt === 0 ? 8000 : 15000);
+        let started = await sendControlRequest(socketPath, {
+          version: 1,
+          command: 'bot-start',
+          name: args[2],
+          password,
+        });
+        for (
+          let wait = 0;
+          !started?.ok && started?.error === 'LOGIN_RATE_LIMITED' && wait < 5;
+          wait++
+        ) {
+          await sleep(2100);
+          started = await sendControlRequest(socketPath, {
+            version: 1,
+            command: 'bot-start',
+            name: args[2],
+            password,
+          });
+        }
+        if (!started?.ok) break;
+        for (let poll = 0; poll < 30; poll++) {
+          await sleep(1000);
+          const list = await sendControlRequest(socketPath, { version: 1, command: 'list' });
+          const bot = list?.bots?.find((item) => item.name.toLowerCase() === args[2].toLowerCase());
+          if (bot?.state === 'running' || bot?.state === 'failed') {
+            if (bot.state === 'running') {
+              output.write(`${bot.name}: running (logout: ${bot.logout})\n`);
+              return 0;
+            }
+            break;
+          }
+        }
+      }
+      errors.write('Bot service request failed: the bot could not be restarted.\n');
+      return 1;
     }
     let request;
     if (args.length === 1 && args[0] === 'status') request = { version: 1, command: 'status' };
