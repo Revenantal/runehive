@@ -48,6 +48,10 @@ export function createInventoryLabels({ load }) {
       }
       return state === 'ready';
     },
+    /** Whether definitions finished loading. */
+    ready() {
+      return state === 'ready';
+    },
     /** The client's name for an item id, or null when unknown or not loaded. */
     itemName(id) {
       if (state !== 'ready' || !Number.isInteger(id) || id < 0) return null;

@@ -116,13 +116,13 @@ test('exposes current occupied slots and skills as copies, tracking later change
     ],
   });
   assert.deepEqual(evidence.skills().skills, [
-    { skill: 0, level: 1, experience: 0 },
-    { skill: 8, level: 11, experience: 1200 },
+    { skill: 0, name: 'attack', currentLevel: 1, baseLevel: 1, experience: 0 },
+    { skill: 8, name: 'woodcutting', currentLevel: 11, baseLevel: 10, experience: 1200 },
   ]);
   evidence.apply(partial(3214, 1, 30, 2));
   evidence.apply(stat(8, 1300, 12));
   assert.equal(evidence.container(3214).slots.length, 3);
-  assert.equal(evidence.skills().skills[1].level, 12);
+  assert.equal(evidence.skills().skills[1].currentLevel, 12);
   const copy = evidence.container(3214);
   copy.slots.length = 0;
   assert.equal(evidence.container(3214).slots.length, 3);
@@ -146,4 +146,19 @@ test('an invalid packet makes the views unknown rather than a guess', () => {
   evidence.apply(packet('UPDATE_INV_PARTIAL', [0x0c, 0x8e]));
   evidence.apply(packet('UPDATE_INV_PARTIAL', [9, 9, 9]));
   assert.equal(evidence.container(3214).status, 'unknown');
+});
+
+test('derives base level from experience as the client does, apart from the reported level', () => {
+  const evidence = new GameEvidence();
+  evidence.apply(stat(3, 1160, 7));
+  evidence.apply(stat(4, 83, 4));
+  evidence.apply(stat(5, 13034431, 99));
+  evidence.apply(stat(19, 0, 1));
+  const [hitpoints, ranged, prayer, unused] = evidence
+    .skills()
+    .skills.map((s) => [s.name, s.baseLevel, s.currentLevel]);
+  assert.deepEqual(hitpoints, ['hitpoints', 10, 7]);
+  assert.deepEqual(ranged, ['ranged', 2, 4]);
+  assert.deepEqual(prayer, ['prayer', 99, 99]);
+  assert.deepEqual(unused, [null, 1, 1]);
 });

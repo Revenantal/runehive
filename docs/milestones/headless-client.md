@@ -40,6 +40,7 @@ builds:
 | [Build the client perception view](../plans/client-perception-view.md) | In design |
 | [Explore the headless client](../plans/headless-client-discovery.md) | Done |
 | [Revise the headless Character Monitor](../plans/headless-monitor-revision.md) | In progress |
+| [Build the sealed script execution wall](../plans/sealed-script-execution.md) | In design |
 <!-- status:end -->
 
 ## Goal

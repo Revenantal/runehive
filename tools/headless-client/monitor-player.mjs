@@ -43,6 +43,8 @@ export function evidenceEvent(item, labels = null) {
 export function monitorPlayer(player, notify) {
   return Object.freeze({
     position: (...args) => player.position(...args),
+    inventory: () => player.inventory(),
+    skills: () => player.skills(),
     ...(player.nearbyLocations && {
       nearbyLocations: (...args) => player.nearbyLocations(...args),
     }),

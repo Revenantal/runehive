@@ -1,4 +1,5 @@
 import type { ServerPacket } from '../protocol/packet-stream.ts';
+import { baseLevelFor, SKILL_NAMES } from './skills.ts';
 
 /** One client-visible observation reported by the server, with no interpretation. */
 export type EvidenceEvent =
@@ -24,8 +25,18 @@ export type Freshness = 'known' | 'stale' | 'unknown';
 export type ObservedSlot = Readonly<{ slot: number; item: number; count: number }>;
 /** A container's contents. `unknown` means never observed, which is not the same as empty. */
 export type ContainerView = Readonly<{ status: Freshness; slots: readonly ObservedSlot[] }>;
-/** The character's observed level and experience in one skill. */
-export type ObservedSkill = Readonly<{ skill: number; level: number; experience: number }>;
+/**
+ * The character's observed state in one skill. `currentLevel` is what the server reported and can
+ * be boosted or drained; `baseLevel` is derived from experience as the ordinary client does.
+ * `name` is the client's own label, or null for an id the client does not use.
+ */
+export type ObservedSkill = Readonly<{
+  skill: number;
+  name: string | null;
+  currentLevel: number;
+  baseLevel: number;
+  experience: number;
+}>;
 /** Observed skills; `unknown` means none were observed yet. */
 export type SkillsView = Readonly<{ status: Freshness; skills: readonly ObservedSkill[] }>;
 
@@ -62,11 +73,16 @@ export class GameEvidence {
       return { status: this.stale ? 'stale' : 'unknown', skills: [] };
     const skills = [...this.levels.keys()]
       .sort((a, b) => a - b)
-      .map((skill) => ({
-        skill,
-        level: this.levels.get(skill) ?? 0,
-        experience: this.experience.get(skill) ?? 0,
-      }));
+      .map((skill) => {
+        const experience = this.experience.get(skill) ?? 0;
+        return {
+          skill,
+          name: SKILL_NAMES[skill] ?? null,
+          currentLevel: this.levels.get(skill) ?? 0,
+          baseLevel: baseLevelFor(experience),
+          experience,
+        };
+      });
     return { status: this.stale ? 'stale' : 'known', skills };
   }
 

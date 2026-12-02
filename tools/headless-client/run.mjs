@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { createHostTransport, openHostSession } from '../../packages/headless-client/src/index.ts';
 import { withOptionalMonitor } from './optional-monitor.mjs';
 import { evidenceEvent, monitorPlayer } from './monitor-player.mjs';
+import { labelledPlayer } from './labelled-player.mjs';
 import { createInventoryLabels, loadClientDefinitions } from './inventory-labels.mjs';
 import { loadSampleScript, scriptNames } from './script-catalogue.mjs';
 import { createScriptRunner } from './script-runner.mjs';
@@ -149,6 +150,20 @@ export async function runFormalClient({
             session.sendHumanInput(packets, AbortSignal.timeout(2000)),
           );
           if (capable) await prepareWalking(session, stop.signal, notify);
+          // Item names and container styles come from the client's own verified configuration;
+          // until they load, or if they fail, labels are unavailable and ids still work.
+          const labels = createInventoryLabels({
+            load: loadClientDefinitions({
+              source:
+                services.assetSource ??
+                (
+                  await import('../headless-experiment/client-assets-source.mjs')
+                ).createClientAssetSource(gameHost),
+              checksums,
+              signal: AbortSignal.any([stop.signal, AbortSignal.timeout(30000)]),
+            }),
+          });
+          void labels.prepare();
           keepalive = setInterval(() => {
             void session.keepAlive(AbortSignal.timeout(2000)).catch(() => {
               if (!running) return;
@@ -172,20 +187,6 @@ export async function runFormalClient({
               }
             };
             observePosition();
-            // Item names and container styles come from the client's own verified configuration;
-            // until they load, or if they fail, events carry ids only.
-            const labels = createInventoryLabels({
-              load: loadClientDefinitions({
-                source:
-                  services.assetSource ??
-                  (
-                    await import('../headless-experiment/client-assets-source.mjs')
-                  ).createClientAssetSource(gameHost),
-                checksums,
-                signal: AbortSignal.any([stop.signal, AbortSignal.timeout(30000)]),
-              }),
-            });
-            void labels.prepare();
             let evidenceLost = false;
             const observeEvidence = () => {
               if (evidenceLost) return;
@@ -226,7 +227,8 @@ export async function runFormalClient({
               });
             });
           }
-          const observedPlayer = monitor ? monitorPlayer(session.player, notify) : session.player;
+          const labelled = labelledPlayer(session.player, labels);
+          const observedPlayer = monitor ? monitorPlayer(labelled, notify) : labelled;
           let grantBusy = false;
           /** Runs one dev grant at a time and never attributes observed inventory to the request. */
           async function grant(source, item, count) {

@@ -43,8 +43,8 @@ Cross-cutting: the view crosses to a script as plain copied data and must not re
 
 ## Out of scope
 
-The sealed-child wall of [decision 0018](../decisions/0018-sealed-child-process-for-generated-scripts.md), cross-region walking, and any model calls.
+The sealed-child wall, which has its own [plan](sealed-script-execution.md), cross-region walking, and any model calls.
 
 ## Implementation
 
-- **Slice 1 (inventory, equipment, skills): built.** `GameEvidence.container()`/`skills()` with freshness, `player.inventory()` and `player.skills()`, invalidation on disconnect or protocol failure, 4 new tests. Live check as `test`: backpack reported 3 items, worn known and empty, 21 skills with levels. Item and skill **names are not resolved yet**; slice 1 exposes server ids only, and the host-side label step still has to be built (decision 0017). The values were not compared against the on-screen tabs by a person.
+- **Slice 1 (inventory, equipment, skills): built.** `GameEvidence.container()`/`skills()` with freshness, `player.inventory()` and `player.skills()`, invalidation on disconnect or protocol failure, 4 new tests. Live check as `test`: backpack reported 3 items, worn known and empty, 21 skills with levels. Labels followed: skill `name`, `currentLevel` (server-reported, can be boosted) and `baseLevel` (client's own table) come from the package; item `name` is added by the host's `labelled-player.mjs` from the client's verified item definitions, only for observed items, with `names: 'unavailable'` until loaded. The values were not compared against the on-screen tabs by a person.
