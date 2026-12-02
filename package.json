@@ -17,7 +17,6 @@
   "scripts": {
     "runehive": "node tools/runehive.mjs",
     "experiment:headless": "node tools/headless-experiment/cli.mjs",
-    "bot": "node tools/headless-client/cli.mjs",
     "experiment:monitor": "node tools/headless-monitor/run.mjs",
     "experiment:monitor:demo": "node tools/headless-monitor/demo.mjs",
     "start": "node tools/runehive.mjs start",

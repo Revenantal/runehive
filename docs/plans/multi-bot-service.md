@@ -49,7 +49,7 @@ runehive bot-service bot list
 
 These commands exist; see the [monitor CLI guide](../../packages/headless-monitor/docs/cli.md#bot-service-with-a-shared-monitor). Live two-account verification has not been done; do not treat the service as verified. The root package already declares the `runehive` executable; document and verify an explicit local installation or linking setup that makes it available on the user's `PATH` without `npm run`. Do not change the user's global installation automatically. The service is long-running; define exact background ownership, readiness and shutdown reporting during implementation. A bot name is its game login name. `bot start` prompts interactively for a hidden password; do not echo it or put it in command arguments, logs, browser traffic, monitor events, scripts or retained state. A noninteractive terminal must fail clearly without attempting a login. Deliver the password to the service and worker only through a bounded, private, local control channel; do not invent encrypted command-line fields or persistent credential storage. Specify permissions, peer/trust assumptions, lifetime and disconnect handling before selecting an IPC mechanism. Do not expose the service's administrative channel to the monitor browser.
 
-`--monitor` opts into the shared monitor; `--debug` requires it. Existing `--dev` means monitor alias in the single-bot CLI; do not silently change it into a privilege flag. Debug grants remain separately gated by [decision 0016](../decisions/0016-debug-item-grants.md); teleportation and other privileges are not authorized by this plan. Preserve or explicitly migrate the existing single-bot command and document compatibility rather than breaking it silently.
+`--monitor` opts into the shared monitor; `--debug` requires it. `--dev` is an alias for `--monitor`; do not silently change it into a privilege flag. Debug grants remain separately gated by [decision 0016](../decisions/0016-debug-item-grants.md); teleportation and other privileges are not authorized by this plan. Preserve or explicitly migrate the existing single-bot command and document compatibility rather than breaking it silently.
 
 ## Plan
 
@@ -58,14 +58,14 @@ These commands exist; see the [monitor CLI guide](../../packages/headless-monito
 3. **Shared monitor lifecycle.** When enabled, the service starts one monitor; disabled means no monitor listener. Publish bounded per-bot state and events through the local attachment channel without raw credentials, original session cipher seeds or outgoing game transport. Workers continue if the monitor fails or disconnects. A stopped bot remains visibly stopped for a bounded retention period; later reuse of its name creates a distinct run. Preserve the monitor's existing no-authentication/no-HTTPS warning and local/private default.
 4. **Selected-run viewer and controls.** Route viewer replay, asset proxy, script picker, debugger, events and permitted human input to an explicit `(bot, run)` rather than a global current bot. Bind every viewer/control socket to that run for its lifetime. Switching closes old viewer streams and resets replay/timeline state; stale requests, delayed responses and old run generations must not control or display a replacement. Preserve bounded replay and viewer limits, origin and intent checks, cipher separation, human-interruption attribution and fail-closed behavior from decision 0014. Existing debug grants must not become cross-bot or generally available through this change.
 5. **Two-client test workflow.** With two owner-approved ordinary accounts on the one existing server, start both, select each in the same monitor and verify independent positions, scripts and events. Send a short neutral public message from each through ordinary viewer controls and compare what the other viewer sees. This is a bounded human-controlled test, not permission to expose unfiltered chat to scripts. The separate [perception plan](client-perception-view.md) must implement and verify `player.messages()` public-chat coverage, filtering and loss semantics before claiming it.
-6. **Documentation and transition.** Update CLI help, guides, implemented API references if capabilities change, monitor/security documentation and the relevant system docs. Record a reproducible, sanitized live result and limitations. Specify what the legacy single-bot command does and when it can be retired; do not treat the old experimental supervisor as production without review.
+6. **Documentation and transition.** Update CLI help, guides, implemented API references if capabilities change, monitor/security documentation and the relevant system docs. Record a reproducible, sanitized live result and limitations. Do not treat the old experimental supervisor as production without review.
 
 ## Verification and done when
 
 - Server-free tests cover direct executable registration and CLI parsing and help, hidden input/no-terminal failures, secret redaction, local-channel access and bounds, duplicate names, login failure, independent stop/crash, service stop with unknown logout, and no unintended server start.
 - Tests cover two concurrent bot runs, per-run event and replay isolation, rapid switching and delayed replies, stale generations, control and script routing, replay overflow, cross-origin rejection, grant gating and no cross-character control. Monitor startup failure, disconnect, slow consumers and shutdown must not kill or block unrelated bot sessions.
 - With the owner-approved accounts and the single already-running server, a bounded live check demonstrates both sessions, switchable correct views and controls, independent stop and the neutral two-way chat workflow. Record observed results without account passwords, private messages or unapproved player text; failures or missing evidence remain unknown.
-- `npm run check` passes; docs describe actual behavior, security limitations and what has not been verified. Existing single-bot use remains available or has an owner-approved migration.
+- `npm run check` passes; docs describe actual behavior, security limitations and what has not been verified.
 
 ## Deliberately deferred work
 
@@ -87,7 +87,6 @@ These items remain necessary for the wider project, but are **not** prerequisite
 - How should monitor reconnection behave when a bot has retained a complete replay, and when it has not? Never fabricate a current view.
 - What is the smallest safe credential handoff and retention time for a worker? The interactive prompt is settled; noninteractive storage is not.
 - What are the exact CLI exit codes and operator-facing messages for partial shutdown, login refusal and lost service connection?
-- When should the existing single-bot command be retired, if ever? The user has not approved a breaking migration.
 
 ## Implementation
 
@@ -100,7 +99,6 @@ Built, with server-free tests only:
 Not built or not verified:
 
 - One live run has happened: `test` logged in through the service, was stopped with a confirmed `closed` logout, and showed a known position, an available renderer and events in the shared monitor. A two-account run with `--monitor --debug` followed: the owner confirmed in a browser that both characters show and can be selected. No public chat test has happened, and the public route to the monitor was not confirmed. Real replay volume, login pacing against the real server and viewer behavior across worker restarts are untested.
-- The single-bot `runehive bot` command and the formal attachment are unchanged and remain available.
 - Debug grants (`--dev-grants`) are not available through the service.
 - Stored accounts (plaintext, Git-ignored, `0600`) exist per [decision 0020](../decisions/0020-private-bot-account-file.md); encrypted storage does not.
 - The service does not restart workers, and a monitor restart does not recover a replay.

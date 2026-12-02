@@ -32,10 +32,6 @@ Commands:
   stop [service...]    Stop services cleanly (default: all).
   monitor              Watch LostCity player events from its SQLite database.
   bot-service          Manage the local bot service and its bots.
-  bot [--monitor | --dev] [--debug] [--dev-grants]
-      [--idle | --walk | --walk-loop | --tree | --harass-hans]
-                       Run the headless client as an ordinary player (a real game
-                       action). --monitor opens the Character Monitor on port 4310.
 
 Services: lostcity
 
@@ -316,10 +312,6 @@ async function main(argv) {
   if (argv[0] === 'bot-service') {
     const { runBotServiceCommand } = await import('./bot-service/command.mjs');
     return runBotServiceCommand(argv.slice(1), { root: defaultRoot });
-  }
-  if (argv[0] === 'bot') {
-    const { runBotCommand } = await import('./headless-client/bot-command.mjs');
-    return runBotCommand(argv.slice(1), 'runehive bot');
   }
   let args;
   try {

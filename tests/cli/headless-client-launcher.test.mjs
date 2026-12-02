@@ -1,6 +1,5 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { runFormalClient } from '../../tools/headless-client/run.mjs';
 import { parseBotArguments } from '../../tools/headless-client/bot-arguments.mjs';
 
@@ -145,15 +144,6 @@ test('observer update and cleanup errors do not change the bot outcome', async (
   assert.ok(calls.includes('monitor-stop'));
 });
 
-test('bot CLI rejects unknown flags without starting a session', () => {
-  const result = spawnSync(process.execPath, ['tools/headless-client/cli.mjs', '--bad'], {
-    encoding: 'utf8',
-    timeout: 5000,
-  });
-  assert.equal(result.status, 2);
-  assert.match(result.stderr, /npm run bot/);
-});
-
 test('walk flag grants walking and prepares assets only when requested', async () => {
   const source = { marker: 'asset-source' };
   const seen = [];
@@ -182,26 +172,6 @@ test('walk flag grants walking and prepares assets only when requested', async (
   }
   assert.equal(seen[0], undefined);
   assert.equal(seen[1].walking.source, source);
-});
-
-test('bot CLI accepts the script flag and rejects unknown script names', () => {
-  const unknown = spawnSync(
-    process.execPath,
-    ['tools/headless-client/cli.mjs', '--script', 'nonexistent.mjs'],
-    { encoding: 'utf8', timeout: 5000 },
-  );
-  assert.equal(unknown.status, 2);
-  const repeated = spawnSync(
-    process.execPath,
-    ['tools/headless-client/cli.mjs', '--script', 'idle.mjs', '--script', 'idle.mjs'],
-    { encoding: 'utf8', timeout: 5000 },
-  );
-  assert.equal(repeated.status, 2);
-  const help = spawnSync(process.execPath, ['tools/headless-client/cli.mjs', '--help'], {
-    encoding: 'utf8',
-    timeout: 5000,
-  });
-  assert.match(help.stdout, /--script/);
 });
 
 test('non-idle scripts grant interaction capability', async () => {
@@ -270,23 +240,6 @@ test('the monitor receives the session writer for viewers and loses it when the 
   assert.ok(calls.includes('human-input:1'));
   assert.equal(calls.filter((call) => call === 'control-off').length, 1);
   assert.equal(writer, null);
-});
-
-test('runehive bot validates arguments and prints help without starting a session', () => {
-  const run = (...args) =>
-    spawnSync(process.execPath, ['tools/runehive.mjs', 'bot', ...args], {
-      encoding: 'utf8',
-      timeout: 5000,
-    });
-  const help = run('--help');
-  assert.equal(help.status, 0);
-  assert.match(help.stdout, /runehive bot \[--monitor\]/);
-  assert.match(help.stdout, /view and control the character/);
-  assert.match(help.stdout, /--script/);
-  const bad = run('--bad');
-  assert.equal(bad.status, 2);
-  assert.match(bad.stderr, /runehive bot/);
-  assert.equal(run('--script', 'nonexistent.mjs').status, 2);
 });
 
 test('dev give is absent by default and available only with host credentials and flag', async () => {

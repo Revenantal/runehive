@@ -2,17 +2,9 @@
 
 [Character Monitor](../README.md) · [Local development](../../../docs/guides/local-development.md)
 
-Run commands from the repository root. The monitor attaches to the bot's ordinary-player session; it is not a separate game login. Check `npm run runehive -- status` before starting anything and use the existing server. Do not run two bots on the same account.
+Run commands from the repository root. The monitor attaches to each bot's ordinary-player session; it is not a separate game login. Check `npm run runehive -- status` before starting anything and use the existing server. Do not run two bots on the same account. `npm run experiment:monitor:demo` previews the interface with synthetic data and no game server.
 
-```sh
-npm run bot -- --monitor
-npm run bot -- --dev --debug
-npm run bot -- --monitor --script solve-box.mjs
-npm run runehive -- bot --monitor         # equivalent launcher
-npm run experiment:monitor:demo           # synthetic; no game server
-```
-
-Open <http://127.0.0.1:4310/> after the bot says the monitor is listening. Ctrl-C requests logout; an uncertain result does not confirm logout. The monitor ends with the bot. An open browser reconnects automatically if the monitor returns, but a new browser cannot open its page while the monitor server is stopped.
+Open <http://127.0.0.1:4310/> after the service says the monitor is listening. An open browser reconnects automatically if the monitor returns.
 
 ## Bot service with a shared monitor
 
@@ -42,33 +34,23 @@ runehive bot-service stop                        # stops every bot, then the ser
 
 ## Flags
 
-Pass flags after `npm run bot --`. `--help` must be used alone.
-
 | Flag | Meaning |
 | --- | --- |
-| `--help` | Show the command's usage and exit. |
-| `--monitor` | Start the Character Monitor with the bot. |
+| `--monitor` | Start the shared Character Monitor with the service. |
 | `--dev` | Alias for `--monitor`; do not combine the two. |
 | `--debug` | Enable script line tracing and bounded variable snapshots. Requires `--monitor` or `--dev`; can slow scripts. |
-| `--dev-grants` | Enable debug-only item grants using separate dev credentials; off by default. Requires the approved staff account and does not itself enable the monitor. |
-| `--script <name>` | Start with a specific committed sample script (e.g. `idle.mjs`, `walk-loop.mjs`, `solve-box.mjs`). Defaults to `idle.mjs`. |
 
-All committed sample scripts are listed in `tools/headless-client/script-catalogue.mjs`. With the monitor enabled, the picker can start or stop any committed sample without restarting the bot; stopping a script keeps the character logged in with keepalives. Human input or cancellation can leave an action's outcome unknown.
+Debug item grants (`--dev-grants`) are not available through the service. Each bot starts with `idle.mjs`; the monitor picker starts or stops any committed sample listed in `tools/headless-client/script-catalogue.mjs` without logging out. Stopping a script keeps the character logged in with keepalives. Human input or cancellation can leave an action's outcome unknown.
 
 ## Configuration
 
-The bot loads an optional `.env` from the working directory. Existing exported environment variables take precedence. Keep `.env` private and Git-ignored; do not put credentials in commands, scripts, logs or committed files. See [configuration and secrets](../../../docs/standards/configuration-and-secrets.md).
+The service loads an optional `.env` from the repository root when it starts. Existing exported environment variables take precedence. Keep `.env` private and Git-ignored; do not put credentials in commands, scripts, logs or committed files. See [configuration and secrets](../../../docs/standards/configuration-and-secrets.md).
 
 | Variable | Purpose |
 | --- | --- |
 | `RUNEHIVE_EXPERIMENT_HOST` | Existing game host; defaults to `127.0.0.1`. |
-| `RUNEHIVE_EXPERIMENT_ACCOUNT` | Ordinary-player account name. If unset, the bot generates a disposable account and password; the server must permit registration. |
-| `RUNEHIVE_EXPERIMENT_PASSWORD` | Account password. If omitted with an account, the account name is used as the password. A password alone is invalid. |
 | `RUNEHIVE_MONITOR_BIND` | Monitor bind address; defaults to `127.0.0.1`. |
 | `RUNEHIVE_MONITOR_PORT` | Monitor port, 1–65535; defaults to `4310`. |
-| `RUNEHIVE_DEV_ACCOUNT` | Separate approved staff account for debug grants. |
-| `RUNEHIVE_DEV_PASSWORD` | Password for that dev account. Both dev variables and `--dev-grants` are required for grants. |
-| `RUNEHIVE_SCRIPT_START_DELAY_MS` | Optional delay before starting the script, 1–300000 milliseconds. |
 
 The account name is visible in the monitor. If it is also the password, viewers can infer the password. The monitor has **no authentication or encryption** and exposes the game view, events and script; anyone who can reach it can control the character. Keep it on loopback or a trusted private tunnel. If grants are enabled, viewers can request them too.
 
