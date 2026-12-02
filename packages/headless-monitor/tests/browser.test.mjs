@@ -116,6 +116,9 @@ test('browser applies incremental updates, filters events and keeps stopped runs
       stream.onmessage({ data: viewer.chunks[delivered++].slice(6) });
   };
   update();
+  assert.equal(nodes.get('#offline-title').textContent, 'No characters online');
+  assert.equal(nodes.get('#offline').hidden, false);
+  assert.equal(nodes.get('#monitor-content').hidden, true);
   assert.equal(nodes.get('#character').disabled, true);
   assert.equal(nodes.get('#viewer-count').textContent, '1');
   assert.equal(nodes.get('#type-chips').children.length, 12);
@@ -125,6 +128,8 @@ test('browser applies incremental updates, filters events and keeps stopped runs
   first.publisher.setSession('active');
   first.publisher.setPosition({ status: 'known', tile: { x: 12, z: 34, level: 0 } });
   update();
+  assert.equal(nodes.get('#offline').hidden, true);
+  assert.equal(nodes.get('#monitor-content').hidden, false);
   assert.equal(nodes.get('#position').textContent, '12, 34 · level 0');
   assert.equal(nodes.get('#position').dataset.state, 'known');
   assert.equal(nodes.get('#session').dataset.state, 'active');
@@ -240,7 +245,9 @@ test('browser applies incremental updates, filters events and keeps stopped runs
   second.finish();
   await second.task;
   update();
-  // Both runs stay visible, marked stopped, instead of leaving an empty page.
+  // Retained runs remain in memory, while the offline placeholder replaces the UI.
+  assert.equal(nodes.get('#offline-title').textContent, 'No characters online');
+  assert.equal(nodes.get('#monitor-content').hidden, true);
   assert.equal(selector.disabled, false);
   assert.equal(selector.children[1].textContent, 'second (stopped)');
   assert.equal(nodes.get('#session').textContent, 'stopped');
@@ -251,6 +258,8 @@ test('browser applies incremental updates, filters events and keeps stopped runs
   assert.equal(rows(nodes).length >= 2, true);
   assert.equal(nodes.get('#position').textContent, 'stale · last 12, 34 · level 0');
   stream.onerror();
+  assert.equal(nodes.get('#offline-title').textContent, 'Monitor disconnected');
+  assert.match(nodes.get('#offline-detail').textContent, /reconnect/i);
   assert.equal(nodes.get('#position').textContent, 'Unknown (monitor disconnected)');
   assert.equal(nodes.get('#connection').dataset.state, 'disconnected');
   assert.equal(nodes.get('#viewer-count').textContent, '—');

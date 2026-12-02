@@ -5,6 +5,15 @@ import { parseBotArguments } from './bot-arguments.mjs';
 export const botUsage = (command) =>
   `Usage: ${command} [--monitor] [--dev] [--debug] [--dev-grants] [--idle | --walk | --walk-loop | --tree | --harass-hans]`;
 
+/** Loads an optional local env file without overriding exported environment variables. */
+export function loadBotEnvironment() {
+  try {
+    process.loadEnvFile('.env');
+  } catch (error) {
+    if (error?.code !== 'ENOENT') throw error;
+  }
+}
+
 /** Runs the trusted bot from command-line arguments and returns an exit code. */
 export async function runBotCommand(args, command, { run = runFormalClient } = {}) {
   if (args.length === 1 && args[0] === '--help') {
@@ -21,6 +30,7 @@ export async function runBotCommand(args, command, { run = runFormalClient } = {
     return 2;
   }
   try {
+    if (run === runFormalClient) loadBotEnvironment();
     await run(options);
     return 0;
   } catch {

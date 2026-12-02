@@ -9,7 +9,11 @@
     <script src="/monitor.js" defer></script>
   </head>
   <body>
-    <main>
+    <section id="offline" class="offline" role="status">
+      <h1 id="offline-title">Connecting to Character Monitor</h1>
+      <p id="offline-detail">Waiting for the monitor to respond.</p>
+    </section>
+    <main id="monitor-content" hidden>
       <section class="view" aria-label="Character view">
         <div class="scene">
           <iframe

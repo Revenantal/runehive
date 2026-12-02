@@ -31,7 +31,8 @@ Commands:
   status [service...]  Show each service's process and readiness status.
   stop [service...]    Stop services cleanly (default: all).
   monitor              Watch LostCity player events from its SQLite database.
-  bot [--monitor] [--dev-grants] [--idle | --walk | --walk-loop | --tree]
+  bot [--monitor | --dev] [--debug] [--dev-grants]
+      [--idle | --walk | --walk-loop | --tree | --harass-hans]
                        Run the headless client as an ordinary player (a real game
                        action). --monitor opens the Character Monitor on port 4310.
 

@@ -50,7 +50,7 @@ These perform real movement, so use a disposable account. Without one configured
 
 ### Character Monitor: `packages/headless-monitor`
 
-A developer tool that shows what the bot is doing: the live game view, the running script with syntax colors, position, and a filterable event table. Each viewer's browser runs the pinned graphical client against a replay of the bot's single session, so no Chromium is needed on the host and the toolbar FPS is the client's own. Docs: [package README](packages/headless-monitor/README.md) and [API](packages/headless-monitor/docs/api.md).
+A developer tool that shows what the bot is doing: the live game view, the running script with syntax colors, position, and a filterable event table. Each viewer's browser runs the pinned graphical client against a replay of the bot's single session, so no Chromium is needed on the host and the toolbar FPS is the client's own. Docs: [package README](packages/headless-monitor/README.md) and [CLI guide](packages/headless-monitor/docs/cli.md).
 
 ```sh
 npm run bot -- --monitor       # then open http://127.0.0.1:4310/

@@ -77,6 +77,10 @@ function filterInput(): HTMLInputElement {
   if (!found) throw new Error('MONITOR_MARKUP_MISSING');
   return found;
 }
+const offline = element('#offline');
+const offlineTitle = element('#offline-title');
+const offlineDetail = element('#offline-detail');
+const monitorContent = element('#monitor-content');
 const selector = characterSelector();
 const connection = element('#connection');
 const modeDev = element('#mode-dev');
@@ -703,6 +707,17 @@ function renderVariables(value: string): void {
 }
 /** Renders the currently selected character; falling back when it has stopped. */
 function render(): void {
+  const online =
+    connected &&
+    [...runs.values()].some(
+      (view) => !view.stopped && view.session !== 'closed' && view.session !== 'error',
+    );
+  offline.hidden = online;
+  monitorContent.hidden = !online;
+  offlineTitle.textContent = connected ? 'No characters online' : 'Monitor disconnected';
+  offlineDetail.textContent = connected
+    ? 'Waiting for a character to come online.'
+    : 'Trying to reconnect to the monitor…';
   if (!runs.has(selected))
     selected = order.find((key) => key.startsWith(`${selected.split('#')[0]}#`)) ?? order[0] ?? '';
   selector.replaceChildren();
@@ -775,7 +790,7 @@ function render(): void {
       ? 'The session has ended. Its events stay here until a new run starts.'
       : character.renderer !== 'unavailable'
         ? 'Starting your browser’s graphical client.'
-        : 'The renderer or its packet replay is unavailable.';
+        : 'The game view or its bounded replay is unavailable. Restart the bot to restore the view; this discards the current replay.';
   session.textContent = character?.stopped ? 'stopped' : (character?.session ?? '—');
   session.dataset.state = character?.session ?? 'none';
   position.textContent = character
@@ -876,6 +891,10 @@ stream.onerror = () => {
   viewState.textContent = 'Monitor disconnected';
   viewDetail.textContent = 'The last received character state may be stale.';
   sceneMessage.hidden = false;
+  offline.hidden = false;
+  monitorContent.hidden = true;
+  offlineTitle.textContent = 'Monitor disconnected';
+  offlineDetail.textContent = 'Trying to reconnect to the monitor…';
 };
 stream.onmessage = (message: MessageEvent<string>) => {
   let ok = false;
