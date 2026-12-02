@@ -4,7 +4,13 @@ import { readFile } from 'node:fs/promises';
  * The only scripts a viewer can choose: committed samples in `scripts/`, listed here by name.
  * Anything not in this list is refused, so there is no way to upload or point at other code.
  */
-export const scriptNames = Object.freeze(['idle.mjs', 'walk.mjs', 'walk-loop.mjs', 'tree.mjs']);
+export const scriptNames = Object.freeze([
+  'idle.mjs',
+  'walk.mjs',
+  'walk-loop.mjs',
+  'tree.mjs',
+  'harass-hans.mjs',
+]);
 
 /** Loads one sample script's code and its source text, or refuses an unknown name. */
 export async function loadSampleScript(name) {

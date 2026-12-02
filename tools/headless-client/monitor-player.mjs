@@ -48,6 +48,8 @@ export function monitorPlayer(player, notify) {
     messages: (after) => player.messages(after),
     npcs: () => player.npcs(),
     groundItems: () => player.groundItems(),
+    interfaces: () => player.interfaces(),
+    dialogue: () => player.dialogue(),
     ...(player.nearbyLocations && {
       nearbyLocations: (...args) => player.nearbyLocations(...args),
     }),
@@ -73,6 +75,20 @@ export function monitorPlayer(player, notify) {
         });
         return outcome;
       },
+    }),
+    ...(player.interactNpc && {
+      interactNpc: (target, option, signal) =>
+        observeDialogueAction(notify, 'npc-option', { option, npc: target?.index }, () =>
+          player.interactNpc(target, option, signal),
+        ),
+      continueDialogue: (signal) =>
+        observeDialogueAction(notify, 'dialogue-continue', {}, () =>
+          player.continueDialogue(signal),
+        ),
+      chooseDialogue: (number, signal) =>
+        observeDialogueAction(notify, 'dialogue-choice', { choice: number }, () =>
+          player.chooseDialogue(number, signal),
+        ),
     }),
     ...(player.interact && {
       interact: async (location, option, signal) => {
@@ -102,4 +118,22 @@ export function monitorPlayer(player, notify) {
       },
     }),
   });
+}
+
+/** Publishes a script's NPC or dialogue request and its observed outcome to the monitor. */
+async function observeDialogueAction(notify, name, details, perform) {
+  notify('event', { type: 'interaction', source: 'script', name: `${name}-request`, details });
+  const outcome = await perform();
+  notify('event', {
+    type: 'interaction',
+    source: 'script',
+    name: `${name}-outcome`,
+    details: {
+      status: outcome.status,
+      reason: outcome.reason,
+      requestSent: outcome.requestSent,
+    },
+    level: outcome.status === 'completed' ? 'success' : 'warning',
+  });
+  return outcome;
 }

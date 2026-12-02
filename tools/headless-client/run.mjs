@@ -17,6 +17,7 @@ export async function runFormalClient({
   walk = false,
   walkLoop = false,
   tree = false,
+  harassHans = false,
   env = process.env,
   services = {},
 } = {}) {
@@ -25,21 +26,24 @@ export async function runFormalClient({
   const connect = services.connect ?? net.createConnection;
   const makeTransport = services.makeTransport ?? createHostTransport;
   const openSession = services.openSession ?? openHostSession;
-  if ([walk, walkLoop, tree].filter(Boolean).length > 1) throw new Error('CONFLICTING_SCRIPTS');
-  const scriptFile = tree
-    ? 'tree.mjs'
-    : walkLoop
-      ? 'walk-loop.mjs'
-      : walk
-        ? 'walk.mjs'
-        : 'idle.mjs';
+  if ([walk, walkLoop, tree, harassHans].filter(Boolean).length > 1)
+    throw new Error('CONFLICTING_SCRIPTS');
+  const scriptFile = harassHans
+    ? 'harass-hans.mjs'
+    : tree
+      ? 'tree.mjs'
+      : walkLoop
+        ? 'walk-loop.mjs'
+        : walk
+          ? 'walk.mjs'
+          : 'idle.mjs';
   // A test may supply the script's code; real runs only ever load the fixed sample scripts.
   const loadScript = services.runScript
     ? async () => ({ run: services.runScript, source: '// supplied by the test\n' })
     : loadSampleScript;
   // With the monitor on, a viewer may switch to a script that walks or interacts, so those
   // capabilities are prepared up front; a script still only acts if its code calls them.
-  const capable = walk || walkLoop || tree || monitorEnabled;
+  const capable = walk || walkLoop || tree || harassHans || monitorEnabled;
   const suppliedAccount = env.RUNEHIVE_EXPERIMENT_ACCOUNT;
   const suppliedPassword = env.RUNEHIVE_EXPERIMENT_PASSWORD;
   if (!suppliedAccount && suppliedPassword) throw new Error('RUNEHIVE_EXPERIMENT_ACCOUNT_REQUIRED');
@@ -118,6 +122,11 @@ export async function runFormalClient({
               console.error('Character Monitor replay unavailable; bot continues.');
             }
           }
+          const assetSource =
+            services.assetSource ??
+            (
+              await import('../headless-experiment/client-assets-source.mjs')
+            ).createClientAssetSource(gameHost);
           const result = await openSession(
             transport,
             {
@@ -131,13 +140,8 @@ export async function runFormalClient({
             capable
               ? {
                   interaction: tree || monitorEnabled,
-                  walking: {
-                    source:
-                      services.assetSource ??
-                      (
-                        await import('../headless-experiment/client-assets-source.mjs')
-                      ).createClientAssetSource(gameHost),
-                  },
+                  walking: { source: assetSource },
+                  dialogue: { source: assetSource },
                 }
               : undefined,
           );
@@ -227,8 +231,8 @@ export async function runFormalClient({
               });
             });
           }
-          const labelled = labelledPlayer(session.player, labels);
-          const observedPlayer = monitor ? monitorPlayer(labelled, notify) : labelled;
+          const monitored = monitor ? monitorPlayer(session.player, notify) : session.player;
+          const observedPlayer = labelledPlayer(monitored, labels);
           let grantBusy = false;
           /** Runs one dev grant at a time and never attributes observed inventory to the request. */
           async function grant(source, item, count) {

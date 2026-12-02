@@ -12,7 +12,7 @@ const limit = 8 * 1024 * 1024;
 /** Transport and decompression capabilities controlled by the host, not a script. */
 export type ClientAssetSource = Readonly<{
   archive: (
-    name: 'config' | 'versionlist',
+    name: 'config' | 'versionlist' | 'interface',
     signedCrc: number,
     signal: AbortSignal,
   ) => Promise<Uint8Array>;

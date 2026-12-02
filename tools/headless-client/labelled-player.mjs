@@ -38,6 +38,30 @@ export function labelledPlayer(player, labels) {
         }),
       };
     },
+    dialogue: () => {
+      const view = player.dialogue();
+      const speaker = view.page?.speaker;
+      if (speaker?.kind !== 'npc') return view;
+      const named = labels.ready() ? labels.npc(speaker.npcType) : null;
+      return {
+        ...view,
+        page: { ...view.page, speaker: { ...speaker, name: named?.name ?? null } },
+      };
+    },
+    ...(player.interactNpc && {
+      /** Talks to an NPC by the option the client labels `Talk-to`; refuses if it has none. */
+      talkTo: (npc, signal) => {
+        const option = npc?.options?.find((entry) => entry.label.toLowerCase() === 'talk-to');
+        if (!option)
+          return Promise.resolve({
+            status: 'unknown',
+            reason: 'option-unavailable',
+            requestSent: false,
+            page: player.dialogue().page,
+          });
+        return player.interactNpc({ index: npc.index, type: npc.type }, option.number, signal);
+      },
+    }),
     inventory: () => {
       const view = player.inventory();
       const ready = labels.ready();

@@ -76,7 +76,12 @@ export function createInventoryLabels({ load }) {
       let label;
       try {
         const definition = decodeNpcDefinition(npcs.index, npcs.data, id);
-        label = { name: definition.name, options: definition.options.filter(Boolean) };
+        label = {
+          name: definition.name,
+          options: definition.options.flatMap((text, index) =>
+            text ? [{ number: index + 1, label: text }] : [],
+          ),
+        };
       } catch {
         label = null;
       }

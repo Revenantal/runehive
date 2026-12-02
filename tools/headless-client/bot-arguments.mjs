@@ -1,6 +1,6 @@
 /** Parses the trusted bot script selection without starting a game session. */
 export function parseBotArguments(args) {
-  const scripts = ['--idle', '--walk', '--walk-loop', '--tree'];
+  const scripts = ['--idle', '--walk', '--walk-loop', '--tree', '--harass-hans'];
   if (
     args.some(
       (arg) =>
@@ -19,5 +19,6 @@ export function parseBotArguments(args) {
     walk: args.includes('--walk'),
     walkLoop: args.includes('--walk-loop') || !scripts.some((arg) => args.includes(arg)),
     tree: args.includes('--tree'),
+    harassHans: args.includes('--harass-hans'),
   };
 }

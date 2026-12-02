@@ -8,7 +8,9 @@ import { encodeLocationOption } from '../protocol/interaction.ts';
 import type { LocationOption } from '../protocol/interaction.ts';
 import { encodeHumanPacket } from '../protocol/human-input.ts';
 import type { HumanInputPacket } from '../protocol/human-input.ts';
+import type { OpcodeCipher } from '../protocol/packet-stream.ts';
 import { encodeWalk } from '../protocol/walk.ts';
+import type { InterfaceTracker } from '../state/interfaces.ts';
 import type { GameEvidence } from '../state/evidence.ts';
 import type { GroundItemsView } from '../state/ground-items.ts';
 import type { NpcsView } from '../state/npcs.ts';
@@ -74,6 +76,29 @@ export class ClientSession {
   /** Returns an observed position, not a guessed initial coordinate. */
   position(): PositionObservation {
     return this.observations.snapshot();
+  }
+
+  /** The interface and dialogue tracker, for host-side wiring only. */
+  get interfaceState(): InterfaceTracker {
+    return this.observations.interfaceState;
+  }
+
+  /** Writes one validated intent packet without overlapping other cipher-dependent writes. */
+  async sendIntent(
+    build: (cipher: OpcodeCipher) => Uint8Array,
+    signal: AbortSignal,
+  ): Promise<void> {
+    if (this.closed || this.loggingOut || signal.aborted) throw new Error('SESSION_CLOSED');
+    if (this.writing) throw new Error('SESSION_WRITE_IN_PROGRESS');
+    this.writing = true;
+    try {
+      await this.transport.write(build(this.outgoing), signal);
+    } catch (error) {
+      this.close();
+      throw error;
+    } finally {
+      this.writing = false;
+    }
   }
 
   /** Returns ground items in the zones the server keeps in sync, with freshness. */

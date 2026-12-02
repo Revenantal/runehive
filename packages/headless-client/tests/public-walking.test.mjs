@@ -61,7 +61,9 @@ test('a granted walk is unsent until assets are prepared from a known position',
   const { session } = result;
   const loginWrites = socket.writes;
   assert.deepEqual(Object.keys(session.player).sort(), [
+    'dialogue',
     'groundItems',
+    'interfaces',
     'inventory',
     'messages',
     'npcs',
@@ -104,8 +106,10 @@ test('interaction needs both the walking and interaction grants', async () => {
   assert.equal(interactionOnly.session.player.interact, undefined);
   const both = await open({ walking: { source }, interaction: true });
   assert.deepEqual(Object.keys(both.session.player).sort(), [
+    'dialogue',
     'groundItems',
     'interact',
+    'interfaces',
     'inventory',
     'messages',
     'nearbyLocations',
@@ -120,4 +124,34 @@ test('interaction needs both the walking and interaction grants', async () => {
     [refused.reason, refused.requestSent],
     ['location-or-option-unavailable', false],
   );
+});
+
+test('NPC and dialogue actions need the dialogue grant, and its definitions load in the background', async () => {
+  const requested = [];
+  const dialogueSource = {
+    ...source,
+    async archive(name) {
+      requested.push(name);
+      throw new Error('synthetic failure');
+    },
+  };
+  const none = await openHostSession(transport(), inputs, new AbortController().signal);
+  assert.equal(none.session.player.interactNpc, undefined);
+  assert.equal(none.session.player.continueDialogue, undefined);
+  assert.equal(none.session.player.chooseDialogue, undefined);
+  assert.deepEqual(none.session.player.dialogue(), { status: 'unknown', page: null });
+  assert.equal(none.session.player.interfaces().status, 'unknown');
+  const granted = await openHostSession(transport(), inputs, new AbortController().signal, {
+    dialogue: { source: dialogueSource },
+  });
+  for (const name of ['interactNpc', 'continueDialogue', 'chooseDialogue'])
+    assert.equal(typeof granted.session.player[name], 'function');
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(requested, ['interface']);
+  // The failed load leaves dialogue unknown and the actions refuse without sending.
+  assert.equal(granted.session.player.dialogue().status, 'unknown');
+  const refused = await granted.session.player.continueDialogue(new AbortController().signal);
+  assert.deepEqual([refused.reason, refused.requestSent], ['dialogue-unavailable', false]);
+  granted.session.close();
+  none.session.close();
 });

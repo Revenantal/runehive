@@ -6,6 +6,7 @@ import { SERVER_PACKETS } from '../protocol/server-packets.ts';
 import { GameEvidence } from '../state/evidence.ts';
 import { GroundItemTracker } from '../state/ground-items.ts';
 import type { GroundItemsView } from '../state/ground-items.ts';
+import { InterfaceTracker } from '../state/interfaces.ts';
 import { NpcTracker } from '../state/npcs.ts';
 import type { NpcsView } from '../state/npcs.ts';
 import { PositionTracker } from '../state/position.ts';
@@ -20,6 +21,7 @@ export class SessionObservations {
   readonly evidence = new GameEvidence();
   private readonly npcTracker = new NpcTracker();
   private readonly groundTracker = new GroundItemTracker();
+  readonly interfaceState = new InterfaceTracker();
   private failure: string | null = null;
   private readonly onUpdate: () => void;
 
@@ -39,6 +41,7 @@ export class SessionObservations {
       for (const packet of packets) {
         this.scene.onPacket(packet.name);
         this.evidence.apply(packet);
+        this.interfaceState.apply(packet);
         if (packet.name === 'REBUILD_NORMAL') this.position.rebuild(packet.payload);
         else if (packet.name === 'PLAYER_INFO') this.position.update(packet.payload);
         else if (packet.name === 'NPC_INFO') {
@@ -56,6 +59,7 @@ export class SessionObservations {
         this.evidence.invalidate();
         this.npcTracker.invalidate();
         this.groundTracker.invalidate();
+        this.interfaceState.invalidate();
         this.scene.disconnect();
         this.journal.disconnect();
         this.onUpdate();
@@ -66,6 +70,7 @@ export class SessionObservations {
       this.evidence.invalidate();
       this.npcTracker.invalidate();
       this.groundTracker.invalidate();
+      this.interfaceState.invalidate();
       this.scene.disconnect();
       this.journal.disconnect();
       this.onUpdate();
@@ -89,6 +94,7 @@ export class SessionObservations {
     this.evidence.invalidate();
     this.npcTracker.invalidate();
     this.groundTracker.invalidate();
+    this.interfaceState.invalidate();
     this.scene.disconnect();
     this.journal.disconnect();
     this.onUpdate();

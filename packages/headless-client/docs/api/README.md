@@ -21,6 +21,8 @@
 - [`session.player.messages(after?)`](messages.md) — read the game messages the server sent, in order, with a gap flag.
 - [`session.player.npcs()`](npcs.md) — read the NPCs the server reports in view, with type, tile and the client's name and options.
 - [`session.player.groundItems()`](ground-items.md) — read the item stacks on the ground in the zones the server keeps in sync, with the client's names.
+- [`session.player.dialogue()` and `session.player.interfaces()`](dialogue.md) — read the open chat page (speaker, lines, options) and which interfaces are open.
+- [`session.player.interactNpc`, `continueDialogue`, `chooseDialogue`](interact-npc.md) — talk to an NPC and answer a page; present only when the host grants `dialogue`.
 
 - [`session.player.walkTo(destination, signal)`](walk-to.md) — one short same-region walk; present only when the host grants walking.
 

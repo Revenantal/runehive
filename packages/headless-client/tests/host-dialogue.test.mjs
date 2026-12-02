@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { decodeInterfaceComponents } from '../src/interface/components.ts';
+import { HostDialogue } from '../src/session/host-dialogue.ts';
+import { InterfaceTracker } from '../src/state/interfaces.ts';
+import { archive, label, layer } from './interface-fixture.mjs';
+
+const packet = (name, bytes) => ({ name, payload: Uint8Array.from(bytes) });
+const open = (id) => packet('IF_OPENCHAT', [id >> 8, id & 255]);
+const say = (id, value) =>
+  packet('IF_SETTEXT', [id >> 8, id & 255, ...Buffer.from(`${value}\n`, 'latin1')]);
+
+function setup({ unresolved = false, npcs } = {}) {
+  const tracker = new InterfaceTracker();
+  tracker.setComponents(
+    decodeInterfaceComponents(
+      archive(
+        layer(100, [101, 104]),
+        label(101),
+        label(104, 6),
+        layer(200, [201, 202, 203]),
+        label(201),
+        label(202, 1),
+        label(203, 1),
+      ),
+    ),
+  );
+  tracker.apply(packet('IF_SETTAB', [0, 1, 0]));
+  const sent = [];
+  let onSend = () => {};
+  const view = npcs ?? { status: 'known', npcs: [{ index: 9, type: 5, tile: null }] };
+  const actions = new HostDialogue(
+    {
+      npcs: () => view,
+      hasUnresolvedMovement: () => unresolved,
+      send: async (build) => {
+        sent.push([...build({ nextInt: 0 })]);
+        onSend();
+      },
+    },
+    tracker,
+  );
+  return { tracker, actions, sent, whenSent: (fn) => (onSend = fn) };
+}
+const forever = () => new AbortController().signal;
+const soon = () => AbortSignal.timeout(300);
+
+test('sends one option for an NPC in view and completes when a dialogue page opens', async () => {
+  const { tracker, actions, sent, whenSent } = setup();
+  whenSent(() => setTimeout(() => (tracker.apply(say(101, 'Hi.')), tracker.apply(open(100))), 30));
+  const outcome = await actions.interactNpc({ index: 9, type: 5 }, 1, forever());
+  assert.deepEqual(sent, [[236, 0, 9]]);
+  assert.equal(outcome.status, 'completed');
+  assert.equal(outcome.reason, 'dialogue-opened');
+  assert.deepEqual(outcome.page?.lines, ['Hi.']);
+});
+
+test('refuses without sending when the NPC, option or state is not usable', async () => {
+  const { actions, sent } = setup();
+  const reasons = [
+    (await actions.interactNpc({ index: 9, type: 6 }, 1, forever())).reason,
+    (await actions.interactNpc({ index: 8, type: 5 }, 1, forever())).reason,
+    (await actions.interactNpc(null, 1, forever())).reason,
+    (await actions.interactNpc({ index: 9, type: 5 }, 6, forever())).reason,
+    (await actions.interactNpc({ index: 9, type: 5 }, 0, forever())).reason,
+    (await actions.interactNpc({ index: 9, type: 5 }, 1, AbortSignal.abort())).reason,
+  ];
+  assert.deepEqual(reasons, [
+    'npc-unavailable',
+    'npc-unavailable',
+    'npc-unavailable',
+    'option-unavailable',
+    'option-unavailable',
+    'cancelled',
+  ]);
+  assert.equal(
+    (await setup({ unresolved: true }).actions.interactNpc({ index: 9, type: 5 }, 1, forever()))
+      .reason,
+    'movement-unresolved',
+  );
+  const unknown = setup({ npcs: { status: 'unknown', npcs: [] } });
+  assert.equal(
+    (await unknown.actions.interactNpc({ index: 9, type: 5 }, 1, forever())).reason,
+    'npcs-unavailable',
+  );
+  assert.deepEqual(sent, []);
+});
+
+test('stays unknown, never completed, when no dialogue opens before the deadline', async () => {
+  const { actions, sent } = setup();
+  const outcome = await actions.interactNpc({ index: 9, type: 5 }, 1, soon());
+  assert.equal(outcome.status, 'unknown');
+  assert.equal(outcome.reason, 'no-response-observed');
+  assert.equal(outcome.requestSent, true);
+  assert.equal(sent.length, 1);
+});
+
+test('continues once per page and completes when the page changes or closes', async () => {
+  const { tracker, actions, sent, whenSent } = setup();
+  assert.equal((await actions.continueDialogue(forever())).reason, 'continue-unavailable');
+  tracker.apply(open(100));
+  whenSent(() => setTimeout(() => tracker.apply(open(100)), 30));
+  const next = await actions.continueDialogue(forever());
+  assert.deepEqual(sent, [[72, 0, 104]]);
+  assert.equal(next.reason, 'dialogue-advanced');
+  whenSent(() => setTimeout(() => tracker.apply(packet('IF_CLOSE', [])), 30));
+  const closed = await actions.continueDialogue(forever());
+  assert.equal(closed.reason, 'dialogue-closed');
+  assert.equal(closed.page, null);
+  assert.equal(sent.length, 2);
+});
+
+test('a second continue on the same page is refused after the first was sent', async () => {
+  const { tracker, actions, sent } = setup();
+  tracker.apply(open(100));
+  const first = await actions.continueDialogue(soon());
+  assert.equal(first.status, 'unknown');
+  const second = await actions.continueDialogue(soon());
+  assert.equal(second.reason, 'continue-unavailable');
+  assert.equal(sent.length, 1);
+});
+
+test('chooses an option once per page by its number', async () => {
+  const { tracker, actions, sent, whenSent } = setup();
+  tracker.apply(say(201, 'Pick'));
+  tracker.apply(say(202, 'Yes'));
+  tracker.apply(say(203, 'No'));
+  tracker.apply(open(200));
+  assert.equal((await actions.chooseDialogue(3, forever())).reason, 'choice-unavailable');
+  whenSent(() => setTimeout(() => tracker.apply(packet('IF_CLOSE', [])), 30));
+  const outcome = await actions.chooseDialogue(2, forever());
+  assert.deepEqual(sent, [[9, 0, 203]]);
+  assert.equal(outcome.status, 'completed');
+  tracker.apply(say(202, 'Yes'));
+  tracker.apply(say(203, 'No'));
+  tracker.apply(open(200));
+  whenSent(() => {});
+  const again = await actions.chooseDialogue(1, soon());
+  assert.equal(again.status, 'unknown');
+  assert.equal(again.requestSent, true);
+  assert.equal((await actions.chooseDialogue(1, soon())).reason, 'choice-already-sent');
+});
+
+test('a person acting during a request leaves it unknown', async () => {
+  const { actions, whenSent } = setup();
+  whenSent(() => setTimeout(() => actions.noteHumanInput(), 30));
+  const outcome = await actions.interactNpc({ index: 9, type: 5 }, 1, forever());
+  assert.equal(outcome.status, 'unknown');
+  assert.equal(outcome.reason, 'human-input-observed');
+});
+
+test('only one request runs at a time, and a lost session is unknown', async () => {
+  const { tracker, actions } = setup();
+  const first = actions.interactNpc({ index: 9, type: 5 }, 1, forever());
+  const second = await actions.interactNpc({ index: 9, type: 5 }, 1, forever());
+  assert.equal(second.reason, 'action-in-progress');
+  tracker.invalidate();
+  assert.equal((await first).reason, 'session-lost');
+});

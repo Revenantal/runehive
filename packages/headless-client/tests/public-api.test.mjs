@@ -48,6 +48,8 @@ test('separates read-only player capabilities from host lifecycle and credential
     'skills',
     'npcs',
     'groundItems',
+    'interfaces',
+    'dialogue',
     'messages',
   ]);
   assert.deepEqual(session.player.position(), { status: 'unknown' });

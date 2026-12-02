@@ -39,7 +39,7 @@ test('adds name and options to observed NPCs only once definitions are loaded', 
   });
   const ready = labelledPlayer(npcPlayer, {
     ready: () => true,
-    npc: (type) => ({ name: `type ${type}`, options: ['Talk-to'] }),
+    npc: (type) => ({ name: `type ${type}`, options: [{ number: 1, label: 'Talk-to' }] }),
   }).npcs();
   assert.equal(ready.names, 'ready');
   assert.deepEqual(ready.npcs[0], {
@@ -47,7 +47,7 @@ test('adds name and options to observed NPCs only once definitions are loaded', 
     type: 7,
     tile: null,
     name: 'type 7',
-    options: ['Talk-to'],
+    options: [{ number: 1, label: 'Talk-to' }],
   });
   const notReady = labelledPlayer(npcPlayer, {
     ready: () => false,
@@ -79,4 +79,50 @@ test('names ground items only once definitions are loaded', () => {
   }).groundItems();
   assert.equal(notReady.names, 'unavailable');
   assert.equal(notReady.items[0].name, null);
+});
+
+test('talkTo uses the option the client labels Talk-to and refuses an NPC without one', async () => {
+  const calls = [];
+  const base = Object.freeze({
+    dialogue: () => ({ status: 'known', page: null }),
+    interactNpc: async (target, option) => (calls.push([target, option]), { status: 'completed' }),
+  });
+  const wrapped = labelledPlayer(base, { ready: () => true });
+  const outcome = await wrapped.talkTo(
+    {
+      index: 4,
+      type: 7,
+      options: [
+        { number: 2, label: 'Attack' },
+        { number: 3, label: 'Talk-to' },
+      ],
+    },
+    new AbortController().signal,
+  );
+  assert.equal(outcome.status, 'completed');
+  assert.deepEqual(calls, [[{ index: 4, type: 7 }, 3]]);
+  const refused = await wrapped.talkTo(
+    { index: 5, type: 8, options: [{ number: 1, label: 'Attack' }] },
+    new AbortController().signal,
+  );
+  assert.equal(refused.reason, 'option-unavailable');
+  assert.equal(refused.requestSent, false);
+  assert.equal(calls.length, 1);
+  assert.equal(
+    labelledPlayer(Object.freeze({ dialogue: base.dialogue }), { ready: () => true }).talkTo,
+    undefined,
+  );
+});
+
+test('names the NPC speaking a dialogue page, only when definitions are loaded', () => {
+  const page = { page: 1, speaker: { kind: 'npc', npcType: 7 }, lines: [] };
+  const base = Object.freeze({ dialogue: () => ({ status: 'known', page }) });
+  const named = labelledPlayer(base, {
+    ready: () => true,
+    npc: () => ({ name: 'Hans', options: [] }),
+  });
+  assert.equal(named.dialogue().page.speaker.name, 'Hans');
+  const unnamed = labelledPlayer(base, { ready: () => false, npc: () => assert.fail('no lookup') });
+  assert.equal(unnamed.dialogue().page.speaker.name, null);
+  assert.equal(page.speaker.name, undefined);
 });

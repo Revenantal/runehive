@@ -13,6 +13,10 @@ import { validateHumanPacket } from './protocol/human-input.ts';
 import type { HumanInputPacket } from './protocol/human-input.ts';
 import type { EvidenceEvent } from './state/evidence.ts';
 import { BACKPACK_COMPONENT, WORN_COMPONENT } from './state/evidence.ts';
+import { loadInterfaceComponents } from './interface/components.ts';
+import { HostDialogue } from './session/host-dialogue.ts';
+import type { DialogueOutcome, NpcTarget } from './session/host-dialogue.ts';
+import type { DialogueView, InterfacesView } from './state/interfaces.ts';
 import type { GroundItemsView } from './state/ground-items.ts';
 import type { NpcsView } from './state/npcs.ts';
 import type { ContainerView, MessagesView, SkillsView } from './state/evidence.ts';
@@ -31,6 +35,11 @@ export type HostSessionOptions = Readonly<{
   walking?: Readonly<{ source: ClientAssetSource }>;
   /** Also grants nearby-location listing and one-at-a-time interaction; requires `walking`. */
   interaction?: boolean;
+  /**
+   * Grants NPC options and dialogue answers. The interface definitions load in the background
+   * from this source; until they load, `dialogue()` is `unknown` and the actions are refused.
+   */
+  dialogue?: Readonly<{ source: ClientAssetSource }>;
 }>;
 export type {
   InteractionEvidence,
@@ -53,6 +62,20 @@ export type PlayerView = Readonly<{
   npcs: () => NpcsView;
   /** Items lying on the ground in the zones the server keeps in sync with the character. */
   groundItems: () => GroundItemsView;
+  /** Which interfaces the server has open (main, side, chat, overlay). */
+  interfaces: () => InterfacesView;
+  /** The open dialogue page: speaker, lines, whether it can continue, and any options. */
+  dialogue: () => DialogueView;
+  /** Sends one numbered option for an NPC in view; completes when a dialogue page opens. */
+  interactNpc?: (
+    target: NpcTarget,
+    option: number,
+    signal: AbortSignal,
+  ) => Promise<DialogueOutcome>;
+  /** Presses the open page's continue button; completes when the page changes. */
+  continueDialogue?: (signal: AbortSignal) => Promise<DialogueOutcome>;
+  /** Presses option `number` (from 1) on the open page; completes when the page changes. */
+  chooseDialogue?: (number: number, signal: AbortSignal) => Promise<DialogueOutcome>;
   walkTo?: (destination: Tile, signal: AbortSignal) => Promise<WalkOutcome>;
   nearbyLocations?: () => NearbyLocations;
   interact?: (
@@ -85,6 +108,15 @@ export type HostLoginResult =
   | Readonly<{ status: 'rejected'; code: number }>
   | Readonly<{ status: 'elevated-permission' }>;
 export type { HumanInputPacket } from './protocol/human-input.ts';
+export type { DialogueOutcome, NpcTarget } from './session/host-dialogue.ts';
+export type {
+  DialogueChoice,
+  DialoguePage,
+  DialogueSpeaker,
+  DialogueView,
+  InterfacesView,
+  OpenInterfaces,
+} from './state/interfaces.ts';
 export type { GroundItemsView, ObservedGroundItem } from './state/ground-items.ts';
 export type { NpcsView, ObservedNpc } from './state/npcs.ts';
 export type {
@@ -139,7 +171,32 @@ export async function openHostSession(
               internal.sendInteraction(start, waypoints, request, deadline),
           })
         : null;
-    internal.onHumanInput(() => interaction?.noteHumanInput());
+    const dialogue = options.dialogue
+      ? new HostDialogue(
+          {
+            npcs: () => internal.npcs(),
+            hasUnresolvedMovement: () => internal.hasUnresolvedMovement(),
+            send: (build, deadline) => internal.sendIntent(build, deadline),
+          },
+          internal.interfaceState,
+        )
+      : null;
+    const loading = new AbortController();
+    if (options.dialogue) {
+      // Definitions load in the background; failure only leaves dialogue unknown.
+      loadInterfaceComponents(
+        options.dialogue.source,
+        inputs.checksums,
+        AbortSignal.any([loading.signal, AbortSignal.timeout(60000)]),
+      ).then(
+        (components) => internal.interfaceState.setComponents(components),
+        () => undefined,
+      );
+    }
+    internal.onHumanInput(() => {
+      interaction?.noteHumanInput();
+      dialogue?.noteHumanInput();
+    });
     const player: PlayerView = Object.freeze({
       position: () => internal.position(),
       inventory: () => ({
@@ -149,6 +206,17 @@ export async function openHostSession(
       skills: () => internal.evidence.skills(),
       npcs: () => internal.npcs(),
       groundItems: () => internal.groundItems(),
+      interfaces: () => internal.interfaceState.interfaces(),
+      dialogue: () => internal.interfaceState.dialogue(),
+      ...(dialogue
+        ? {
+            interactNpc: (target: NpcTarget, option: number, deadline: AbortSignal) =>
+              dialogue.interactNpc(target, option, deadline),
+            continueDialogue: (deadline: AbortSignal) => dialogue.continueDialogue(deadline),
+            chooseDialogue: (number: number, deadline: AbortSignal) =>
+              dialogue.chooseDialogue(number, deadline),
+          }
+        : {}),
       messages: (after?: number) =>
         internal.evidence.messages(
           typeof after === 'number' && Number.isSafeInteger(after) && after > 0 ? after : 0,
@@ -197,7 +265,10 @@ export async function openHostSession(
         evidenceMark = internal.evidence.mark();
         return events;
       },
-      close: () => internal.close(),
+      close: () => {
+        loading.abort();
+        internal.close();
+      },
     });
     return { status: 'accepted', session };
   } catch {
