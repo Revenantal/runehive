@@ -1,5 +1,7 @@
 import { fork } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promptPassword } from './password-prompt.mjs';
@@ -55,7 +57,12 @@ export async function runBotServiceCommand(
     output.write(`${usage}\n`);
     return 0;
   }
-  const stateDirectory = path.join(root, '.runehive');
+  // Unix sockets are unsupported on some mounted workspace filesystems (e.g. virtiofs),
+  // so the private endpoint lives in a per-user, per-checkout directory under the runtime/temp dir.
+  const stateDirectory = path.join(
+    process.env.XDG_RUNTIME_DIR || os.tmpdir(),
+    `runehive-${process.getuid?.() ?? 'user'}-${createHash('sha256').update(path.resolve(root)).digest('hex').slice(0, 8)}`,
+  );
   const socketPath = path.join(stateDirectory, 'bot-service', 'control.sock');
   try {
     if (args[0] === 'start') {
