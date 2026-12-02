@@ -1,0 +1,98 @@
+// Runs inside the sealed wall. It has no credentials, session or network; it only exchanges
+// plain JSON lines with the host over stdio. See docs/decisions/0018.
+const scriptPath = process.argv[2];
+const controller = new AbortController();
+let views = {};
+let nextId = 1;
+const pending = new Map();
+
+/** Sends one JSON line to the host. */
+function send(message) {
+  process.stdout.write(`${JSON.stringify(message)}\n`);
+}
+
+/** Returns a copy of a cached view so a script cannot change shared state. */
+const copy = (value) => (value === undefined ? undefined : structuredClone(value));
+
+/** Filters a cached log view like the host's `messages(after)` / `publicChat(after)`. */
+function logView(name, after) {
+  const view = views[name];
+  if (!view) return { status: 'unknown', messages: [], missed: false };
+  const since = Number.isSafeInteger(after) && after > 0 ? after : 0;
+  const first = view.messages[0];
+  return {
+    status: view.status,
+    messages: copy(view.messages.filter((item) => item.seq > since)),
+    missed: since === 0 ? view.missed : first !== undefined && first.seq > since + 1,
+  };
+}
+
+/** Sends an action request to the host and resolves with its validated outcome. */
+function call(method, args) {
+  const id = nextId++;
+  return new Promise((resolve, reject) => {
+    pending.set(id, { resolve, reject });
+    send({ t: 'call', id, method, args });
+  });
+}
+
+/** Builds the script-facing player from the host's announcement. */
+function buildPlayer(init) {
+  const player = {};
+  for (const name of init.names) player[name] = () => copy(views[name]);
+  for (const name of ['messages', 'publicChat']) player[name] = (after) => logView(name, after);
+  for (const name of init.actions)
+    player[name] = (...args) =>
+      call(
+        name,
+        args.filter((arg) => !(arg instanceof AbortSignal)),
+      );
+  return Object.freeze(player);
+}
+
+/** Handles one host message. */
+async function handle(message) {
+  if (message.t === 'view') views = message.views;
+  else if (message.t === 'abort') controller.abort();
+  else if (message.t === 'resp') {
+    const entry = pending.get(message.id);
+    if (!entry) return;
+    pending.delete(message.id);
+    if (message.ok) entry.resolve(message.value);
+    else entry.reject(new Error(String(message.error ?? 'REQUEST_FAILED')));
+  } else if (message.t === 'init') {
+    views = message.snapshot;
+    const player = buildPlayer(message);
+    try {
+      const module = await import(scriptPath);
+      if (typeof module.run !== 'function') throw new Error('INVALID_SCRIPT');
+      await module.run(player, controller.signal);
+      send({ t: 'done', ok: true });
+    } catch (error) {
+      send({
+        t: 'done',
+        ok: false,
+        reason: String(error?.message ?? 'SCRIPT_FAILED').slice(0, 100),
+      });
+    }
+    process.exit(0);
+  }
+}
+
+let buffer = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => {
+  buffer += chunk;
+  if (buffer.length > 8 * 1024 * 1024) process.exit(3);
+  let end;
+  while ((end = buffer.indexOf('\n')) >= 0) {
+    const line = buffer.slice(0, end);
+    buffer = buffer.slice(end + 1);
+    try {
+      void handle(JSON.parse(line));
+    } catch {
+      process.exit(4);
+    }
+  }
+});
+process.stdin.on('end', () => process.exit(5));

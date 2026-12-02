@@ -41,7 +41,7 @@ builds:
 | [Explore the headless client](../plans/headless-client-discovery.md) | Done |
 | [Revise the headless Character Monitor](../plans/headless-monitor-revision.md) | In progress |
 | [Build a multi-bot service and shared monitor](../plans/multi-bot-service.md) | In progress |
-| [Build the sealed script execution wall](../plans/sealed-script-execution.md) | In design |
+| [Build the sealed script execution wall](../plans/sealed-script-execution.md) | In progress |
 <!-- status:end -->
 
 ## Goal

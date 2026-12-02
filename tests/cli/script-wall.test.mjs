@@ -1,0 +1,172 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import net from 'node:net';
+import { runSealedScript, wallSelfCheck, wallSupported } from '../../tools/script-wall/wall.mjs';
+import { run as walkLoop } from '../../tools/headless-client/scripts/walk-loop.mjs';
+
+const supported = wallSupported();
+const skip = supported.ok ? false : `sealed wall unavailable: ${supported.reason}`;
+
+/** A host player with the same shape as the real capability view. */
+function fakePlayer(log = []) {
+  return {
+    position: () => ({ status: 'known', tile: { x: 3200, z: 3200, level: 0 } }),
+    messages: () => ({ status: 'known', messages: [{ seq: 1, text: 'a' }], missed: false }),
+    publicChat: () => ({ status: 'known', messages: [], missed: false }),
+    walkTo: async (tile, signal) => {
+      assert.ok(signal instanceof AbortSignal);
+      log.push(tile);
+      return { status: 'completed', reason: 'arrival-observed', requestSent: true };
+    },
+  };
+}
+
+async function script(t, code) {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'rh-wall-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = path.join(directory, 'script.mjs');
+  await writeFile(file, code);
+  return file;
+}
+
+test('the self-check passes and proves a positive control', { skip }, async () => {
+  assert.deepEqual(await wallSelfCheck(), { ok: true });
+});
+
+test('a script uses cached views and typed actions through the wall', { skip }, async (t) => {
+  const log = [];
+  const file = await script(
+    t,
+    `export async function run(player) {
+      const tile = player.position().tile;
+      const first = await player.walkTo({ x: tile.x, z: tile.z + 2, level: 0 });
+      if (first.status !== 'completed' || player.messages(0).messages.length !== 1) throw new Error('bad');
+      if (player.messages(1).messages.length !== 0) throw new Error('after');
+      player.position().tile.x = 1; // a copy: changing it must not matter
+      if (player.position().tile.x !== 3200) throw new Error('shared');
+    }`,
+  );
+  const result = await runSealedScript({
+    scriptPath: file,
+    player: fakePlayer(log),
+    signal: new AbortController().signal,
+  });
+  assert.deepEqual(result, { status: 'finished', reason: 'completed' });
+  assert.deepEqual(log, [{ x: 3200, z: 3202, level: 0 }]);
+});
+
+test('a committed sample runs unchanged and stops on cancellation', { skip }, async () => {
+  assert.equal(typeof walkLoop, 'function');
+  const log = [];
+  const controller = new AbortController();
+  const file = new URL('../../tools/headless-client/scripts/walk-loop.mjs', import.meta.url);
+  const player = fakePlayer(log);
+  const running = runSealedScript({
+    scriptPath: file.pathname,
+    player,
+    signal: controller.signal,
+    limits: { viewIntervalMs: 20 },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  controller.abort();
+  const result = await running;
+  assert.ok(['finished', 'cancelled', 'failed'].includes(result.status));
+  assert.ok(log.length >= 1);
+});
+
+test(
+  'a script cannot reach files, secrets, sockets, processes or the host',
+  { skip },
+  async (t) => {
+    const server = net.createServer((socket) => socket.destroy());
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    t.after(() => server.close());
+    let reached = false;
+    server.on('connection', () => {
+      reached = true;
+    });
+    process.env.RUNEHIVE_WALL_TEST_SECRET = 'do-not-leak';
+    t.after(() => {
+      delete process.env.RUNEHIVE_WALL_TEST_SECRET;
+    });
+    const file = await script(
+      t,
+      `import fs from 'node:fs';
+    import net from 'node:net';
+    import cp from 'node:child_process';
+    export async function run() {
+      const escaped = [];
+      const attempt = async (name, fn) => { try { await fn(); escaped.push(name); } catch {} };
+      await attempt('repo', () => fs.readdirSync(${JSON.stringify(process.cwd())}));
+      await attempt('home', () => fs.readdirSync('/home'));
+      await attempt('write', () => fs.writeFileSync('/escape', 'x'));
+      await attempt('spawn', () => cp.execFileSync('/usr/bin/id'));
+      await attempt('kill', () => process.kill(${process.pid}, 0));
+      await attempt('socket', () => new Promise((resolve, reject) => {
+        const s = net.connect({ host: '127.0.0.1', port: ${server.address().port} }, () => resolve());
+        s.on('error', reject);
+        setTimeout(() => reject(new Error('t')), 800).unref();
+      }));
+      if (process.env.RUNEHIVE_WALL_TEST_SECRET) escaped.push('env');
+      if (escaped.length) throw new Error('escaped:' + escaped.join(','));
+    }`,
+    );
+    const result = await runSealedScript({
+      scriptPath: file,
+      player: fakePlayer(),
+      signal: new AbortController().signal,
+    });
+    assert.deepEqual(result, { status: 'finished', reason: 'completed' });
+    assert.equal(reached, false);
+  },
+);
+
+test(
+  'exhaustion is contained: busy loop, memory, message flood and call flood',
+  { skip },
+  async (t) => {
+    const player = fakePlayer();
+    const run = async (code, limits) =>
+      runSealedScript({
+        scriptPath: await script(t, code),
+        player,
+        signal: new AbortController().signal,
+        limits,
+      });
+    assert.deepEqual(await run('export async function run() { for (;;); }', { deadlineMs: 800 }), {
+      status: 'killed',
+      reason: 'DEADLINE',
+    });
+    const memory = await run(
+      'export async function run() { const keep = []; for (;;) keep.push(new Array(1e6).fill(1)); }',
+      { memoryMb: 48, deadlineMs: 20000 },
+    );
+    assert.equal(memory.status, 'killed');
+    assert.notEqual(memory.reason, 'DEADLINE');
+    assert.deepEqual(
+      await run(
+        `export async function run() { process.stdout.write('x'.repeat(200000)); await new Promise(() => {}); }`,
+        { deadlineMs: 20000 },
+      ),
+      { status: 'killed', reason: 'MESSAGE_TOO_LARGE' },
+    );
+    assert.deepEqual(
+      await run(
+        `export async function run(p) { for (let i = 0; i < 100; i++) p.walkTo({ x: 1, z: 1, level: 0 }); await new Promise(() => {}); }`,
+        { deadlineMs: 20000 },
+      ),
+      { status: 'killed', reason: 'QUOTA_EXCEEDED' },
+    );
+  },
+);
+
+test('refuses to run when the wall is unavailable', async () => {
+  // Without bwrap the host must refuse rather than fall back to an unsealed run.
+  if (supported.ok) return;
+  await assert.rejects(
+    runSealedScript({ scriptPath: import.meta.filename, player: fakePlayer(), signal: undefined }),
+  );
+});

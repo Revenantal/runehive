@@ -72,5 +72,5 @@ Commits, pull requests, and files that carried it out. Fill this in as the work 
 | [Explore the headless client](headless-client-discovery.md) | [M2](../milestones/headless-client.md) | Done | [LostCity and the Headless Client](../system/lostcity-and-headless-client.md) |
 | [Revise the headless Character Monitor](headless-monitor-revision.md) | [M2](../milestones/headless-client.md) | In progress | [Headless client modules](../system/headless-client-modules.md) |
 | [Build a multi-bot service and shared monitor](multi-bot-service.md) | [M2](../milestones/headless-client.md) | In progress | [Headless client modules](../system/headless-client-modules.md), [Agent Runtime](../system/agent-runtime.md) |
-| [Build the sealed script execution wall](sealed-script-execution.md) | [M2](../milestones/headless-client.md) | In design | [Headless client modules](../system/headless-client-modules.md) |
+| [Build the sealed script execution wall](sealed-script-execution.md) | [M2](../milestones/headless-client.md) | In progress | [Headless client modules](../system/headless-client-modules.md) |
 <!-- plans:end -->

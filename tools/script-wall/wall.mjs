@@ -1,0 +1,297 @@
+import { spawn } from 'node:child_process';
+import { accessSync, constants, existsSync, realpathSync } from 'node:fs';
+import net from 'node:net';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const childPath = path.join(here, 'child.mjs');
+const probePath = path.join(here, 'probe.mjs');
+const repoRoot = path.resolve(here, '..', '..');
+
+/** Perception views mirrored into the sealed child; each is plain, copied, read-only data. */
+const viewNames = [
+  'position',
+  'inventory',
+  'skills',
+  'npcs',
+  'groundItems',
+  'interfaces',
+  'mainInterface',
+  'dialogue',
+  'nearbyLocations',
+];
+/** Log views the child filters itself by sequence number. */
+const logNames = ['messages', 'publicChat'];
+/** Typed action requests the host validates and performs. */
+const actionNames = [
+  'walkTo',
+  'interact',
+  'interactNpc',
+  'continueDialogue',
+  'chooseDialogue',
+  'pressMainButton',
+  'interactInventory',
+];
+
+export const defaultLimits = Object.freeze({
+  /** Wall-clock deadline for the whole script. */
+  deadlineMs: 30 * 60 * 1000,
+  /** Old-space cap for the child's JavaScript heap. */
+  memoryMb: 128,
+  /** Action requests allowed per rolling second, and in total. */
+  callsPerSecond: 20,
+  totalCalls: 5000,
+  /** Largest message line accepted from the child. */
+  messageBytes: 64 * 1024,
+  /** Largest view update sent to the child; bigger views are withheld. */
+  viewBytes: 512 * 1024,
+  /** Longest a single action may wait for its outcome. */
+  actionTimeoutMs: 120000,
+  /** View refresh interval. */
+  viewIntervalMs: 100,
+});
+
+/** Builds the bwrap argument list that seals a Node child with read access to only `files`. */
+function sealArguments(files, nodeArguments) {
+  const binds = files.flatMap(([from, to]) => ['--ro-bind', from, to]);
+  return [
+    '--unshare-all',
+    '--die-with-parent',
+    '--clearenv',
+    '--ro-bind',
+    '/usr',
+    '/usr',
+    '--symlink',
+    'usr/lib',
+    '/lib',
+    '--symlink',
+    'usr/lib64',
+    '/lib64',
+    '--symlink',
+    'usr/bin',
+    '/bin',
+    '--proc',
+    '/proc',
+    '--dev',
+    '/dev',
+    '--tmpfs',
+    '/tmp',
+    ...binds,
+    '/usr/bin/node',
+    '--permission',
+    '--allow-fs-read=/wall',
+    '--disallow-code-generation-from-strings',
+    ...nodeArguments,
+  ];
+}
+
+/** Whether the wall's prerequisites exist on this machine. */
+export function wallSupported() {
+  if (process.platform !== 'linux') return { ok: false, reason: 'WALL_REQUIRES_LINUX' };
+  try {
+    accessSync('/usr/bin/bwrap', constants.X_OK);
+    accessSync('/usr/bin/node', constants.X_OK);
+  } catch {
+    return { ok: false, reason: 'WALL_REQUIRES_BWRAP_AND_USR_BIN_NODE' };
+  }
+  return { ok: true };
+}
+
+let checked;
+/**
+ * Proves the wall blocks files, spawning, workers, killing the host, sockets and code generation,
+ * and has an empty environment. Generated scripts must not run unless this passes.
+ */
+export function wallSelfCheck() {
+  checked ??= (async () => {
+    const supported = wallSupported();
+    if (!supported.ok) return supported;
+    const server = net.createServer((socket) => socket.destroy());
+    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const port = server.address().port;
+    let reached = false;
+    server.on('connection', () => {
+      reached = true;
+    });
+    try {
+      const output = await new Promise((resolve) => {
+        const child = spawn(
+          '/usr/bin/bwrap',
+          sealArguments(
+            [[probePath, '/wall/probe.mjs']],
+            ['/wall/probe.mjs', String(process.pid), String(port), repoRoot],
+          ),
+          { stdio: ['ignore', 'pipe', 'ignore'], env: {} },
+        );
+        let text = '';
+        child.stdout.on('data', (chunk) => {
+          if (text.length < 4096) text += chunk;
+        });
+        const timer = setTimeout(() => child.kill('SIGKILL'), 15000);
+        child.once('close', () => {
+          clearTimeout(timer);
+          resolve(text);
+        });
+      });
+      let result;
+      try {
+        result = JSON.parse(output.trim().split('\n').pop() ?? '');
+      } catch {
+        return { ok: false, reason: 'WALL_SELF_CHECK_FAILED' };
+      }
+      if (
+        reached ||
+        result.control !== true ||
+        result.envKeys !== 0 ||
+        !Array.isArray(result.escaped) ||
+        result.escaped.length
+      )
+        return { ok: false, reason: 'WALL_SELF_CHECK_FAILED', escaped: result.escaped ?? null };
+      return { ok: true };
+    } finally {
+      server.close();
+    }
+  })();
+  return checked;
+}
+
+/** Copies a perception view as plain JSON, or undefined if it cannot be serialized. */
+function plain(read, limit) {
+  try {
+    const text = JSON.stringify(read());
+    return text !== undefined && text.length <= limit ? JSON.parse(text) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Runs one script file inside the sealed wall against a host `player`. Resolves with
+ * `{ status, reason }`, where status is `finished`, `failed`, `cancelled` or `killed`.
+ * The wall refuses to run (rejects) unless its self-check passes.
+ */
+export async function runSealedScript({ scriptPath, player, signal, limits = {} }) {
+  const config = { ...defaultLimits, ...limits };
+  const checkedWall = await wallSelfCheck();
+  if (!checkedWall.ok) throw new Error(checkedWall.reason);
+  const script = realpathSync(scriptPath);
+  if (!existsSync(script)) throw new Error('SCRIPT_NOT_FOUND');
+  const available = (name) => typeof player[name] === 'function';
+  const views = viewNames.filter(available);
+  const actions = actionNames.filter(available);
+  const child = spawn(
+    '/usr/bin/bwrap',
+    sealArguments(
+      [
+        [childPath, '/wall/child.mjs'],
+        [script, '/wall/script.mjs'],
+      ],
+      [`--max-old-space-size=${config.memoryMb}`, '/wall/child.mjs', '/wall/script.mjs'],
+    ),
+    { stdio: ['pipe', 'pipe', 'ignore'], env: {} },
+  );
+  let outcome = null;
+  let calls = 0;
+  const recent = [];
+  let buffer = '';
+  let last = '';
+  const controller = new AbortController();
+  const finish = (status, reason) => {
+    outcome ??= { status, reason };
+    child.kill('SIGKILL');
+  };
+  const write = (message) => {
+    if (child.stdin.writable) child.stdin.write(`${JSON.stringify(message)}\n`);
+  };
+  const snapshot = () => {
+    const snapshotViews = {};
+    for (const name of views) {
+      const value = plain(() => player[name](), config.viewBytes);
+      if (value !== undefined) snapshotViews[name] = value;
+    }
+    for (const name of logNames) {
+      const value = plain(() => player[name](0), config.viewBytes);
+      if (value !== undefined) snapshotViews[name] = value;
+    }
+    return snapshotViews;
+  };
+  const push = () => {
+    const next = JSON.stringify(snapshot());
+    if (next !== last) {
+      last = next;
+      write({ t: 'view', views: JSON.parse(next) });
+    }
+  };
+  /** Handles one validated action request from the child. */
+  async function act(message) {
+    const { id, method, args } = message;
+    if (
+      !Number.isSafeInteger(id) ||
+      !actions.includes(method) ||
+      !Array.isArray(args) ||
+      args.length > 4
+    )
+      return finish('killed', 'INVALID_REQUEST');
+    const now = Date.now();
+    while (recent.length && recent[0] < now - 1000) recent.shift();
+    recent.push(now);
+    calls++;
+    if (recent.length > config.callsPerSecond || calls > config.totalCalls)
+      return finish('killed', 'QUOTA_EXCEEDED');
+    const deadline = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(config.actionTimeoutMs),
+    ]);
+    try {
+      const value = await player[method](...args, deadline);
+      write({ t: 'resp', id, ok: true, value: JSON.parse(JSON.stringify(value ?? null)) });
+    } catch {
+      write({ t: 'resp', id, ok: false, error: 'REQUEST_REFUSED' });
+    }
+  }
+  child.stdout.on('data', (chunk) => {
+    buffer += chunk;
+    if (buffer.length > config.messageBytes && !buffer.includes('\n'))
+      return finish('killed', 'MESSAGE_TOO_LARGE');
+    let end;
+    while ((end = buffer.indexOf('\n')) >= 0) {
+      const line = buffer.slice(0, end);
+      buffer = buffer.slice(end + 1);
+      if (line.length > config.messageBytes) return finish('killed', 'MESSAGE_TOO_LARGE');
+      let message;
+      try {
+        message = JSON.parse(line);
+      } catch {
+        return finish('killed', 'INVALID_MESSAGE');
+      }
+      if (message?.t === 'call') void act(message);
+      else if (message?.t === 'done')
+        outcome ??= message.ok
+          ? { status: 'finished', reason: 'completed' }
+          : { status: 'failed', reason: 'script-error' };
+      else return finish('killed', 'INVALID_MESSAGE');
+    }
+  });
+  child.stdin.on('error', () => {});
+  const abort = () => {
+    controller.abort();
+    write({ t: 'abort' });
+    // Give the script a moment to wind down, then remove it.
+    setTimeout(() => finish('cancelled', 'cancelled'), 3000).unref();
+  };
+  if (signal?.aborted) abort();
+  else signal?.addEventListener('abort', abort, { once: true });
+  const deadlineTimer = setTimeout(() => finish('killed', 'DEADLINE'), config.deadlineMs);
+  last = JSON.stringify(snapshot());
+  write({ t: 'init', names: views, actions, snapshot: JSON.parse(last) });
+  const interval = setInterval(push, config.viewIntervalMs);
+  const code = await new Promise((resolve) =>
+    child.once('close', (exit, termination) => resolve({ exit, termination })),
+  );
+  clearInterval(interval);
+  clearTimeout(deadlineTimer);
+  signal?.removeEventListener('abort', abort);
+  controller.abort();
+  return outcome ?? { status: 'killed', reason: code.exit === 0 ? 'EXITED' : 'CHILD_FAILED' };
+}
