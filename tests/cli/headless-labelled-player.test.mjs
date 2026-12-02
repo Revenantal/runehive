@@ -57,3 +57,26 @@ test('adds name and options to observed NPCs only once definitions are loaded', 
   assert.equal(notReady.npcs[0].name, null);
   assert.deepEqual(notReady.npcs[0].options, []);
 });
+
+test('names ground items only once definitions are loaded', () => {
+  const ground = Object.freeze({
+    groundItems: () => ({
+      status: 'known',
+      items: [{ item: 1511, count: 2, tile: { x: 1, z: 2, level: 0 } }],
+    }),
+  });
+  const ready = labelledPlayer(ground, { ready: () => true, itemName: () => 'Logs' }).groundItems();
+  assert.equal(ready.names, 'ready');
+  assert.deepEqual(ready.items[0], {
+    item: 1511,
+    count: 2,
+    tile: { x: 1, z: 2, level: 0 },
+    name: 'Logs',
+  });
+  const notReady = labelledPlayer(ground, {
+    ready: () => false,
+    itemName: () => assert.fail('must not look up'),
+  }).groundItems();
+  assert.equal(notReady.names, 'unavailable');
+  assert.equal(notReady.items[0].name, null);
+});

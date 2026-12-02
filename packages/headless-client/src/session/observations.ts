@@ -4,6 +4,8 @@ import { PacketStream } from '../protocol/packet-stream.ts';
 import type { OpcodeCipher } from '../protocol/packet-stream.ts';
 import { SERVER_PACKETS } from '../protocol/server-packets.ts';
 import { GameEvidence } from '../state/evidence.ts';
+import { GroundItemTracker } from '../state/ground-items.ts';
+import type { GroundItemsView } from '../state/ground-items.ts';
 import { NpcTracker } from '../state/npcs.ts';
 import type { NpcsView } from '../state/npcs.ts';
 import { PositionTracker } from '../state/position.ts';
@@ -17,6 +19,7 @@ export class SessionObservations {
   readonly journal = new SceneJournal();
   readonly evidence = new GameEvidence();
   private readonly npcTracker = new NpcTracker();
+  private readonly groundTracker = new GroundItemTracker();
   private failure: string | null = null;
   private readonly onUpdate: () => void;
 
@@ -42,6 +45,7 @@ export class SessionObservations {
           const own = this.position.snapshot();
           this.npcTracker.apply(packet.payload, own.status === 'known' ? own.tile : null);
         }
+        this.groundTracker.apply(packet, this.position.snapshot());
         this.journal.accept(packet, this.position.snapshot());
         if (this.journal.isInvalid) this.scene.invalidate();
         this.onUpdate();
@@ -51,6 +55,7 @@ export class SessionObservations {
         this.position.invalidate();
         this.evidence.invalidate();
         this.npcTracker.invalidate();
+        this.groundTracker.invalidate();
         this.scene.disconnect();
         this.journal.disconnect();
         this.onUpdate();
@@ -60,10 +65,16 @@ export class SessionObservations {
       this.position.invalidate();
       this.evidence.invalidate();
       this.npcTracker.invalidate();
+      this.groundTracker.invalidate();
       this.scene.disconnect();
       this.journal.disconnect();
       this.onUpdate();
     }
+  }
+
+  /** Returns ground items in the zones the server keeps in sync, with freshness. */
+  groundItems(): GroundItemsView {
+    return this.groundTracker.snapshot(this.position.snapshot());
   }
 
   /** Returns the NPCs last reported in view, with freshness. */
@@ -77,6 +88,7 @@ export class SessionObservations {
     this.position.invalidate();
     this.evidence.invalidate();
     this.npcTracker.invalidate();
+    this.groundTracker.invalidate();
     this.scene.disconnect();
     this.journal.disconnect();
     this.onUpdate();

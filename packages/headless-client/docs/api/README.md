@@ -20,6 +20,7 @@
 - [`session.player.inventory()`](inventory.md) and [`session.player.skills()`](skills.md) — read the last server-reported backpack, worn items, and skill levels, each with freshness.
 - [`session.player.messages(after?)`](messages.md) — read the game messages the server sent, in order, with a gap flag.
 - [`session.player.npcs()`](npcs.md) — read the NPCs the server reports in view, with type, tile and the client's name and options.
+- [`session.player.groundItems()`](ground-items.md) — read the item stacks on the ground in the zones the server keeps in sync, with the client's names.
 
 - [`session.player.walkTo(destination, signal)`](walk-to.md) — one short same-region walk; present only when the host grants walking.
 

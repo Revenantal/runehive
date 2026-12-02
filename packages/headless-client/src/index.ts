@@ -13,6 +13,7 @@ import { validateHumanPacket } from './protocol/human-input.ts';
 import type { HumanInputPacket } from './protocol/human-input.ts';
 import type { EvidenceEvent } from './state/evidence.ts';
 import { BACKPACK_COMPONENT, WORN_COMPONENT } from './state/evidence.ts';
+import type { GroundItemsView } from './state/ground-items.ts';
 import type { NpcsView } from './state/npcs.ts';
 import type { ContainerView, MessagesView, SkillsView } from './state/evidence.ts';
 import type {
@@ -50,6 +51,8 @@ export type PlayerView = Readonly<{
   messages: (after?: number) => MessagesView;
   /** The NPCs the server last reported in view, each with its server type id and tile. */
   npcs: () => NpcsView;
+  /** Items lying on the ground in the zones the server keeps in sync with the character. */
+  groundItems: () => GroundItemsView;
   walkTo?: (destination: Tile, signal: AbortSignal) => Promise<WalkOutcome>;
   nearbyLocations?: () => NearbyLocations;
   interact?: (
@@ -82,6 +85,7 @@ export type HostLoginResult =
   | Readonly<{ status: 'rejected'; code: number }>
   | Readonly<{ status: 'elevated-permission' }>;
 export type { HumanInputPacket } from './protocol/human-input.ts';
+export type { GroundItemsView, ObservedGroundItem } from './state/ground-items.ts';
 export type { NpcsView, ObservedNpc } from './state/npcs.ts';
 export type {
   ContainerView,
@@ -144,6 +148,7 @@ export async function openHostSession(
       }),
       skills: () => internal.evidence.skills(),
       npcs: () => internal.npcs(),
+      groundItems: () => internal.groundItems(),
       messages: (after?: number) =>
         internal.evidence.messages(
           typeof after === 'number' && Number.isSafeInteger(after) && after > 0 ? after : 0,

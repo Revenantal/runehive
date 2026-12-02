@@ -10,6 +10,7 @@ import { encodeHumanPacket } from '../protocol/human-input.ts';
 import type { HumanInputPacket } from '../protocol/human-input.ts';
 import { encodeWalk } from '../protocol/walk.ts';
 import type { GameEvidence } from '../state/evidence.ts';
+import type { GroundItemsView } from '../state/ground-items.ts';
 import type { NpcsView } from '../state/npcs.ts';
 import { loginSession } from './login-session.ts';
 import type { LoginResult, LoginTransport, SessionLoginInputs } from './login-session.ts';
@@ -73,6 +74,11 @@ export class ClientSession {
   /** Returns an observed position, not a guessed initial coordinate. */
   position(): PositionObservation {
     return this.observations.snapshot();
+  }
+
+  /** Returns ground items in the zones the server keeps in sync, with freshness. */
+  groundItems(): GroundItemsView {
+    return this.observations.groundItems();
   }
 
   /** Returns the NPCs last reported in view, with freshness. */

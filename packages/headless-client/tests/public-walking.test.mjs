@@ -61,6 +61,7 @@ test('a granted walk is unsent until assets are prepared from a known position',
   const { session } = result;
   const loginWrites = socket.writes;
   assert.deepEqual(Object.keys(session.player).sort(), [
+    'groundItems',
     'inventory',
     'messages',
     'npcs',
@@ -103,6 +104,7 @@ test('interaction needs both the walking and interaction grants', async () => {
   assert.equal(interactionOnly.session.player.interact, undefined);
   const both = await open({ walking: { source }, interaction: true });
   assert.deepEqual(Object.keys(both.session.player).sort(), [
+    'groundItems',
     'interact',
     'inventory',
     'messages',

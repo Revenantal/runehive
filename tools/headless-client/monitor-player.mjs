@@ -47,6 +47,7 @@ export function monitorPlayer(player, notify) {
     skills: () => player.skills(),
     messages: (after) => player.messages(after),
     npcs: () => player.npcs(),
+    groundItems: () => player.groundItems(),
     ...(player.nearbyLocations && {
       nearbyLocations: (...args) => player.nearbyLocations(...args),
     }),

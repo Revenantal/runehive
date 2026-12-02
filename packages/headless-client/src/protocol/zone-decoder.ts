@@ -1,4 +1,4 @@
-import type { ServerPacket } from './packet-stream.ts';
+import type { PacketDefinition, ServerPacket } from './packet-stream.ts';
 import { SERVER_PACKETS } from './server-packets.ts';
 import type { LocationChange, ZoneAddress } from '../navigation/zone-projection.ts';
 
@@ -20,7 +20,10 @@ const operationNames = new Set([
   'MAP_ANIM',
   'OBJ_ADD',
 ]);
-const operations = new Map([...SERVER_PACKETS].filter(([, info]) => operationNames.has(info.name)));
+/** The framed zone operations by opcode, shared with other zone-aware trackers. */
+export const ZONE_OPERATIONS: ReadonlyMap<number, PacketDefinition> = new Map(
+  [...SERVER_PACKETS].filter(([, info]) => operationNames.has(info.name)),
+);
 
 /** Decodes zone headers and location changes for one fixed build area and level. */
 export class ZoneDecoder {
@@ -89,7 +92,7 @@ export class ZoneDecoder {
       let offset = 2;
       while (offset < payload.length) {
         const opcode = payload[offset++];
-        const definition = opcode === undefined ? undefined : operations.get(opcode);
+        const definition = opcode === undefined ? undefined : ZONE_OPERATIONS.get(opcode);
         if (!definition || definition.length < 0 || offset + definition.length > payload.length)
           throw new Error('INVALID_OPERATION');
         const event = this.operation(
@@ -104,7 +107,7 @@ export class ZoneDecoder {
       return events;
     }
     if (operationNames.has(name)) {
-      const definition = [...operations.values()].find((item) => item.name === name);
+      const definition = [...ZONE_OPERATIONS.values()].find((item) => item.name === name);
       if (!definition || payload.length !== definition.length || !this.origin)
         throw new Error('INVALID_OPERATION');
       const event = this.operation(name, payload, this.origin);
