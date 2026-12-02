@@ -58,6 +58,6 @@ test('invalid command arguments are rejected before connecting', async () => {
 
 test('launcher requires the explicit dev-grants flag', async () => {
   const { parseBotArguments } = await import('../../tools/headless-client/bot-arguments.mjs');
-  assert.equal(parseBotArguments(['--idle']).devGrants, false);
-  assert.equal(parseBotArguments(['--idle', '--dev-grants']).devGrants, true);
+  assert.equal(parseBotArguments([]).devGrants, false);
+  assert.equal(parseBotArguments(['--dev-grants']).devGrants, true);
 });

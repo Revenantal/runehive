@@ -97,9 +97,11 @@ test('retries soon, not after the long pause, when a talk is not completed', asy
   assert.ok(talks >= 3);
 });
 
-test('is a committed sample with its own flag, exclusive with the other scripts', () => {
+test('is a committed sample selectable via --script', () => {
   assert.ok(scriptNames.includes('harass-hans.mjs'));
-  assert.equal(parseBotArguments(['--harass-hans']).harassHans, true);
-  assert.equal(parseBotArguments(['--harass-hans']).walkLoop, false);
-  assert.throws(() => parseBotArguments(['--harass-hans', '--tree']), /INVALID_BOT_ARGUMENTS/);
+  assert.equal(parseBotArguments(['--script', 'harass-hans.mjs']).script, 'harass-hans.mjs');
+  assert.throws(
+    () => parseBotArguments(['--script', 'harass-hans.mjs', '--script', 'tree.mjs']),
+    /INVALID_BOT_ARGUMENTS/,
+  );
 });

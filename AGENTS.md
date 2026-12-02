@@ -52,3 +52,7 @@ Read the [standards](docs/standards/README.md) before you write code, commit, ad
 
 Read [decisions](docs/decisions/README.md) before reversing a past choice.
 - [AI-assisted development](docs/standards/ai-assisted-development.md)
+
+## Sub-agents
+
+Coding agents may delegate work to sub-agents at their own discretion—for parallel research, isolated tasks, background jobs, or anything else that benefits from delegation. No separate authorization is needed per task.

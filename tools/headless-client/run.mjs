@@ -15,10 +15,7 @@ export async function runFormalClient({
   monitorEnabled = false,
   debugEnabled = false,
   devGrants = false,
-  walk = false,
-  walkLoop = false,
-  tree = false,
-  harassHans = false,
+  script = 'idle.mjs',
   env = process.env,
   services = {},
 } = {}) {
@@ -27,24 +24,14 @@ export async function runFormalClient({
   const connect = services.connect ?? net.createConnection;
   const makeTransport = services.makeTransport ?? createHostTransport;
   const openSession = services.openSession ?? openHostSession;
-  if ([walk, walkLoop, tree, harassHans].filter(Boolean).length > 1)
-    throw new Error('CONFLICTING_SCRIPTS');
-  const scriptFile = harassHans
-    ? 'harass-hans.mjs'
-    : tree
-      ? 'tree.mjs'
-      : walkLoop
-        ? 'walk-loop.mjs'
-        : walk
-          ? 'walk.mjs'
-          : 'idle.mjs';
+  const scriptFile = script;
   // A test may supply the script's code; real runs only ever load the fixed sample scripts.
   const loadScript = services.runScript
     ? async () => ({ run: services.runScript, source: '// supplied by the test\n' })
     : loadSampleScript;
-  // With the monitor on, a viewer may switch to a script that walks or interacts, so those
-  // capabilities are prepared up front; a script still only acts if its code calls them.
-  const capable = walk || walkLoop || tree || harassHans || monitorEnabled;
+  // Non-idle scripts and monitor sessions get walking and interaction prepared up front;
+  // a script only acts on capabilities its code actually calls.
+  const capable = scriptFile !== 'idle.mjs' || monitorEnabled;
   const suppliedAccount = env.RUNEHIVE_EXPERIMENT_ACCOUNT;
   const suppliedPassword = env.RUNEHIVE_EXPERIMENT_PASSWORD;
   if (!suppliedAccount && suppliedPassword) throw new Error('RUNEHIVE_EXPERIMENT_ACCOUNT_REQUIRED');
@@ -147,7 +134,7 @@ export async function runFormalClient({
             AbortSignal.any([stop.signal, AbortSignal.timeout(15000)]),
             capable
               ? {
-                  interaction: tree || monitorEnabled,
+                  interaction: scriptFile !== 'idle.mjs' || monitorEnabled,
                   walking: { source: assetSource },
                   dialogue: {
                     source: assetSource,

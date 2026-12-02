@@ -5,9 +5,10 @@
 Run commands from the repository root. The monitor attaches to the bot's ordinary-player session; it is not a separate game login. Check `npm run runehive -- status` before starting anything and use the existing server. Do not run two bots on the same account.
 
 ```sh
-npm run bot -- --monitor --idle
-npm run bot -- --dev --debug --idle
-npm run runehive -- bot --monitor --idle  # equivalent launcher
+npm run bot -- --monitor
+npm run bot -- --dev --debug
+npm run bot -- --monitor --script solve-box.mjs
+npm run runehive -- bot --monitor         # equivalent launcher
 npm run experiment:monitor:demo           # synthetic; no game server
 ```
 
@@ -15,7 +16,7 @@ Open <http://127.0.0.1:4310/> after the bot says the monitor is listening. Ctrl-
 
 ## Flags
 
-Pass flags after `npm run bot --`. Use at most one script flag; without one, the bot runs the walking loop. `--help` must be used alone.
+Pass flags after `npm run bot --`. `--help` must be used alone.
 
 | Flag | Meaning |
 | --- | --- |
@@ -24,13 +25,9 @@ Pass flags after `npm run bot --`. Use at most one script flag; without one, the
 | `--dev` | Alias for `--monitor`; do not combine the two. |
 | `--debug` | Enable script line tracing and bounded variable snapshots. Requires `--monitor` or `--dev`; can slow scripts. |
 | `--dev-grants` | Enable debug-only item grants using separate dev credentials; off by default. Requires the approved staff account and does not itself enable the monitor. |
-| `--idle` | Stay logged in without scripted actions. |
-| `--walk` | Attempt one nearby walk. |
-| `--walk-loop` | Walk back and forth in the current zone; this is the default. |
-| `--tree` | Attempt one tree interaction. |
-| `--harass-hans` | Wait for Hans, talk, and repeat after the conversation. |
+| `--script <name>` | Start with a specific committed sample script (e.g. `idle.mjs`, `walk-loop.mjs`, `solve-box.mjs`). Defaults to `idle.mjs`. |
 
-Except for `--idle`, scripts perform real game actions. With the monitor enabled, the picker can start or stop a committed sample; stopping a script keeps the character logged in with keepalives. Human input or cancellation can leave an action's outcome unknown.
+All committed sample scripts are listed in `tools/headless-client/script-catalogue.mjs`. With the monitor enabled, the picker can start or stop any committed sample without restarting the bot; stopping a script keeps the character logged in with keepalives. Human input or cancellation can leave an action's outcome unknown.
 
 ## Configuration
 

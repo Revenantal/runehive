@@ -157,7 +157,7 @@ test('bot CLI rejects unknown flags without starting a session', () => {
 test('walk flag grants walking and prepares assets only when requested', async () => {
   const source = { marker: 'asset-source' };
   const seen = [];
-  for (const walk of [false, true]) {
+  for (const script of ['idle.mjs', 'walk.mjs']) {
     const { services, calls } = fixture(() => {
       throw new Error('unexpected monitor');
     });
@@ -176,18 +176,24 @@ test('walk flag grants walking and prepares assets only when requested', async (
       return result;
     };
     services.assetSource = source;
-    await runFormalClient({ walk, env: {}, services });
-    assert.equal(calls.includes('prepare-walking'), walk);
-    assert.ok(calls.indexOf('prepare-walking') < calls.indexOf('script') || !walk);
+    await runFormalClient({ script, env: {}, services });
+    assert.equal(calls.includes('prepare-walking'), script !== 'idle.mjs');
+    assert.ok(calls.indexOf('prepare-walking') < calls.indexOf('script') || script === 'idle.mjs');
   }
   assert.equal(seen[0], undefined);
   assert.equal(seen[1].walking.source, source);
 });
 
-test('bot CLI accepts the walk flag and rejects repeated flags', () => {
+test('bot CLI accepts the script flag and rejects unknown script names', () => {
+  const unknown = spawnSync(
+    process.execPath,
+    ['tools/headless-client/cli.mjs', '--script', 'nonexistent.mjs'],
+    { encoding: 'utf8', timeout: 5000 },
+  );
+  assert.equal(unknown.status, 2);
   const repeated = spawnSync(
     process.execPath,
-    ['tools/headless-client/cli.mjs', '--walk', '--walk'],
+    ['tools/headless-client/cli.mjs', '--script', 'idle.mjs', '--script', 'idle.mjs'],
     { encoding: 'utf8', timeout: 5000 },
   );
   assert.equal(repeated.status, 2);
@@ -195,10 +201,10 @@ test('bot CLI accepts the walk flag and rejects repeated flags', () => {
     encoding: 'utf8',
     timeout: 5000,
   });
-  assert.match(help.stdout, /--walk/);
+  assert.match(help.stdout, /--script/);
 });
 
-test('tree flag also grants interaction and cannot be combined with walk', async () => {
+test('non-idle scripts grant interaction capability', async () => {
   const seen = [];
   const { services } = fixture(() => {
     throw new Error('unexpected monitor');
@@ -212,24 +218,17 @@ test('tree flag also grants interaction and cannot be combined with walk', async
     return result;
   };
   services.assetSource = {};
-  await runFormalClient({ tree: true, env: {}, services });
+  await runFormalClient({ script: 'tree.mjs', env: {}, services });
   assert.equal(seen[0].interaction, true);
-  await assert.rejects(runFormalClient({ tree: true, walk: true, env: {}, services }), {
-    message: 'CONFLICTING_SCRIPTS',
-  });
-  const both = spawnSync(process.execPath, ['tools/headless-client/cli.mjs', '--walk', '--tree'], {
-    encoding: 'utf8',
-    timeout: 5000,
-  });
-  assert.equal(both.status, 2);
+  await runFormalClient({ script: 'idle.mjs', env: {}, services });
+  assert.equal(seen[1], undefined);
 });
 
-test('CLI defaults to the walking loop and offers an explicit idle mode', () => {
-  assert.equal(parseBotArguments([]).walkLoop, true);
-  assert.equal(parseBotArguments(['--monitor']).walkLoop, true);
-  assert.equal(parseBotArguments(['--idle']).walkLoop, false);
-  assert.equal(parseBotArguments(['--walk']).walkLoop, false);
-  assert.equal(parseBotArguments(['--tree']).walkLoop, false);
+test('CLI defaults to idle and accepts --script <name>', () => {
+  assert.equal(parseBotArguments([]).script, 'idle.mjs');
+  assert.equal(parseBotArguments(['--monitor']).script, 'idle.mjs');
+  assert.equal(parseBotArguments(['--script', 'walk-loop.mjs']).script, 'walk-loop.mjs');
+  assert.equal(parseBotArguments(['--script', 'solve-box.mjs']).script, 'solve-box.mjs');
   assert.equal(parseBotArguments([]).debugEnabled, false);
   assert.equal(parseBotArguments(['--dev']).monitorEnabled, true);
   assert.equal(parseBotArguments(['--dev', '--debug']).debugEnabled, true);
@@ -237,7 +236,8 @@ test('CLI defaults to the walking loop and offers an explicit idle mode', () => 
   assert.equal(parseBotArguments(['--monitor', '--debug']).debugEnabled, true);
   assert.throws(() => parseBotArguments(['--debug']), /INVALID_BOT_ARGUMENTS/);
   assert.throws(() => parseBotArguments(['--dev', '--monitor']), /INVALID_BOT_ARGUMENTS/);
-  assert.throws(() => parseBotArguments(['--idle', '--walk-loop']), /INVALID_BOT_ARGUMENTS/);
+  assert.throws(() => parseBotArguments(['--script', 'nonexistent.mjs']), /INVALID_BOT_ARGUMENTS/);
+  assert.throws(() => parseBotArguments(['--script']), /INVALID_BOT_ARGUMENTS/);
 });
 
 test('the monitor receives the session writer for viewers and loses it when the run ends', async () => {
@@ -282,10 +282,11 @@ test('runehive bot validates arguments and prints help without starting a sessio
   assert.equal(help.status, 0);
   assert.match(help.stdout, /runehive bot \[--monitor\]/);
   assert.match(help.stdout, /view and control the character/);
+  assert.match(help.stdout, /--script/);
   const bad = run('--bad');
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /runehive bot/);
-  assert.equal(run('--walk', '--tree').status, 2);
+  assert.equal(run('--script', 'nonexistent.mjs').status, 2);
 });
 
 test('dev give is absent by default and available only with host credentials and flag', async () => {

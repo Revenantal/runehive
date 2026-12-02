@@ -9,15 +9,15 @@ See a headless character's game view, script and events in your browser. You can
 Requires Node.js 24+, installed dependencies and an existing LostCity server. Check `npm run runehive -- status` first; do not start a second server. Configure the game host and account in the Git-ignored `.env` or your environment, then run from the repository root:
 
 ```sh
-npm run bot -- --monitor --idle
+npm run bot -- --monitor
 ```
 
-Open <http://127.0.0.1:4310/>. The bot stays connected until Ctrl-C; `--idle` does not move it. Stop or switch scripts in the monitor without logging out. To preview the interface without a server, run `npm run experiment:monitor:demo` instead.
+Open <http://127.0.0.1:4310/>. The bot starts idle; stop or switch scripts via the monitor picker without logging out. To preview the interface without a server, run `npm run experiment:monitor:demo` instead.
 
 | Command | Purpose |
 | --- | --- |
-| `npm run bot -- --monitor --idle` | Observe without bot-initiated movement |
-| `npm run bot -- --dev --debug --idle` | Monitor with optional script line tracing |
+| `npm run bot -- --monitor` | Observe without bot-initiated movement |
+| `npm run bot -- --dev --debug` | Monitor with optional script line tracing |
 | `npm run bot -- --help` | Show launch options |
 
 See the [CLI guide](docs/cli.md) for every flag, configuration, examples and troubleshooting. The game view uses a bounded in-memory replay and can become unavailable during a long session; it is not a durable recording.
