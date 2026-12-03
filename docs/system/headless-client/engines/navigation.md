@@ -57,6 +57,14 @@ Both commands continue processing ordinary-client updates needed for state and s
 
 An observation alone does not cancel or redirect a walk. If the runtime chooses to investigate, it must request an interruption and wait for the coordinator to establish a safe point before a new mutating action. Whether a long action can be paused, and how decisions are resumed without unsafe overlap, requires design and testing.
 
+### Journey progress contract
+
+A journey reports ordered, per-journey progress separately from its final result. Updates may describe observed position or obstacle, searching, a route found, backtracking, waiting for a scene, or an observed transition. An obstacle observation is not proof that the destination is blocked. The engine may continue a bounded search without waiting for the runtime; the runtime may continue, request cancellation, or request a changed journey once the coordinator admits a safe follow-on. Cancellation does not establish that an in-flight action stopped; an unconfirmed sent action remains unknown and is never automatically replayed.
+
+A bounded buffer retains recent updates with sequence cursors and an explicit gap indicator when older updates are lost. The terminal result is retained separately, including when progress overflows. Each journey owns its own buffer, readers get copies, and reading or losing updates cannot change gameplay. Routine updates should be coalesced or rate-limited by the future producer without suppressing important safety changes; evidence and observed facts must not be inferred from a route search. Public game text is untrusted. Report only ordinary observations and evidence-backed discoveries, not unseen archive data.
+
+The internal `JourneyProgress` buffer implements ordering, bounded retention, gaps and separate terminal results. **It is not yet connected to a navigation action, script API, monitor or AI runtime**; producer cadence, delivery, cancellation integration and durable recovery remain to be implemented and verified.
+
 ## Scope, acceptance and open questions
 
 M2's first slice can be a short same-region walk, with the M4 milestone owning broader destination-driven navigation and exploration. The exact client/runtime ownership of map planning is a design decision: avoid duplicating competing navigation authorities across packages.
