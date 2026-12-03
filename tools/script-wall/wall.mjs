@@ -49,6 +49,8 @@ export const defaultLimits = Object.freeze({
   viewBytes: 512 * 1024,
   /** Longest a single action may wait for its outcome. */
   actionTimeoutMs: 120000,
+  /** Largest event passed to an event script. */
+  eventBytes: 16 * 1024,
   /** View refresh interval. */
   viewIntervalMs: 100,
 });
@@ -172,8 +174,11 @@ function plain(read, limit) {
  * `{ status, reason }`, where status is `finished`, `failed`, `cancelled` or `killed`.
  * The wall refuses to run (rejects) unless its self-check passes.
  */
-export async function runSealedScript({ scriptPath, player, signal, limits = {} }) {
+export async function runSealedScript({ scriptPath, player, signal, event, limits = {} }) {
   const config = { ...defaultLimits, ...limits };
+  // An event is untrusted game data: copy it as bounded plain JSON, never a live object.
+  const eventCopy = event === undefined ? undefined : plain(() => event, config.eventBytes);
+  if (event !== undefined && eventCopy === undefined) throw new Error('INVALID_EVENT');
   const checkedWall = await wallSelfCheck();
   if (!checkedWall.ok) throw new Error(checkedWall.reason);
   const script = realpathSync(scriptPath);
@@ -304,7 +309,13 @@ export async function runSealedScript({ scriptPath, player, signal, limits = {} 
   else signal?.addEventListener('abort', abort, { once: true });
   const deadlineTimer = setTimeout(() => finish('killed', 'DEADLINE'), config.deadlineMs);
   last = JSON.stringify(snapshot());
-  write({ t: 'init', names: views, actions, snapshot: JSON.parse(last) });
+  write({
+    t: 'init',
+    names: views,
+    actions,
+    snapshot: JSON.parse(last),
+    ...(eventCopy === undefined ? {} : { event: eventCopy }),
+  });
   const interval = setInterval(push, config.viewIntervalMs);
   const code = await new Promise((resolve) =>
     child.once('close', (exit, termination) => resolve({ exit, termination })),

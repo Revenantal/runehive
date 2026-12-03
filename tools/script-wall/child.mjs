@@ -36,6 +36,15 @@ function call(method, args) {
   });
 }
 
+/** Freezes a copied event so a handler cannot mutate shared data. */
+function deepFreeze(value) {
+  if (value && typeof value === 'object') {
+    for (const item of Object.values(value)) deepFreeze(item);
+    Object.freeze(value);
+  }
+  return value;
+}
+
 /** Builds the script-facing player from the host's announcement. */
 function buildPlayer(init) {
   const player = {};
@@ -66,7 +75,11 @@ async function handle(message) {
     try {
       const module = await import(scriptPath);
       if (typeof module.run !== 'function') throw new Error('INVALID_SCRIPT');
-      await module.run(player, controller.signal);
+      await module.run(
+        player,
+        controller.signal,
+        message.event === undefined ? undefined : deepFreeze(structuredClone(message.event)),
+      );
       send({ t: 'done', ok: true });
     } catch (error) {
       send({

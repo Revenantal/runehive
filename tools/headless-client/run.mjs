@@ -50,12 +50,14 @@ export async function runFormalClient({
   if (!['0', '1'].includes(sealedSetting)) throw new Error('INVALID_SEALED_SAMPLES_SETTING');
   const sealedSamples = sealedSetting === '1';
   let sealedLoader;
+  let sealedEventLoader;
   if (sealedSamples) {
     // Verify isolation before opening a game session; never fall back to worker execution.
     const wall = await import('../script-wall/wall.mjs');
     const check = await (services.wallSelfCheck ?? wall.wallSelfCheck)();
     if (!check.ok) throw new Error('SEALED_WALL_UNAVAILABLE');
     sealedLoader = (await import('./sealed-sample-loader.mjs')).loadSealedSampleScript;
+    sealedEventLoader = (await import('./sealed-event-loader.mjs')).loadSealedEventScript;
   }
   // A test may supply the script's code; real runs only ever load the fixed sample scripts.
   const loadScript = sealedSamples
@@ -457,7 +459,9 @@ export async function runFormalClient({
                 notify,
                 signal: stop.signal,
                 slots: eventScriptSlots,
-                load: loadEventScript,
+                load: sealedSamples
+                  ? (name) => sealedEventLoader(name, services.runSealedScript)
+                  : loadEventScript,
               });
               eventScripts.start();
               notify('setEventScriptControl', async (action, name) => {

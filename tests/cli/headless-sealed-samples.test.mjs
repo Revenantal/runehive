@@ -57,3 +57,59 @@ test('the fixed idle sample executes inside the real wall and cancels', async (t
   controller.abort();
   await running;
 });
+
+test('sealed event loader allows only fixed names and never runs the handler in the worker', async () => {
+  const { loadSealedEventScript } =
+    await import('../../tools/headless-client/sealed-event-loader.mjs');
+  const seen = [];
+  const handler = await loadSealedEventScript(
+    'chat/reply-when-named.mjs',
+    async (input) => {
+      seen.push(input);
+      return { status: 'finished', reason: 'completed' };
+    },
+    async () => ({ name: 'chat/reply-when-named.mjs', run: () => seen.push('worker-ran') }),
+  );
+  await handler.run({}, new AbortController().signal, { text: 'hi' });
+  assert.equal(seen.length, 1);
+  assert.match(seen[0].scriptPath, /event-scripts\/chat\/reply-when-named\.mjs$/);
+  assert.deepEqual(seen[0].event, { text: 'hi' });
+  assert.match(handler.source, /eventScript/);
+  await assert.rejects(loadSealedEventScript('../x.mjs'), { message: 'UNKNOWN_PASSIVE' });
+  const failing = await loadSealedEventScript(
+    'chat/reply-when-named.mjs',
+    async () => ({ status: 'killed', reason: 'DEADLINE' }),
+    async () => ({ run: () => {} }),
+  );
+  await assert.rejects(failing.run({}, new AbortController().signal, {}), {
+    message: 'SEALED_SCRIPT_FAILED',
+  });
+});
+
+test('the real wall runs the bundled chat event handler and its single reply', async (t) => {
+  const { wallSupported } = await import('../../tools/script-wall/wall.mjs');
+  const support = wallSupported();
+  if (!support.ok) return t.skip(support.reason);
+  const { loadSealedEventScript } =
+    await import('../../tools/headless-client/sealed-event-loader.mjs');
+  const handler = await loadSealedEventScript('chat/reply-when-named.mjs');
+  const said = [];
+  const player = {
+    position: () => ({ status: 'known', tile: { x: 1, z: 1, level: 0 } }),
+    say: async (text) => {
+      said.push(text);
+      return { status: 'sent', reason: 'written', requestSent: true };
+    },
+  };
+  await handler.run(player, new AbortController().signal, {
+    sender: 'Test',
+    text: 'hello adrian',
+    selfName: 'Adrian',
+  });
+  await handler.run(player, new AbortController().signal, {
+    sender: 'Test',
+    text: 'nothing',
+    selfName: 'Adrian',
+  });
+  assert.deepEqual(said, ['Hi there, did you call?']);
+});

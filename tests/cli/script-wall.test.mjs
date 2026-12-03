@@ -255,3 +255,35 @@ test(
     assert.deepEqual(await running, { status: 'cancelled', reason: 'cancelled' });
   },
 );
+
+test(
+  'an event reaches the script as a frozen copy and oversize events are refused',
+  { skip },
+  async (t) => {
+    const file = await script(
+      t,
+      `export async function run(player, signal, event) {
+      if (event.text !== 'hello' || !Object.isFrozen(event)) throw new Error('bad-event');
+      try { event.text = 'x'; } catch {}
+      if (event.text !== 'hello') throw new Error('mutated');
+    }`,
+    );
+    const event = { text: 'hello', sender: 'Test' };
+    const result = await runSealedScript({
+      scriptPath: file,
+      player: fakePlayer(),
+      signal: new AbortController().signal,
+      event,
+    });
+    assert.deepEqual(result, { status: 'finished', reason: 'completed' });
+    await assert.rejects(
+      runSealedScript({
+        scriptPath: file,
+        player: fakePlayer(),
+        signal: new AbortController().signal,
+        event: { text: 'x'.repeat(20000) },
+      }),
+      { message: 'INVALID_EVENT' },
+    );
+  },
+);
