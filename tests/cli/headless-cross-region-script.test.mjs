@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { run } from '../../tools/headless-client/scripts/navigation/cross-region.mjs';
 
 /** A fake player that walks instantly, optionally refusing a few legs before sending. */
-function fake(tile, { refuse = 0, fail = false } = {}) {
+function fake(tile, { refuse = 0, fail = false, blocked = () => false } = {}) {
   const state = { tile: { ...tile }, refused: 0 };
   const walks = [];
   return {
@@ -14,6 +14,9 @@ function fake(tile, { refuse = 0, fail = false } = {}) {
         if (state.refused < refuse) {
           state.refused++;
           return { status: 'unknown', reason: 'walking-not-prepared', requestSent: false };
+        }
+        if (blocked(target)) {
+          return { status: 'unknown', reason: 'no-route-in-scene', requestSent: false };
         }
         walks.push(target);
         if (fail)
@@ -53,4 +56,22 @@ test('a leg sent but not confirmed stops the walk', async () => {
   const { player, walks } = fake({ x: 3205, z: 3230, level: 0 }, { fail: true });
   await runBriefly(player);
   assert.equal(walks.length, 1);
+});
+
+test('a direction with no route is skipped and the next edge is tried', async () => {
+  // West, south and north are all blocked, so the walk goes east, the last edge tried.
+  const { player, walks } = fake(
+    { x: 3205, z: 3230, level: 0 },
+    { blocked: (target) => target.x < 3205 || target.z !== 3230 },
+  );
+  await runBriefly(player);
+  assert.ok(walks.length > 0);
+  assert.ok(walks.every((walk) => walk.x > 3205));
+  assert.equal(walks.at(-1).x, 3264 + 8);
+});
+
+test('no route in any direction ends with the character idle and sends nothing', async () => {
+  const { player, walks } = fake({ x: 3205, z: 3230, level: 0 }, { blocked: () => true });
+  await runBriefly(player);
+  assert.deepEqual(walks, []);
 });

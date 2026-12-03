@@ -4,49 +4,64 @@ import { run as idle } from '../general/idle.mjs';
 const region = 64;
 const step = 6;
 const beyond = 8;
-const maxSteps = 24;
+/** Refusals that mean "not ready yet", as opposed to a route the scene does not have. */
+const transient = new Set(['walking-not-prepared', 'scene-or-position-unavailable']);
 
-/** The nearest region edge and the unit direction that crosses it, from an observed tile. */
-function nearestCrossing(tile) {
-  const options = [
-    { dx: -1, dz: 0, gap: tile.x % region, edge: tile.x - (tile.x % region) },
-    { dx: 1, dz: 0, gap: region - (tile.x % region), edge: tile.x - (tile.x % region) + region },
-    { dx: 0, dz: -1, gap: tile.z % region, edge: tile.z - (tile.z % region) },
-    { dx: 0, dz: 1, gap: region - (tile.z % region), edge: tile.z - (tile.z % region) + region },
-  ];
-  return options.sort((a, b) => a.gap - b.gap)[0];
+/** The four region edges as unit directions, nearest first, with the tiles to reach each. */
+function crossings(tile) {
+  const x = tile.x % region;
+  const z = tile.z % region;
+  return [
+    { dx: -1, dz: 0, gap: x },
+    { dx: 1, dz: 0, gap: region - x },
+    { dx: 0, dz: -1, gap: z },
+    { dx: 0, dz: 1, gap: region - z },
+  ].sort((a, b) => a.gap - b.gap);
+}
+
+/** One leg toward a direction; waits briefly only for refusals that are not about the route. */
+async function leg(player, signal, direction, distance) {
+  const here = player.position();
+  if (here.status !== 'known') return { status: 'unknown', reason: 'position-unknown' };
+  const target = {
+    x: here.tile.x + direction.dx * distance,
+    z: here.tile.z + direction.dz * distance,
+    level: here.tile.level,
+  };
+  let outcome;
+  for (let attempt = 0; attempt < 8 && !signal.aborted; attempt++) {
+    outcome = await player.walkTo(target, AbortSignal.any([signal, AbortSignal.timeout(30000)]));
+    if (outcome.requestSent || !transient.has(outcome.reason)) break;
+    // Walking assets may still be refreshing across the edge.
+    await delay(2000, undefined, { signal }).catch(() => {});
+  }
+  return outcome ?? { status: 'unknown', reason: 'cancelled' };
 }
 
 /**
- * Walks in short legs toward the nearest 64-tile region edge and a few tiles beyond it, so the
- * host's walking assets must refresh mid-walk, then idles. A leg refused before sending is
- * retried briefly (assets may be refreshing) and a leg that was sent but not confirmed stops
- * the walk. It never goes off the path to avoid an obstacle.
+ * Walks in short legs toward a 64-tile region edge and a few tiles beyond it, so the host's
+ * walking assets must refresh mid-walk, then idles. The nearest edge is tried first; if its first
+ * leg has no route in the scene, the next edge is tried. A leg that was sent but not confirmed
+ * stops the walk, and the script never leaves its straight line to get around an obstacle.
  */
 export async function run(player, signal) {
   const start = player.position();
   if (start.status !== 'known') return idle(player, signal);
-  const { dx, dz, gap } = nearestCrossing(start.tile);
-  const total = gap + beyond;
-  for (let travelled = 0; travelled < total && !signal.aborted;) {
-    const here = player.position();
-    if (here.status !== 'known') break;
-    const distance = Math.min(step, total - travelled);
-    const target = {
-      x: here.tile.x + dx * distance,
-      z: here.tile.z + dz * distance,
-      level: here.tile.level,
-    };
-    let outcome;
-    for (let attempt = 0; attempt < 8 && !signal.aborted; attempt++) {
-      outcome = await player.walkTo(target, AbortSignal.any([signal, AbortSignal.timeout(30000)]));
-      if (outcome.requestSent || outcome.reason === 'action-unresolved') break;
-      // Refused before sending: walking assets may still be refreshing across the edge.
-      await delay(2000, undefined, { signal }).catch(() => {});
+  for (const direction of crossings(start.tile)) {
+    if (signal.aborted) break;
+    const total = direction.gap + beyond;
+    let travelled = 0;
+    const first = await leg(player, signal, direction, Math.min(step, total));
+    if (first.status === 'completed') travelled += Math.min(step, total);
+    else if (first.requestSent) break;
+    else continue;
+    while (travelled < total && !signal.aborted) {
+      const distance = Math.min(step, total - travelled);
+      const outcome = await leg(player, signal, direction, distance);
+      if (outcome.status !== 'completed') break;
+      travelled += distance;
     }
-    if (outcome?.status !== 'completed') break;
-    travelled += distance;
-    if (travelled > maxSteps * step) break;
+    break;
   }
   return idle(player, signal);
 }
