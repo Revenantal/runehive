@@ -379,3 +379,80 @@ test('cancelled or emergency handlers never run while an action remains in fligh
   release({ status: 'unknown' });
   await walking;
 });
+
+test('talkTo and devGive count as actions for active arbitration', async () => {
+  for (const method of ['talkTo', 'devGive']) {
+    const gate = createActionGate({ settleMs: 300 });
+    let release;
+    const pending = new Promise((resolve) => {
+      release = resolve;
+    });
+    const order = [];
+    const player = gate.wrapActive({
+      [method]: async () => {
+        order.push('action-start');
+        await pending;
+        order.push('action-end');
+      },
+    });
+    const action = player[method]('target');
+    const event = gate.runExclusive({ emergency: false }, async () => {
+      order.push('event');
+    });
+    await sleep(20);
+    assert.deepEqual(order, ['action-start']);
+    release();
+    await Promise.all([action, event]);
+    assert.deepEqual(order, ['action-start', 'action-end', 'event']);
+  }
+});
+
+test('event handler action budgets include talkTo and devGive', async (t) => {
+  for (const method of ['talkTo', 'devGive']) {
+    const calls = [];
+    const f = fixture();
+    f.player[method] = async () => {
+      calls.push(method);
+      return { status: 'sent' };
+    };
+    const gate = createActionGate();
+    const events = [];
+    const controller = new AbortController();
+    const catalogue = [
+      {
+        name: 'chat/budget.mjs',
+        label: 'Budget',
+        description: '',
+        priority: 'normal',
+        trigger: { kind: 'public-chat-message' },
+        maxRunMs: 1000,
+        maxActions: 1,
+      },
+    ];
+    const runner = createEventScriptRunner({
+      player: f.player,
+      gate,
+      catalogue,
+      selfName: 'Adrian',
+      notify: (type, value) => {
+        if (type === 'event') events.push(value);
+      },
+      signal: controller.signal,
+      load: async () => ({
+        run: async (player) => {
+          await player[method]('first');
+          const refused = await player[method]('second');
+          assert.equal(refused.reason, 'event-script-action-budget');
+        },
+      }),
+    });
+    t.after(() => runner.stop());
+    await runner.equip('chat/budget.mjs');
+    runner.tick();
+    f.say_('Test', 'hello');
+    runner.tick();
+    await sleep(30);
+    assert.deepEqual(calls, [method]);
+    assert.ok(events.some((event) => event.name === 'event-script-ended'));
+  }
+});

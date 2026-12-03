@@ -517,3 +517,144 @@ test('unknown chat write or unclassified result blocks automatic follow-on', asy
     assert.equal(calls.includes('unsafe-follow-on'), false);
   }
 });
+
+test('talkTo reports a gameplay attempt before its NPC request', async () => {
+  const { services, calls } = fixture(() => {
+    throw new Error('unexpected monitor');
+  });
+  const open = services.openSession;
+  services.openSession = async (...args) => {
+    const result = await open(...args);
+    result.session.player.interactNpc = async () => {
+      calls.push('npc-request');
+      return { status: 'unknown', reason: 'no-response-observed', requestSent: true };
+    };
+    return result;
+  };
+  services.onAction = () => calls.push('action-attempted');
+  services.runScript = async (player) => {
+    await player.talkTo(
+      { index: 1, type: 1, options: [{ label: 'Talk-to', number: 1 }] },
+      new AbortController().signal,
+    );
+  };
+  await runFormalClient({ env: {}, services });
+  assert.ok(calls.indexOf('action-attempted') >= 0);
+  assert.ok(calls.indexOf('action-attempted') < calls.indexOf('npc-request'));
+});
+
+test('a script cannot use a dev grant as automatic follow-on after an uncertain walk', async () => {
+  const { services, calls } = fixture('fail');
+  const open = services.openSession;
+  services.openSession = async (...args) => {
+    const result = await open(...args);
+    result.session.player.walkTo = async () => ({
+      status: 'unknown',
+      reason: 'deadline-or-cancellation',
+      requestSent: true,
+    });
+    return result;
+  };
+  services.beforeWalk = async () => 'id';
+  services.afterWalk = async () => false;
+  services.sendDevGrant = async () => {
+    calls.push('grant-sent');
+    return { status: 'submitted' };
+  };
+  services.runScript = async (player) => {
+    await player.walkTo({ x: 1, z: 1, level: 0 }, new AbortController().signal);
+    await assert.rejects(player.devGive('bronze_axe', 1), { message: 'DEV_GRANT_UNAVAILABLE' });
+  };
+  await runFormalClient({
+    devGrants: true,
+    env: {
+      RUNEHIVE_EXPERIMENT_ACCOUNT: 'test',
+      RUNEHIVE_DEV_ACCOUNT: 'staff',
+      RUNEHIVE_DEV_PASSWORD: 'synthetic',
+    },
+    services,
+  });
+  assert.equal(calls.includes('grant-sent'), false);
+});
+
+test('uncertain NPC and dialogue interactions block automatic follow-on', async () => {
+  for (const method of [
+    'interactNpc',
+    'continueDialogue',
+    'chooseDialogue',
+    'interactInventory',
+    'interact',
+  ]) {
+    const { services, calls } = fixture('fail');
+    const open = services.openSession;
+    services.openSession = async (...args) => {
+      const result = await open(...args);
+      result.session.player[method] = async () => ({
+        status: 'unknown',
+        reason: 'no-response-observed',
+        requestSent: true,
+      });
+      result.session.player.say = async () => {
+        calls.push('unsafe-follow-on');
+      };
+      return result;
+    };
+    services.runScript = async (player) => {
+      await player[method]({});
+      await assert.rejects(player.say('hello'), { message: 'ACTION_RECOVERY_REQUIRED' });
+    };
+    await runFormalClient({ env: {}, services });
+    assert.equal(calls.includes('unsafe-follow-on'), false, method);
+  }
+});
+
+test('an interaction refused before sending does not itself block follow-on', async () => {
+  const { services, calls } = fixture('fail');
+  const open = services.openSession;
+  services.openSession = async (...args) => {
+    const result = await open(...args);
+    result.session.player.interactNpc = async () => ({
+      status: 'unknown',
+      reason: 'npc-unavailable',
+      requestSent: false,
+    });
+    result.session.player.say = async () => {
+      calls.push('follow-on');
+      return { status: 'sent' };
+    };
+    return result;
+  };
+  services.runScript = async (player) => {
+    await player.interactNpc({});
+    await player.say('hello');
+  };
+  await runFormalClient({ env: {}, services });
+  assert.equal(calls.includes('follow-on'), true);
+});
+
+test('an uncertain dev grant blocks a script from issuing further actions', async () => {
+  const { services, calls } = fixture('fail');
+  const open = services.openSession;
+  services.openSession = async (...args) => {
+    const result = await open(...args);
+    result.session.player.say = async () => {
+      calls.push('unsafe-follow-on');
+    };
+    return result;
+  };
+  services.sendDevGrant = async () => ({ status: 'unknown', stage: 'command' });
+  services.runScript = async (player) => {
+    assert.equal((await player.devGive('bronze_axe', 1)).status, 'unknown');
+    await assert.rejects(player.say('hello'), { message: 'ACTION_RECOVERY_REQUIRED' });
+  };
+  await runFormalClient({
+    devGrants: true,
+    env: {
+      RUNEHIVE_EXPERIMENT_ACCOUNT: 'test',
+      RUNEHIVE_DEV_ACCOUNT: 'staff',
+      RUNEHIVE_DEV_PASSWORD: 'synthetic',
+    },
+    services,
+  });
+  assert.equal(calls.includes('unsafe-follow-on'), false);
+});

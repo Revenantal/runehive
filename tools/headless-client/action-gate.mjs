@@ -4,6 +4,8 @@ export const actionMethods = Object.freeze([
   'walkTo',
   'interact',
   'interactNpc',
+  'talkTo',
+  'devGive',
   'continueDialogue',
   'chooseDialogue',
   'pressMainButton',

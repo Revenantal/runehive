@@ -311,10 +311,12 @@ export async function runFormalClient({
             const monitored = monitor ? monitorPlayer(session.player, notify) : session.player;
             const observedPlayer = labelledPlayer(monitored, labels);
             let grantBusy = false;
+            let recoveryBlocked = false;
             /** Runs one dev grant at a time and never attributes observed inventory to the request. */
             async function grant(source, item, count) {
               if (
                 !devGrants ||
+                (source === 'script' && recoveryBlocked) ||
                 grantBusy ||
                 stop.signal.aborted ||
                 typeof item !== 'string' ||
@@ -345,6 +347,7 @@ export async function runFormalClient({
                   checksums,
                   signal: AbortSignal.any([stop.signal, AbortSignal.timeout(15000)]),
                 });
+                if (source === 'script' && result.status !== 'submitted') recoveryBlocked = true;
                 notify('event', {
                   type: 'script',
                   source,
@@ -358,12 +361,14 @@ export async function runFormalClient({
                   },
                 });
                 return result;
+              } catch (error) {
+                if (source === 'script') recoveryBlocked = true;
+                throw error;
               } finally {
                 grantBusy = false;
               }
             }
             const player = { ...observedPlayer };
-            let recoveryBlocked = false;
             for (const name of actionMethods) {
               if (typeof player[name] !== 'function') continue;
               const original = player[name];
@@ -373,8 +378,21 @@ export async function runFormalClient({
                 const walking = name === 'walkTo' && services.beforeWalk && services.afterWalk;
                 const chatting = name === 'say' && services.beforeChat && services.afterChat;
                 if (!walking && !chatting) {
-                  services.onAction?.();
-                  return original(...args);
+                  try {
+                    services.onAction?.();
+                    const outcome = await original(...args);
+                    if (
+                      (outcome?.status === 'unknown' && outcome.requestSent !== false) ||
+                      ['action-unresolved', 'movement-unresolved', 'action-in-progress'].includes(
+                        outcome?.reason,
+                      )
+                    )
+                      recoveryBlocked = true;
+                    return outcome;
+                  } catch (error) {
+                    recoveryBlocked = true;
+                    throw error;
+                  }
                 }
                 let id;
                 try {
