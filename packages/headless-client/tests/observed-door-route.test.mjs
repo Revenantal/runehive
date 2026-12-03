@@ -104,3 +104,96 @@ test('stale, inconsistent and incomplete scene evidence fails closed', () => {
   stale();
   assert.equal(planObservedDoorRoute(assets, journal, scene, start, target).reason, 'scene-stale');
 });
+
+test('local journey performs guarded legs and replans after observed door removal', async () => {
+  const { createLocalJourneyOperations } = await import('../src/navigation/local-journey.ts');
+  const { JourneyRunner } = await import('../src/navigation/journey-runner.ts');
+  const { assets, journal, scene, region } = fixture();
+  let here = start;
+  const sent = [];
+  const ports = {
+    assets: () => assets,
+    journal: () => journal,
+    scene: () => scene,
+    position: () => ({ status: 'known', tile: here }),
+    nearbyLocations: () => ({
+      status: 'known',
+      locations: [
+        {
+          id: 2,
+          name: 'Door',
+          tile: { x: 3227, z: 3227, level: 0 },
+          distance: 0,
+          options: [{ number: 1, label: 'Open' }],
+        },
+      ],
+    }),
+    walkTo: async (destination) => {
+      sent.push(['walk', destination]);
+      here = destination;
+      return { status: 'completed', reason: 'arrival-observed', requestSent: true };
+    },
+    interact: async (door, option) => {
+      sent.push(['open', door.id, option]);
+      region.placements = region.placements.filter((item) => item.id !== 2);
+      scene.grid = buildCandidateScene(assets, journal, assets.origin, 0).grid;
+      return { status: 'completed', reason: 'location-changed', requestSent: true, evidence: [] };
+    },
+  };
+  const runner = new JourneyRunner(createLocalJourneyOperations(ports));
+  assert.equal((await runner.run(target, new AbortController().signal)).status, 'completed');
+  assert.deepEqual(
+    sent.map((item) => item[0]),
+    ['walk', 'open', 'walk'],
+  );
+  assert.deepEqual(sent[0][1], { x: 3227, z: 3227, level: 0 });
+  assert.deepEqual(here, target);
+});
+
+test('local journey never acts after its observed starting position changes', async () => {
+  const { createLocalJourneyOperations } = await import('../src/navigation/local-journey.ts');
+  let sent = 0;
+  const ops = createLocalJourneyOperations({
+    position: () => ({ status: 'known', tile: target }),
+    walkTo: async () => {
+      sent++;
+      throw Error('unexpected');
+    },
+  });
+  const result = await ops.execute(
+    { kind: 'walk', position: start, target },
+    new AbortController().signal,
+  );
+  assert.deepEqual(result, { status: 'unknown', reason: 'position-changed-before-action' });
+  assert.equal(sent, 0);
+});
+
+test('changed door options and uncertain actions never trigger follow-on movement', async () => {
+  const { createLocalJourneyOperations } = await import('../src/navigation/local-journey.ts');
+  const door = { x: 3227, z: 3227, level: 0 };
+  let sent = 0;
+  const ports = {
+    position: () => ({ status: 'known', tile: start }),
+    nearbyLocations: () => ({
+      status: 'known',
+      locations: [{ id: 2, tile: door, options: [{ number: 1, label: 'Close' }] }],
+    }),
+    interact: async () => {
+      sent++;
+      return { status: 'unknown', reason: 'uncertain' };
+    },
+  };
+  const ops = createLocalJourneyOperations(ports);
+  const step = { kind: 'transition', position: start, target: door, id: 2, option: 1 };
+  assert.equal(
+    (await ops.execute(step, new AbortController().signal)).reason,
+    'door-or-option-changed',
+  );
+  assert.equal(sent, 0);
+  ports.nearbyLocations = () => ({
+    status: 'known',
+    locations: [{ id: 2, tile: door, options: [{ number: 1, label: 'Open' }] }],
+  });
+  assert.equal((await ops.execute(step, new AbortController().signal)).status, 'unknown');
+  assert.equal(sent, 1);
+});
