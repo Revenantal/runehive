@@ -467,7 +467,7 @@ h2 {
 }
 .status {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 0.45em;
   color: #cccccc;
   font:
@@ -987,21 +987,42 @@ pre {
   white-space: nowrap;
 }
 .passive-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
   cursor: help;
-  color: #aaaaaa;
+  color: transparent;
+  font-size: 0;
+  background: center / 23px 23px no-repeat
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23eeeeee' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='13' r='8'/%3E%3Cpath d='M12 9v4l3 2M9 2h6M12 2v3'/%3E%3C/svg%3E");
 }
 .passive-icon.emergency {
-  color: #ff9a80;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23ffbd96' stroke='%23ffbd96' stroke-linejoin='round'%3E%3Cpath d='M13 2 4 14h7l-1 8 10-12h-7z'/%3E%3C/svg%3E");
 }
 .passive-eye {
-  padding: 0 6px;
-  border: 1px solid #444444;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 34px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid #888888;
   border-radius: 3px;
-  background: #111111;
-  color: #e3e3e3;
-  font-size: 0.85rem;
-  line-height: 1.4;
+  background: #202020;
+  color: transparent;
+  font-size: 0;
+  background: #202020 center / 23px 23px no-repeat
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E");
   cursor: pointer;
+}
+.passive-eye:hover,
+.passive-eye:focus-visible {
+  border-color: #ffffff;
+  background-color: #303030;
 }
 .passive.viewed .passive-eye {
   border-color: #6aa7ff;
@@ -1017,27 +1038,54 @@ pre {
   min-height: 1em;
 }
 
-/* Original inline status icons; labels remain visible for clarity and accessibility. */
+/* Keep icon labels available to assistive technology without duplicating visible text. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .status-icon {
-  width: 14px;
-  height: 14px;
-  vertical-align: -3px;
+  flex: none;
+  width: 20px;
+  height: 20px;
   fill: none;
-  stroke: #a0a0a0;
-  stroke-width: 1.7;
+  stroke: #eeeeee;
+  stroke-width: 2;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
+.mode-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
 .mode-status::before {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 19px;
+  height: 19px;
+  border: 1px solid #9a9a9a;
+  border-radius: 50%;
   content: '?';
-  margin-right: 4px;
-  color: #a0a0a0;
+  color: #dddddd;
+  font: bold 14px/1 sans-serif;
 }
 .mode-status[data-state='enabled']::before {
-  content: '✓';
-  color: #7ee08f;
+  content: '';
+  border-color: #8ef2a2;
+  background: #1f5130 center / 16px 16px no-repeat
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23baffc8' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 5 5L20 6'/%3E%3C/svg%3E");
 }
 .mode-status[data-state='disabled']::before {
-  content: '✕';
-  color: #ff8f8f;
+  content: '';
+  border-color: #ffaaaa;
+  background: #582323 center / 15px 15px no-repeat
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffc0c0' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E");
 }
