@@ -16,6 +16,10 @@ The owner wants navigation to behave like point-and-click: an agent names a dest
 - **Failure is structured.** The result is `completed` with a trace of legs and transitions, `blocked` naming the blocker (which door, its tile, and what the game said, such as "locked"), or `unknown` when something was sent but not confirmed. The engine does not try other doors or retry on its own after `blocked`; the script decides. An uncertain action is never replayed.
 - Options let the agent steer: `avoid` tiles or areas, `allowTransitions`, and a cap on transitions.
 
+## Scope clarification (2026-12-03)
+
+The owner clarified that persistent memory and remembering or ranking preferred routes belong to the future agent layer, not this navigation-engine milestone. The engine may retain bounded, transient observations and transition outcomes during one journey to navigate safely. This decision does not require building a persistent discovered-map store or durable transition memory now. Any later shared knowledge must remain evidence-backed and must not reveal unexplored terrain.
+
 ## Consequences and verification
 
 Scripts shrink and door handling lives in one tested place. A door is identified from the client's own location data (a wall-shaped location offering `Open`), not from game knowledge supplied to agents. Server-free tests cover the planner on synthetic scenes; live tests follow each slice.

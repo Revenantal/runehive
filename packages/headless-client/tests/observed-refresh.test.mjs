@@ -12,6 +12,7 @@ const resets = () =>
   ).flat();
 const candidate = { status: 'candidate', zones: 49 };
 const boundary = { kind: 'player-update-boundary' };
+const location = { kind: 'location', change: { x: 3200, z: 3200, level: 0 } };
 const journal = (events) => ({
   status: 'available',
   origin: { x: 3152, z: 3152 },
@@ -40,14 +41,11 @@ test('does not accept an old marker after a newer reset or location change', () 
     false,
   );
   assert.equal(
-    hasObservedRefreshEvidence(candidate, journal([...resets(), boundary, { kind: 'location' }])),
+    hasObservedRefreshEvidence(candidate, journal([...resets(), boundary, location])),
     false,
   );
   assert.equal(
-    hasObservedRefreshEvidence(
-      candidate,
-      journal([...resets(), boundary, { kind: 'location' }, boundary]),
-    ),
+    hasObservedRefreshEvidence(candidate, journal([...resets(), boundary, location, boundary])),
     true,
   );
   assert.equal(
