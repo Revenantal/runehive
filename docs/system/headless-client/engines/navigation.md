@@ -4,6 +4,17 @@
 
 **Status: proposed.** Navigation converts a supplied destination or observed target into bounded ordinary-player actions, using current evidence. It does not decide the character's goals or teleport. A script expresses intent; it should not manage packet waypoints.
 
+## Owner expectations (2026-12-03)
+
+Navigation should behave like point-and-click in the ordinary client, with the in-betweens handled for the agent:
+
+- An agent names a destination tile (or an observed target such as an item) and calls one `navigateTo`. It should not manage doors, ladders or waypoints.
+- If a closed door is in the way, the engine plans through it: it detours to the door, opens it as an ordinary interaction, then resumes the same navigation. Ladders, stairs and trapdoors are treated the same way, including going up or down a level when that is the way to the destination.
+- An agent that does not want a door or other transition chooses different points or marks areas to avoid; it is not asked to solve the door itself.
+- Each leg and transition still follows the one-action rule and the evidence rules in this document: no replay of an uncertain action, bounded replanning, and a refusal such as "I can't reach that!" is evidence that the model disagrees, not something to retry blindly.
+
+The 2026-12-03 [model diagnosis](../../../research/headless-client/52-lumbridge-kitchen-model-diagnosis.md) found the static collision model matching the server but the approach rule for wall locations wrong; fixing that is a prerequisite.
+
 ## Candidate capabilities
 
 - `moveTo(tile)`: bounded movement over supported, current collision coverage. It reports arrival only when an appropriate position update establishes the criterion.

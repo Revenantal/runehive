@@ -18,6 +18,7 @@
     "runehive": "node tools/runehive.mjs",
     "experiment:headless": "node tools/headless-experiment/cli.mjs",
     "experiment:monitor": "node tools/headless-monitor/run.mjs",
+    "scene:dump": "node tools/headless-client/scene-dump.mjs",
     "experiment:monitor:demo": "node tools/headless-monitor/demo.mjs",
     "start": "node tools/runehive.mjs start",
     "stop": "node tools/runehive.mjs stop",
