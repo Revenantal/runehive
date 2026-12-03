@@ -43,6 +43,7 @@ test('a walled-off target is reached through the door, listed in order', () => {
   const plan = planRoute(grid, { x: 10, z: 5 }, [{ x: 10, z: 15 }], [door]);
   assert.equal(plan.status, 'route');
   assert.deepEqual(plan.doors, [door]);
+  assert.deepEqual(plan.crossings, [{ door, from: { x: 20, z: 10 }, to: { x: 20, z: 11 } }]);
   assert.deepEqual(plan.path.at(-1), { x: 10, z: 15 });
   assert.ok(
     plan.path.some((tile) => tile.x === 20 && tile.z === 10),

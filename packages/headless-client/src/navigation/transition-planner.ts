@@ -33,10 +33,22 @@ export type PlanOptions = Readonly<{
   allowDoors?: boolean;
 }>;
 
+/** A planned blocked-edge crossing, not permission to execute it without fresh evidence. */
+export type PlannedDoorCrossing = Readonly<{
+  door: PlannerDoor;
+  from: LocalTile;
+  to: LocalTile;
+}>;
+
 /** A route over the observed grid, with the closed doors it must open on the way, in order. */
 export type RoutePlan =
   | Readonly<{ status: 'none' }>
-  | Readonly<{ status: 'route'; path: readonly LocalTile[]; doors: readonly PlannerDoor[] }>;
+  | Readonly<{
+      status: 'route';
+      path: readonly LocalTile[];
+      doors: readonly PlannerDoor[];
+      crossings: readonly PlannedDoorCrossing[];
+    }>;
 
 /** Which edges (as a canonical key) belong to a door, so a blocked edge can be told from a wall. */
 function doorEdges(doors: readonly PlannerDoor[]): Map<string, PlannerDoor> {
@@ -126,15 +138,23 @@ export function planRoute(
     const cell = open.splice(pick, 1)[0] as number;
     if (goalSet.has(cell)) {
       const path: LocalTile[] = [];
-      const used: PlannerDoor[] = [];
+      const crossings: PlannedDoorCrossing[] = [];
       for (let at = cell; at !== source; at = previous[at] as number) {
-        path.push({ x: Math.floor(at / side), z: at % side });
+        const to = { x: Math.floor(at / side), z: at % side };
+        path.push(to);
         const door = through.get(at);
-        if (door) used.push(door);
+        const prev = previous[at] as number;
+        if (door)
+          crossings.push({ door, from: { x: Math.floor(prev / side), z: prev % side }, to });
       }
       path.reverse();
-      used.reverse();
-      return { status: 'route', path, doors: used };
+      crossings.reverse();
+      return {
+        status: 'route',
+        path,
+        doors: crossings.map((crossing) => crossing.door),
+        crossings,
+      };
     }
     const x = Math.floor(cell / side);
     const z = cell % side;

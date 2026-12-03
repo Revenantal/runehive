@@ -63,7 +63,7 @@ A journey reports ordered, per-journey progress separately from its final result
 
 A bounded buffer retains recent updates with sequence cursors and an explicit gap indicator when older updates are lost. The terminal result is retained separately, including when progress overflows. Each journey owns its own buffer, readers get copies, and reading or losing updates cannot change gameplay. Routine updates should be coalesced or rate-limited by the future producer without suppressing important safety changes; evidence and observed facts must not be inferred from a route search. Public game text is untrusted. Report only ordinary observations and evidence-backed discoveries, not unseen archive data.
 
-The internal `JourneyProgress` buffer implements ordering, bounded retention, gaps and separate terminal results. **It is not yet connected to a navigation action, script API, monitor or AI runtime**; producer cadence, delivery, cancellation integration and durable recovery remain to be implemented and verified.
+The internal `JourneyProgress` buffer implements ordering, bounded retention, gaps and separate terminal results. The experimental `JourneyRunner` consumes injected planning and action adapters, replans after confirmed actions, and stops on refusal, uncertainty or budget exhaustion; it publishes observed positions to that buffer. **It is not yet connected to real session actions, a script API, monitor or AI runtime.** Fresh scene and door adapters, long-distance map memory, exploration, producer cadence, delivery, cancellation integration and durable recovery remain to be implemented and verified. The current prototype is not ready for a town-to-town journey.
 
 ## Scope, acceptance and open questions
 

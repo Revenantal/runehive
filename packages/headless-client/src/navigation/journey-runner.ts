@@ -1,0 +1,104 @@
+import { JourneyProgress } from './journey-progress.ts';
+import type { JourneyResult } from './journey-progress.ts';
+import type { Tile } from '../state/position.ts';
+
+/** One freshly planned action; the host owns all target validation and action authority. */
+export type JourneyStep =
+  | Readonly<{ kind: 'arrived'; position: Tile }>
+  | Readonly<{ kind: 'unavailable'; reason: string }>
+  | Readonly<{ kind: 'walk'; position: Tile; target: Tile }>
+  | Readonly<{ kind: 'transition'; position: Tile; target: Tile; id: number; option: number }>;
+
+/** The action adapter must only report completion or refusal on recognized evidence. */
+export type JourneyActionOutcome = Readonly<{
+  status: 'completed' | 'refused' | 'unknown';
+  reason: string;
+}>;
+
+/** Trusted host operations; planning must use a current, observation-limited scene. */
+export type JourneyOperations = Readonly<{
+  plan(destination: Tile): JourneyStep;
+  execute(
+    step: Extract<JourneyStep, { kind: 'walk' | 'transition' }>,
+    signal: AbortSignal,
+  ): Promise<JourneyActionOutcome>;
+}>;
+
+/** A single-use journey coordinator; it does not itself grant access to game actions. */
+export class JourneyRunner {
+  readonly progress = new JourneyProgress();
+  private started = false;
+
+  /** Binds a trusted planner and action adapter to this journey. */
+  constructor(privateOperations: JourneyOperations) {
+    this.operations = privateOperations;
+  }
+
+  private readonly operations: JourneyOperations;
+
+  /** Replans after each confirmed action and stops on unknown or refused outcomes. */
+  async run(
+    destination: Tile,
+    signal: AbortSignal,
+    maxActions: number = 32,
+  ): Promise<JourneyResult> {
+    if (this.started) throw new Error('JOURNEY_ALREADY_STARTED');
+    if (!Number.isSafeInteger(maxActions) || maxActions < 1 || maxActions > 256)
+      throw new Error('INVALID_JOURNEY_BUDGET');
+    this.started = true;
+    let actions = 0;
+    let began = false;
+    let pendingTransition: Tile | null = null;
+    /** Stores a terminal result exactly once. */
+    const finish = (status: JourneyResult['status'], reason: string): JourneyResult => {
+      const safeReason =
+        typeof reason === 'string' && reason.length > 0 && reason.length <= 128
+          ? reason
+          : 'invalid-outcome-reason';
+      const result = { status, reason: safeReason };
+      this.progress.finish(result);
+      return result;
+    };
+    while (true) {
+      if (signal.aborted) return finish('cancelled', 'cancelled-between-actions');
+      let step: JourneyStep;
+      try {
+        step = this.operations.plan(destination);
+      } catch {
+        return finish('unknown', 'planning-failed');
+      }
+      if (step.kind === 'unavailable') return finish('unknown', step.reason);
+      if (!began) {
+        this.progress.append({ type: 'started', position: step.position, destination });
+        began = true;
+      } else {
+        this.progress.append({ type: 'position-observed', position: step.position });
+      }
+      if (pendingTransition) {
+        this.progress.append({
+          type: 'transition-observed',
+          position: step.position,
+          transition: pendingTransition,
+        });
+        pendingTransition = null;
+      }
+      if (step.kind === 'arrived') return finish('completed', 'arrival-observed');
+      if (actions >= maxActions) return finish('unknown', 'action-budget-exhausted');
+      if (signal.aborted) return finish('cancelled', 'cancelled-before-action');
+      let outcome: JourneyActionOutcome;
+      try {
+        outcome = await this.operations.execute(step, signal);
+      } catch {
+        return finish('unknown', 'action-outcome-unknown');
+      }
+      actions++;
+      if (!outcome || !['completed', 'refused', 'unknown'].includes(outcome.status))
+        return finish('unknown', 'invalid-action-outcome');
+      if (outcome.status === 'unknown') return finish('unknown', outcome.reason);
+      if (outcome.status === 'refused') return finish('blocked', outcome.reason);
+      if (signal.aborted) return finish('cancelled', 'cancelled-after-settled-action');
+      // The next plan must capture a fresh observed position and scene, not assume the target.
+      if (step.kind === 'transition') pendingTransition = { ...step.target };
+    }
+  }
+}
