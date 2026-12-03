@@ -94,7 +94,7 @@ test('the catalogue validates declared metadata and bounds it', async () => {
     assert.throws(() => validatePassive('a', bad), { message: 'INVALID_PASSIVE' });
 });
 
-test('naming the character fires the reply once per speaker, ignoring old and own lines', async (t) => {
+test('naming the character fires the reply, ignoring old and own lines', async (t) => {
   const f = await setup();
   t.after(() => f.runner.stop());
   f.say_('Old Timer', 'hey adrian');
@@ -108,18 +108,18 @@ test('naming the character fires the reply once per speaker, ignoring old and ow
   f.say_('Eve', 'adriana is not me');
   f.runner.tick();
   await sleep(50);
-  assert.deepEqual(f.said, ['Hi Test, you called?']);
-  f.advance(10000);
+  assert.deepEqual(f.said, ['Hi there, did you call?']);
+  f.advance(1000);
   f.say_('Test', 'adrian again');
   f.runner.tick();
   await sleep(30);
-  assert.equal(f.said.length, 1, 'the same speaker is answered at most once per minute');
+  assert.equal(f.said.length, 1, 'a second line inside the short global gap is held back');
   assert.equal(f.runner.view().items[0].suppressed >= 1, true);
-  f.advance(61000);
+  f.advance(4000);
   f.say_('Test', 'adrian once more');
   f.runner.tick();
   await sleep(30);
-  assert.equal(f.said.length, 2);
+  assert.equal(f.said.length, 2, 'the same speaker is answered again once the short gap passes');
   assert.deepEqual(
     f.names().filter((name) => name.startsWith('passive')),
     ['passive-fired', 'passive-ended', 'passive-fired', 'passive-ended'],
