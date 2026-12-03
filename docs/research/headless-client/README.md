@@ -97,3 +97,4 @@ Run from the repository root so `.runehive/` is Git-ignored. Logs are local diag
 - [47 · Random events](47-random-events.md) — what each random event looked like, kept apart from what the bot observed, and how the monitor now records them
 - [48 · Read-only recovery](48-read-only-recovery.md) — a fresh observation after an unknown logout, with the durable uncertainty marker retained
 - [49 · Durable walking and automatic recovery](49-durable-walk-recovery.md) — one completed walk followed by an idle worker failure and read-only recovery
+- [50 · Event-script chat trigger, live](50-event-script-chat-live.md) — one bot named another in public chat and its equipped event script replied
