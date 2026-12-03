@@ -384,25 +384,28 @@ test('script picker tracks running script but preserves a pending choice', async
   assert.equal(nodes.get('#script-choice').value, 'idle.mjs');
   assert.equal(nodes.get('#script-state').textContent, 'Running');
   assert.equal(nodes.get('#script-state').dataset.run, 'running');
-  assert.equal(nodes.get('#script-stop').hidden, false);
-  assert.equal(nodes.get('#script-start').hidden, true, 'nothing to start while it runs');
+  const toggle = nodes.get('#script-toggle');
+  assert.equal(toggle.dataset.mode, 'stop', 'one button: stop while a script runs');
+  assert.equal(toggle.textContent, '■');
   nodes.get('#script-choice').value = 'walk-loop.mjs';
   publisher.setPosition({ status: 'known', tile: { x: 1, z: 1, level: 0 } });
   update();
-  assert.equal(nodes.get('#script-choice').value, 'walk-loop.mjs');
-  assert.equal(nodes.get('#script-start').hidden, false);
-  assert.equal(nodes.get('#script-start').textContent, 'Switch');
+  assert.equal(
+    nodes.get('#script-choice').value,
+    'walk-loop.mjs',
+    'a pending choice survives updates',
+  );
   publisher.setScript({ name: 'walk-loop.mjs', source: 'walk' });
   update();
   assert.equal(nodes.get('#script-choice').value, 'walk-loop.mjs');
-  assert.equal(nodes.get('#script-start').hidden, true);
+  assert.equal(toggle.dataset.mode, 'stop');
   publisher.setScript(null);
   update();
   assert.equal(nodes.get('#script-state').textContent, 'Stopped');
   assert.equal(nodes.get('#script-state').dataset.run, 'stopped');
-  assert.equal(nodes.get('#script-stop').hidden, true);
-  assert.equal(nodes.get('#script-start').hidden, false);
-  assert.equal(nodes.get('#script-start').textContent, 'Start');
+  assert.equal(toggle.dataset.mode, 'play', 'play once nothing runs');
+  assert.equal(toggle.textContent, '▶');
+  assert.equal(toggle.disabled, false);
   finish();
   await task;
   monitor.close();
@@ -435,7 +438,12 @@ test('script picker groups category folders and labels their scripts', async () 
     setInterval: () => 1,
     clearTimeout: () => {},
     window: { addEventListener() {}, location: { origin: 'http://localhost' } },
+    fetch: async (url, init) => {
+      posts.push([url, JSON.parse(init.body)]);
+      return { ok: true };
+    },
   });
+  const posts = [];
   let publisher;
   let finish;
   const task = monitor.runCharacter(
@@ -511,6 +519,12 @@ test('script picker groups category folders and labels their scripts', async () 
   const key = (name) => search.handlers.keydown({ key: name, preventDefault() {} });
   key('Enter');
   assert.equal(nodes.get('#script-choice').value, 'navigation/walk-loop.mjs');
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(
+    posts.map(([, body]) => body),
+    [{ action: 'start', script: 'navigation/walk-loop.mjs' }],
+    'choosing a script starts it immediately',
+  );
   assert.equal(list.hidden, true);
   assert.equal(search.value, 'Walk Loop');
   search.handlers.focus();
@@ -609,41 +623,52 @@ test('passive scripts list their state and equip through the selected run only',
     suppressed: 0,
     lastFiredAt: null,
   });
-  assert.equal(nodes.get('#passives').hidden, true, 'nothing offered yet');
+  assert.equal(nodes.get('#passive-controls').hidden, true, 'nothing offered yet');
+  publisher.setPassives({
+    slots: 1,
+    items: [item('chat/reply.mjs', false), item('combat/flee.mjs', false)],
+  });
+  update();
+  assert.equal(nodes.get('#passive-controls').hidden, false);
+  const list = nodes.get('#passive-list');
+  assert.deepEqual(
+    list.children.map((row) => row.textContent),
+    ['No equipped passive scripts'],
+  );
   publisher.setPassives({
     slots: 1,
     items: [item('chat/reply.mjs', true), item('combat/flee.mjs', false)],
   });
   update();
-  assert.equal(nodes.get('#passives').hidden, false);
   assert.equal(nodes.get('#passive-slots').textContent, '1 of 1 equipped');
-  const rows = nodes.get('#passive-list').children;
-  assert.equal(rows.length, 2);
-  const [head] = rows[0].children;
+  assert.equal(list.children.length, 1, 'only equipped scripts are listed');
+  const [name, icon, eye] = list.children[0].children;
+  assert.equal(name.textContent, 'reply.mjs');
+  assert.match(icon.title, /^Normal: waits/);
+  assert.equal(icon.textContent, '⏱');
+  assert.equal(eye.title, 'View reply.mjs code');
+  // The picker is a multi-select grouped by folder, with a checkbox per script.
+  const search = nodes.get('#passive-search');
+  const picker = nodes.get('#passive-picker');
+  assert.equal(picker.hidden, true);
+  search.handlers.focus();
+  assert.equal(picker.hidden, false);
   assert.deepEqual(
-    head.children.map((cell) => cell.textContent),
-    ['reply.mjs', 'normal', 'idle · fired 3', 'View', 'Unequip'],
+    picker.children.map((row) =>
+      row.className === 'combo-group' ? row.textContent : row.children[1].textContent,
+    ),
+    ['Chat', 'reply.mjs', 'Combat', 'flee.mjs'],
   );
-  const flee = rows[1].children[0].children;
-  assert.equal(flee[1].className, 'passive-badge emergency');
-  assert.equal(flee[4].textContent, 'Equip');
-  assert.equal(flee[4].disabled, true, 'no free slot left');
-  // The code pane shows the active script until a passive one is chosen, and only one at a time.
-  assert.equal(nodes.get('#source').textContent, 'idle');
-  head.children[3].handlers.click();
+  const [, replyRow, , fleeRow] = picker.children;
+  assert.equal(replyRow.children[0].checked, true);
+  assert.equal(fleeRow.children[0].checked, false);
+  assert.equal(fleeRow.children[0].disabled, true, 'no free slot left');
+  const press = (row) =>
+    picker.handlers.mousedown({ preventDefault() {}, target: { closest: () => row } });
+  press(fleeRow);
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.deepEqual(fetched, [
-    '/runs/bot/11111111-1111-4111-8111-111111111111/passive-source?name=chat%2Freply.mjs',
-  ]);
-  assert.equal(nodes.get('#source').textContent, '// reply code');
-  assert.equal(nodes.get('#tab-passive')['attr:aria-selected'], 'true');
-  assert.equal(nodes.get('#tab-active')['attr:aria-selected'], 'false');
-  nodes.get('#tab-active').handlers.click();
-  assert.equal(nodes.get('#source').textContent, 'idle');
-  nodes.get('#tab-passive').handlers.click();
-  assert.equal(nodes.get('#source').textContent, '// reply code', 'cached, not fetched again');
-  assert.equal(fetched.length, 1);
-  head.children[4].handlers.click();
+  assert.deepEqual(posts, [], 'a full set cannot take another script');
+  press(replyRow);
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(posts, [
     [
@@ -651,6 +676,20 @@ test('passive scripts list their state and equip through the selected run only',
       { action: 'unequip', name: 'chat/reply.mjs' },
     ],
   ]);
+  // The eye shows that passive script's code in the one code pane; pressing it again goes back.
+  assert.equal(nodes.get('#source').textContent, 'idle');
+  eye.handlers.click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(fetched, [
+    '/runs/bot/11111111-1111-4111-8111-111111111111/passive-source?name=chat%2Freply.mjs',
+  ]);
+  assert.equal(nodes.get('#source').textContent, '// reply code');
+  assert.match(nodes.get('#tab-label').textContent, /^Passive · reply\.mjs/);
+  list.children[0].children[2].handlers.click();
+  assert.equal(nodes.get('#source').textContent, 'idle');
+  list.children[0].children[2].handlers.click();
+  assert.equal(nodes.get('#source').textContent, '// reply code', 'cached, not fetched again');
+  assert.equal(fetched.length, 1);
   finish();
   await task;
   monitor.close();
@@ -751,7 +790,7 @@ test('timeline seeks a read-only historical viewer and returns to live', async (
   position.handlers.change();
   assert.equal(nodes.get('#viewer-screen')['attr:src'], '/viewer?at=2000');
   assert.equal(nodes.get('#timeline-mode').textContent, 'HISTORY');
-  assert.equal(nodes.get('#script-start').disabled, true);
+  assert.equal(nodes.get('#script-toggle').disabled, true);
   nodes.get('#timeline-live').handlers.click();
   assert.equal(nodes.get('#viewer-screen')['attr:src'], '/viewer');
   assert.equal(nodes.get('#timeline-mode').textContent, 'LIVE');

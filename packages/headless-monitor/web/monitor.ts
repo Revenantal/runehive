@@ -116,15 +116,17 @@ const refreshRate = element('#refresh-rate');
 const scriptName = element('#script-name');
 const scriptControls = element('#script-controls');
 const scriptChoice = document.querySelector<HTMLSelectElement>('#script-choice');
-const passivePanel = document.querySelector<HTMLElement>('#passives');
+const passiveControls = document.querySelector<HTMLElement>('#passive-controls');
+const passiveSearch = document.querySelector<HTMLInputElement>('#passive-search');
+const passivePicker = document.querySelector<HTMLElement>('#passive-picker');
+/** The passive picker's search text while it is open, or null while it is closed. */
+let passiveQuery: string | null = null;
 const passiveSlots = document.querySelector<HTMLElement>('#passive-slots');
 const passiveList = document.querySelector<HTMLElement>('#passive-list');
 const passiveStatus = document.querySelector<HTMLElement>('#passive-status');
 let passiveRequestBusy = false;
-const tabActive = document.querySelector<HTMLElement>('#tab-active');
-const tabPassive = document.querySelector<HTMLElement>('#tab-passive');
 const tabLabel = document.querySelector<HTMLElement>('#tab-label');
-/** Which script the code pane shows: the running active script, or one passive script's code. */
+/** Whether the code pane shows a passive script instead of the active one. */
 let codeTab: 'active' | 'passive' = 'active';
 /** The passive script chosen for the code pane, and the code fetched so far for each. */
 let viewedPassive = '';
@@ -135,8 +137,7 @@ const scriptList = document.querySelector<HTMLElement>('#script-list');
 let comboQuery: string | null = null;
 /** The highlighted choice while the list is open. */
 let comboActive = '';
-const scriptStart = document.querySelector<HTMLButtonElement>('#script-start');
-const scriptStop = document.querySelector<HTMLButtonElement>('#script-stop');
+const scriptToggle = document.querySelector<HTMLButtonElement>('#script-toggle');
 const scriptStatus = element('#script-status');
 const scriptState = element('#script-state');
 const devTools = document.querySelector<HTMLElement>('#dev-tools');
@@ -437,12 +438,16 @@ function scriptMatches(choices: readonly string[], query: string): string[] {
   });
 }
 
-/** Chooses one script in the picker and closes the list. */
+/** Chooses one script in the picker, closes the list and starts it. */
 function chooseScript(value: string): void {
   if (!scriptChoice) return;
   scriptChoice.value = value;
   comboQuery = null;
+  codeTab = 'active';
   render();
+  // Picking a script starts it straight away; picking the one already running changes nothing.
+  if (value !== runs.get(selected)?.scriptName)
+    void requestScript({ action: 'start', script: value });
 }
 
 /** Draws the searchable, grouped script list over the hidden native select. */
@@ -492,59 +497,129 @@ function renderScriptCombo(
   scriptList.replaceChildren(...rows);
 }
 
-/** Draws the passive scripts on offer, with equip and unequip for the selected live run. */
+/** The folder a passive script is filed under, e.g. `Chat` for `chat/reply.mjs`. */
+function passiveCategory(name: string): string {
+  const slash = name.indexOf('/');
+  return slash > 0 ? titleCase(name.slice(0, slash)) : 'Other';
+}
+
+/** What a passive script's priority means, shown as the icon's tooltip. */
+const priorityHelp: Record<MonitorPassive['priority'], { icon: string; text: string }> = {
+  normal: {
+    icon: '⏱',
+    text: "Normal: waits for the active script's current action to finish before it runs",
+  },
+  emergency: {
+    icon: '⚡',
+    text: "Emergency: interrupts the active script's current action, which then reports as unknown",
+  },
+};
+
+/** Draws the passive picker (multi-select, grouped by folder) and the equipped list. */
 function renderPassives(character: RunView | undefined, live: boolean): void {
-  if (!passivePanel || !passiveList || !passiveSlots) return;
+  if (!passiveControls || !passiveList || !passiveSlots || !passiveSearch || !passivePicker) return;
   const passives = character?.passives;
-  passivePanel.hidden = !passives || passives.items.length === 0;
-  if (!passives) return;
-  const equippedCount = passives.items.filter((item) => item.equipped).length;
-  passiveSlots.textContent = `${equippedCount} of ${passives.slots} equipped`;
-  const rows = passives.items.map((item) => {
+  const offered = Boolean(passives && passives.items.length > 0);
+  passiveControls.hidden = !offered;
+  passiveList.hidden = !offered;
+  if (!passives || !offered) return;
+  const equippedItems = passives.items.filter((item) => item.equipped);
+  passiveSlots.textContent = `${equippedItems.length} of ${passives.slots} equipped`;
+  const enabled = live && !passiveRequestBusy;
+  passiveSearch.disabled = !live;
+  if (!live) passiveQuery = null;
+  passiveSearch.value = passiveQuery ?? '';
+  passiveSearch.placeholder =
+    equippedItems.length > 0
+      ? `${equippedItems.length} equipped · select to change`
+      : 'Select passive scripts';
+  passiveSearch.setAttribute('aria-expanded', String(passiveQuery !== null));
+  passivePicker.hidden = passiveQuery === null;
+  if (passiveQuery !== null) {
+    const words = passiveQuery.toLowerCase().split(/\s+/).filter(Boolean);
+    const shown = passives.items.filter((item) => {
+      const text = `${passiveCategory(item.name)} ${item.label}`.toLowerCase();
+      return words.every((word) => text.includes(word));
+    });
+    const rows: HTMLElement[] = [];
+    let lastCategory = '';
+    for (const item of shown) {
+      const category = passiveCategory(item.name);
+      if (category !== lastCategory) {
+        lastCategory = category;
+        const heading = document.createElement('li');
+        heading.className = 'combo-group';
+        heading.textContent = category;
+        heading.setAttribute('role', 'presentation');
+        rows.push(heading);
+      }
+      const row = document.createElement('li');
+      const full = !item.equipped && equippedItems.length >= passives.slots;
+      row.className = `combo-option${item.equipped ? ' checked' : ''}${full || !enabled ? ' disabled' : ''}`;
+      row.dataset.name = item.name;
+      row.setAttribute('role', 'option');
+      row.setAttribute('aria-selected', String(item.equipped));
+      row.title = full ? 'All passive slots are in use' : item.description;
+      const box = document.createElement('input');
+      box.type = 'checkbox';
+      box.checked = item.equipped;
+      box.disabled = full || !enabled;
+      box.tabIndex = -1;
+      const label = document.createElement('span');
+      label.textContent = item.label;
+      row.append(box, label);
+      rows.push(row);
+    }
+    if (rows.length === 0) {
+      const none = document.createElement('li');
+      none.className = 'combo-empty';
+      none.textContent = 'No matching passive script';
+      rows.push(none);
+    }
+    passivePicker.replaceChildren(...rows);
+  }
+  const lines: HTMLElement[] = equippedItems.map((item) => {
     const row = document.createElement('li');
-    row.className = `passive${item.equipped ? ' equipped' : ''}`;
+    row.className = `passive${item.name === viewedPassive && codeTab === 'passive' ? ' viewed' : ''}`;
     row.dataset.state = item.state;
-    const head = document.createElement('div');
-    head.className = 'passive-head';
     const name = document.createElement('span');
     name.className = 'passive-name';
     name.textContent = item.label;
-    name.title = item.description;
-    const badge = document.createElement('span');
-    badge.className = `passive-badge ${item.priority}`;
-    badge.textContent = item.priority;
-    const state = document.createElement('span');
-    state.className = 'passive-state';
-    state.textContent = item.equipped
-      ? `${item.state} · fired ${item.fires}${item.suppressed ? ` · held back ${item.suppressed}` : ''}`
-      : 'not equipped';
-    const button = document.createElement('button');
-    button.type = 'button';
-    button.textContent = item.equipped ? 'Unequip' : 'Equip';
-    button.disabled =
-      !live || passiveRequestBusy || (!item.equipped && equippedCount >= passives.slots);
-    button.addEventListener(
-      'click',
-      () => void requestPassive(item.equipped ? 'unequip' : 'equip', item.name),
-    );
-    const view = document.createElement('button');
-    view.type = 'button';
-    view.textContent = 'View';
-    view.title = "Show this passive script's code";
-    view.addEventListener('click', () => void viewPassive(item.name));
-    if (item.name === viewedPassive && codeTab === 'passive') row.className += ' viewed';
-    head.append(name, badge, state, view, button);
-    const detail = document.createElement('div');
-    detail.className = 'passive-detail';
-    detail.textContent = `${item.description} Watches for: ${item.when}.`;
-    row.append(head, detail);
+    name.title = `${item.description} Watches for: ${item.when}. Fired ${item.fires} time${item.fires === 1 ? '' : 's'}.`;
+    const help = priorityHelp[item.priority];
+    const icon = document.createElement('span');
+    icon.className = `passive-icon ${item.priority}`;
+    icon.textContent = help.icon;
+    icon.title = help.text;
+    icon.setAttribute('role', 'img');
+    icon.setAttribute('aria-label', help.text);
+    const eye = document.createElement('button');
+    eye.type = 'button';
+    eye.className = 'passive-eye';
+    eye.textContent = '👁';
+    eye.title = `View ${item.label} code`;
+    eye.setAttribute('aria-label', `View ${item.label} code`);
+    eye.addEventListener('click', () => void viewPassive(item.name));
+    row.append(name, icon, eye);
     return row;
   });
-  passiveList.replaceChildren(...rows);
+  if (lines.length === 0) {
+    const none = document.createElement('li');
+    none.className = 'passive-none';
+    none.textContent = 'No equipped passive scripts';
+    lines.push(none);
+  }
+  passiveList.replaceChildren(...lines);
 }
 
 /** Shows one passive script's code in the code pane, fetching it the first time. */
 async function viewPassive(name: string): Promise<void> {
+  // Pressing the eye of the passive script already shown returns the pane to the active script.
+  if (codeTab === 'passive' && viewedPassive === name) {
+    codeTab = 'active';
+    render();
+    return;
+  }
   viewedPassive = name;
   codeTab = 'passive';
   render();
@@ -608,7 +683,7 @@ function renderScriptControls(character: RunView | undefined): void {
       !character ||
       character.stopped ||
       character.session !== 'active';
-  if (!scriptChoice || !scriptStart || !scriptStop) return;
+  if (!scriptChoice || !scriptToggle) return;
   const choices = character?.choices ?? [];
   scriptControls.hidden = choices.length === 0;
   const key = `${selected}:${choices.join('|')}`;
@@ -631,7 +706,6 @@ function renderScriptControls(character: RunView | undefined): void {
   renderScriptCombo(choices, character?.scriptName, live && !scriptRequestBusy);
   renderPassives(character, live);
   const running = Boolean(character?.scriptName);
-  const switching = running && scriptChoice.value !== character?.scriptName;
   const runState = !live ? 'unavailable' : running ? 'running' : 'stopped';
   scriptState.dataset.run = runState;
   scriptState.textContent =
@@ -644,12 +718,15 @@ function renderScriptControls(character: RunView | undefined): void {
           : character?.stopped
             ? 'Unavailable · run ended'
             : 'Unavailable';
-  // Stop only makes sense for a running script; Start becomes Switch while one is running.
-  scriptStop.hidden = !running;
-  scriptStart.hidden = running && !switching;
-  scriptStart.textContent = running ? 'Switch' : 'Start';
-  scriptStart.disabled = !live || scriptRequestBusy;
-  scriptStop.disabled = !live || scriptRequestBusy || !character?.scriptName;
+  // One button: stop while a script runs, otherwise play the selected one.
+  scriptToggle.dataset.mode = running ? 'stop' : 'play';
+  scriptToggle.textContent = running ? '■' : '▶';
+  scriptToggle.title = running ? 'Stop the script' : 'Start the selected script';
+  scriptToggle.setAttribute(
+    'aria-label',
+    running ? 'Stop the script' : 'Start the selected script',
+  );
+  scriptToggle.disabled = !live || scriptRequestBusy || (!running && !scriptChoice.value);
 }
 /** Asks the host to start or stop a fixed sample script; the stream shows the result. */
 async function requestScript(body: { action: 'start'; script: string } | { action: 'stop' }) {
@@ -729,17 +806,47 @@ scriptList?.addEventListener('mousedown', (event) => {
   const row = (event.target as HTMLElement | null)?.closest?.('[data-value]') as HTMLElement | null;
   if (row?.dataset.value) chooseScript(row.dataset.value);
 });
-scriptStart?.addEventListener('click', () => {
-  if (scriptChoice?.value) void requestScript({ action: 'start', script: scriptChoice.value });
+scriptToggle?.addEventListener('click', () => {
+  if (runs.get(selected)?.scriptName) void requestScript({ action: 'stop' });
+  else if (scriptChoice?.value) void requestScript({ action: 'start', script: scriptChoice.value });
 });
-scriptStop?.addEventListener('click', () => void requestScript({ action: 'stop' }));
-tabActive?.addEventListener('click', () => {
-  codeTab = 'active';
+passiveSearch?.addEventListener('focus', () => {
+  if (passiveQuery !== null || passiveSearch.disabled) return;
+  passiveQuery = '';
   render();
 });
-tabPassive?.addEventListener('click', () => {
-  codeTab = 'passive';
+passiveSearch?.addEventListener('click', () => {
+  if (passiveQuery !== null || passiveSearch.disabled) return;
+  passiveQuery = '';
   render();
+});
+passiveSearch?.addEventListener('input', () => {
+  passiveQuery = passiveSearch.value;
+  render();
+});
+passiveSearch?.addEventListener('blur', () => {
+  if (passiveQuery === null) return;
+  passiveQuery = null;
+  render();
+});
+passiveSearch?.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    passiveQuery = null;
+    render();
+  }
+});
+// Toggling on mousedown keeps the search box focused, so the list stays open for more changes.
+passivePicker?.addEventListener('mousedown', (event) => {
+  event.preventDefault();
+  const row = (event.target as HTMLElement | null)?.closest?.('[data-name]') as HTMLElement | null;
+  const character = runs.get(selected);
+  const item = character?.passives.items.find((entry) => entry.name === row?.dataset.name);
+  if (!character || !item || passiveRequestBusy) return;
+  const equippedCount = character.passives.items.filter((entry) => entry.equipped).length;
+  const live = !character.stopped && character.session === 'active' && reviewAt === null;
+  // Rows the picker shows as disabled do nothing: no free slot, or no live session.
+  if (!live || (!item.equipped && equippedCount >= character.passives.slots)) return;
+  void requestPassive(item.equipped ? 'unequip' : 'equip', item.name);
 });
 grantOpen?.addEventListener('click', () => grantDialog?.showModal());
 grantCancel?.addEventListener('click', () => grantDialog?.close());
@@ -1204,13 +1311,11 @@ function render(): void {
   }
   followedLine = followKey;
   const showingPassive = codeTab === 'passive';
-  tabActive?.setAttribute('aria-selected', String(!showingPassive));
-  tabPassive?.setAttribute('aria-selected', String(showingPassive));
   const viewedItem = character?.passives.items.find((item) => item.name === viewedPassive);
   if (tabLabel)
     tabLabel.textContent = showingPassive
       ? viewedItem
-        ? `${viewedItem.label} · ${viewedItem.equipped ? 'equipped' : 'not equipped'}`
+        ? `Passive · ${viewedItem.label} · press its eye again to return`
         : ''
       : (character?.scriptName ?? '');
   const sourceText = showingPassive

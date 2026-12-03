@@ -8,6 +8,7 @@ const allowedUpdates = new Set([
   'setScript',
   'setDebug',
   'setPassives',
+  'markDevGrant',
   'event',
 ]);
 
@@ -18,7 +19,15 @@ export function createSharedAttachments(monitor) {
   let closed = false;
   return {
     /** Attaches one generation without allowing delayed messages to reach another. */
-    async attach({ id, run, label, script, scriptChoices = [], debugEnabled = false }) {
+    async attach({
+      id,
+      run,
+      label,
+      script,
+      scriptChoices = [],
+      debugEnabled = false,
+      devGrantsEnabled = false,
+    }) {
       if (closed) throw new Error('MONITOR_CLOSED');
       const replay = createRemoteReplay();
       const resource = { publisher: null, replay, coreRun: null };
@@ -34,7 +43,7 @@ export function createSharedAttachments(monitor) {
         rejectReady = reject;
       });
       const task = monitor.runCharacter(
-        { id, label, routeKey: run, script, scriptChoices, debugEnabled },
+        { id, label, routeKey: run, script, scriptChoices, debugEnabled, devGrantsEnabled },
         async (publisher) => {
           resource.publisher = publisher;
           resource.coreRun =

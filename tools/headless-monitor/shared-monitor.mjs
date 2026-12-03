@@ -88,6 +88,51 @@ export async function startSharedMonitor({
       return reply(500, { error: 'the script did not change' });
     }
   }
+  /** Handles a bounded dev-only item grant for exactly this run; the target is never supplied. */
+  async function handleGrant(request, response, prefix, entry) {
+    response.setHeader('Cache-Control', 'no-store');
+    const reply = (status, body) => {
+      response.writeHead(status, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify(body));
+    };
+    if (request.method !== 'POST') return reply(405, { error: 'POST only' });
+    if (
+      crossOrigin(request) ||
+      !String(request.headers['content-type']).startsWith('application/json')
+    )
+      return reply(403, { error: 'refused' });
+    if (!entry.devGrantsEnabled || !entry.grantControl || routes.get(prefix) !== entry)
+      return reply(503, { error: 'dev grants unavailable' });
+    let message;
+    try {
+      let total = 0;
+      const chunks = [];
+      for await (const chunk of request) {
+        total += chunk.length;
+        if (total > 512) return reply(413, { error: 'too large' });
+        chunks.push(chunk);
+      }
+      message = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    } catch {
+      return reply(400, { error: 'invalid request' });
+    }
+    if (
+      !message ||
+      typeof message !== 'object' ||
+      typeof message.item !== 'string' ||
+      !/^[a-z0-9_]{1,80}$/.test(message.item) ||
+      !Number.isSafeInteger(message.count) ||
+      message.count < 1 ||
+      message.count > 2147483647
+    )
+      return reply(400, { error: 'invalid item or count' });
+    try {
+      const result = await entry.grantControl(message.item, message.count);
+      return reply(200, { status: result?.status ?? 'unknown' });
+    } catch {
+      return reply(503, { error: 'grant unavailable' });
+    }
+  }
   /** Returns the read-only source of one catalogued passive script, for the viewer's code pane. */
   function handlePassiveSource(request, response, url, entry) {
     response.setHeader('Cache-Control', 'no-store');
@@ -151,7 +196,9 @@ export async function startSharedMonitor({
         response.end();
         return;
       }
-      if (match[2] === '/passive-source') {
+      if (match[2] === '/dev-grant') {
+        void handleGrant(request, response, match[1], entry).catch(() => response.destroy());
+      } else if (match[2] === '/passive-source') {
         handlePassiveSource(request, response, url, entry);
       } else if (match[2] === '/passives') {
         void handlePassives(request, response, match[1], entry).catch(() => response.destroy());
@@ -235,6 +282,8 @@ export async function startSharedMonitor({
         passiveChoices: options.passiveChoices ?? [],
         passiveSources: options.passiveSources ?? {},
         passiveControl: null,
+        grantControl: null,
+        devGrantsEnabled: options.devGrantsEnabled === true,
       };
       routes.set(prefix, entry);
       return {
@@ -243,11 +292,15 @@ export async function startSharedMonitor({
           control.setForward(null);
           entry.scriptControl = null;
           entry.passiveControl = null;
+          entry.grantControl = null;
           attachment.unavailable();
         },
         connected: attachment.connected,
         receiveReplay: attachment.receiveReplay,
         setControl: (writer) => control.setForward(writer),
+        setGrantControl(handler) {
+          entry.grantControl = typeof handler === 'function' ? handler : null;
+        },
         setPassiveControl(handler) {
           entry.passiveControl = typeof handler === 'function' ? handler : null;
         },

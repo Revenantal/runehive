@@ -40,6 +40,7 @@ export function createBotManager({
   stopTimeoutMs = 8000,
   monitorEnabled = false,
   debugEnabled = false,
+  devCredentials = null,
   onMonitorMessage = () => {},
 } = {}) {
   const records = new Map();
@@ -102,7 +103,12 @@ export function createBotManager({
           record.pending.delete(message.id);
           clearTimeout(pending.timer);
           if (message.ok === true)
-            pending.resolve({ status: message.status === 'sent' ? 'sent' : 'refused' });
+            pending.resolve({
+              status:
+                typeof message.status === 'string' && /^[a-z-]{1,30}$/.test(message.status)
+                  ? message.status
+                  : 'refused',
+            });
           else pending.reject(new Error('MONITOR_COMMAND_FAILED'));
         }
       } else if (typeof message.type === 'string' && message.type.startsWith('monitor-')) {
@@ -135,12 +141,15 @@ export function createBotManager({
       }
     });
     try {
-      worker.send({ type: 'start', request, monitor, debug }, (error) => {
-        if (error && !record.exited) {
-          record.state = 'failed';
-          worker.kill('SIGTERM');
-        }
-      });
+      worker.send(
+        { type: 'start', request, monitor, debug, dev: monitor ? devCredentials : null },
+        (error) => {
+          if (error && !record.exited) {
+            record.state = 'failed';
+            worker.kill('SIGTERM');
+          }
+        },
+      );
     } catch {
       record.state = 'failed';
       worker.kill('SIGTERM');

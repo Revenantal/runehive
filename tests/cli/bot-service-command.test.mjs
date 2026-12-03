@@ -26,6 +26,7 @@ test('rejects invalid service flags without starting anything', async (t) => {
     ['--monitor', '--dev'],
     ['--monitor', '--monitor'],
     ['--unknown'],
+    ['--dev-grants'],
   ]) {
     const errors = stream();
     const options = { root, output: stream(), errors, input: { isTTY: false } };
@@ -56,4 +57,21 @@ test('restart needs a stored account and never restarts on unconfirmed logout', 
   const opts = { root, output: stream(), errors, input: { isTTY: false } };
   assert.equal(await runBotServiceCommand(['bot', 'restart', 'Test'], opts), 1);
   assert.match(errors.value(), /stored account/);
+});
+
+test('--dev-grants needs both dev credentials and never starts without them', async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'rh-cmd-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const saved = [process.env.RUNEHIVE_DEV_ACCOUNT, process.env.RUNEHIVE_DEV_PASSWORD];
+  delete process.env.RUNEHIVE_DEV_ACCOUNT;
+  delete process.env.RUNEHIVE_DEV_PASSWORD;
+  t.after(() => {
+    if (saved[0] !== undefined) process.env.RUNEHIVE_DEV_ACCOUNT = saved[0];
+    if (saved[1] !== undefined) process.env.RUNEHIVE_DEV_PASSWORD = saved[1];
+  });
+  const errors = stream();
+  const options = { root, output: stream(), errors, input: { isTTY: false } };
+  assert.equal(await runBotServiceCommand(['start', '--monitor', '--dev-grants'], options), 1);
+  assert.match(errors.value(), /RUNEHIVE_DEV_ACCOUNT/);
+  assert.equal(await runBotServiceCommand(['status'], options), 1, 'no service was started');
 });

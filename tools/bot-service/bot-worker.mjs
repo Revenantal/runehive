@@ -31,7 +31,10 @@ process.on('message', async (input) => {
           type: 'monitor-response',
           id: input.id,
           ok: true,
-          status: result?.status === 'sent' ? 'sent' : 'done',
+          status:
+            typeof result?.status === 'string' && /^[a-z-]{1,30}$/.test(result.status)
+              ? result.status
+              : 'done',
         });
       } catch {
         report({ type: 'monitor-response', id: input.id, ok: false });
@@ -42,15 +45,22 @@ process.on('message', async (input) => {
   let request;
   let monitorEnabled;
   let debugEnabled;
+  let dev;
   try {
     if (
       !input ||
       input.type !== 'start' ||
       typeof input.monitor !== 'boolean' ||
       typeof input.debug !== 'boolean' ||
-      (input.debug && !input.monitor)
+      (input.debug && !input.monitor) ||
+      (input.dev !== null &&
+        input.dev !== undefined &&
+        (!input.monitor ||
+          typeof input.dev.account !== 'string' ||
+          typeof input.dev.password !== 'string'))
     )
       throw new Error('INVALID_WORKER_REQUEST');
+    dev = input.dev ?? null;
     request = parseControlRequest(input.request);
     monitorEnabled = input.monitor;
     debugEnabled = input.debug;
@@ -69,10 +79,13 @@ process.on('message', async (input) => {
     await runFormalClient({
       monitorEnabled,
       debugEnabled,
+      devGrants: Boolean(dev),
       env: {
         ...process.env,
         RUNEHIVE_EXPERIMENT_ACCOUNT: request.name,
         RUNEHIVE_EXPERIMENT_PASSWORD: request.password,
+        // Held only in this worker's memory, handed over the private start message.
+        ...(dev ? { RUNEHIVE_DEV_ACCOUNT: dev.account, RUNEHIVE_DEV_PASSWORD: dev.password } : {}),
       },
       services: {
         ...(workerMonitor ? { startAttachment: async () => workerMonitor } : {}),

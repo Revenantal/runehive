@@ -9,12 +9,15 @@ import { sendControlRequest } from './control-client.mjs';
 import { listAccounts, removeAccount, saveAccount, storedPassword } from './accounts.mjs';
 
 const servicePath = fileURLToPath(new URL('./service-process.mjs', import.meta.url));
-const usage = `Usage: runehive bot-service start [--monitor | --dev] [--debug] | stop | status
+const usage = `Usage: runehive bot-service start [--monitor | --dev] [--debug] [--dev-grants] | stop | status
        runehive bot-service bot start <name> | stop <name> | restart <name> | list
        runehive bot-service account add <name> | remove <name> | list`;
 
 /** Starts the background service and waits for its private endpoint. */
-async function spawnService(stateDirectory, { monitor, debug }) {
+async function spawnService(
+  stateDirectory,
+  { monitor, debug, devGrants, devAccount, devPassword },
+) {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(
       ([key]) => !/password|secret|credential|token|key/i.test(key),
@@ -44,7 +47,7 @@ async function spawnService(stateDirectory, { monitor, debug }) {
     child.once('error', () => finish(false));
     child.once('exit', () => finish(false));
     child.once('message', (message) => finish(message?.ok === true));
-    child.send({ stateDirectory, monitor, debug }, (error) => {
+    child.send({ stateDirectory, monitor, debug, devGrants, devAccount, devPassword }, (error) => {
       if (error) finish(false);
     });
   });
@@ -70,10 +73,12 @@ export async function runBotServiceCommand(
     if (args[0] === 'start') {
       const flags = args.slice(1);
       if (
-        flags.some((flag) => !['--monitor', '--dev', '--debug'].includes(flag)) ||
+        flags.some((flag) => !['--monitor', '--dev', '--debug', '--dev-grants'].includes(flag)) ||
         new Set(flags).size !== flags.length ||
         (flags.includes('--monitor') && flags.includes('--dev')) ||
-        (flags.includes('--debug') && !flags.includes('--monitor') && !flags.includes('--dev'))
+        ((flags.includes('--debug') || flags.includes('--dev-grants')) &&
+          !flags.includes('--monitor') &&
+          !flags.includes('--dev'))
       ) {
         errors.write(`${usage}\n`);
         return 2;
@@ -85,7 +90,23 @@ export async function runBotServiceCommand(
       }
       mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
       const monitor = flags.includes('--monitor') || flags.includes('--dev');
-      await spawnService(stateDirectory, { monitor, debug: flags.includes('--debug') });
+      const devGrants = flags.includes('--dev-grants');
+      const devAccount = process.env.RUNEHIVE_DEV_ACCOUNT;
+      const devPassword = process.env.RUNEHIVE_DEV_PASSWORD;
+      if (devGrants && (!devAccount || !devPassword)) {
+        errors.write(
+          '--dev-grants needs RUNEHIVE_DEV_ACCOUNT and RUNEHIVE_DEV_PASSWORD in .env.\n',
+        );
+        return 1;
+      }
+      // The dev credentials reach the service only over its private start message, never its environment.
+      await spawnService(stateDirectory, {
+        monitor,
+        debug: flags.includes('--debug'),
+        devGrants,
+        devAccount: devGrants ? devAccount : undefined,
+        devPassword: devGrants ? devPassword : undefined,
+      });
       const state = await sendControlRequest(socketPath, { version: 1, command: 'status' });
       output.write('Bot service started.\n');
       if (monitor && state.monitor === 'running')

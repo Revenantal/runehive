@@ -9,7 +9,14 @@ process.once('message', async (message) => {
     typeof message.stateDirectory !== 'string' ||
     typeof message.monitor !== 'boolean' ||
     typeof message.debug !== 'boolean' ||
-    (message.debug && !message.monitor)
+    (message.debug && !message.monitor) ||
+    typeof message.devGrants !== 'boolean' ||
+    (message.devGrants &&
+      (!message.monitor ||
+        typeof message.devAccount !== 'string' ||
+        typeof message.devPassword !== 'string' ||
+        !message.devAccount ||
+        !message.devPassword))
   )
     return;
   started = true;
@@ -21,6 +28,10 @@ process.once('message', async (message) => {
       stateDirectory: message.stateDirectory,
       monitorEnabled: message.monitor,
       debugEnabled: message.debug,
+      devGrants: message.devGrants,
+      devCredentials: message.devGrants
+        ? { account: message.devAccount, password: message.devPassword }
+        : undefined,
       gameHost: process.env.RUNEHIVE_EXPERIMENT_HOST || '127.0.0.1',
       monitorBind: process.env.RUNEHIVE_MONITOR_BIND || '127.0.0.1',
       monitorPort: Number(rawPort),

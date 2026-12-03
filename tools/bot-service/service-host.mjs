@@ -22,12 +22,16 @@ export async function startBotServiceHost({
   createManager = createBotManager,
   monitorEnabled = false,
   debugEnabled = false,
+  devGrants = false,
+  devCredentials,
   gameHost = '127.0.0.1',
   monitorBind = '127.0.0.1',
   monitorPort = 4310,
   onClosed,
 }) {
   if (debugEnabled && !monitorEnabled) throw new Error('DEBUG_REQUIRES_MONITOR');
+  if (devGrants && (!monitorEnabled || !devCredentials))
+    throw new Error('DEV_GRANTS_REQUIRE_MONITOR');
   let monitor;
   let monitorUnavailable = false;
   let source;
@@ -89,7 +93,10 @@ export async function startBotServiceHost({
       }
     }
   }
-  manager ??= createManager({ onMonitorMessage });
+  manager ??= createManager({
+    onMonitorMessage,
+    devCredentials: devGrants ? devCredentials : null,
+  });
   let shutdown;
   let closePromise;
   /** Stops all bots once, retaining their actual or unknown logout outcomes. */
@@ -122,6 +129,7 @@ export async function startBotServiceHost({
       scriptChoices: scriptNames,
       passiveChoices: passiveNames,
       passiveSources,
+      devGrantsEnabled: devGrants,
     });
     if (monitor !== currentMonitor) {
       await attachment.detach();
@@ -134,6 +142,10 @@ export async function startBotServiceHost({
         packets: packets.map((packet) => ({ opcode: packet.opcode, payload: [...packet.payload] })),
       }),
     );
+    if (devGrants)
+      attachment.setGrantControl((item, count) =>
+        manager.monitorCommand(request.name, run, { type: 'grant', item, count }),
+      );
     attachment.setPassiveControl((action, name) =>
       manager.monitorCommand(request.name, run, { type: 'passive', action, name }),
     );

@@ -29,7 +29,7 @@ runehive bot-service stop                        # stops every bot, then the ser
 - With `--monitor`, one monitor starts on `RUNEHIVE_MONITOR_BIND`/`RUNEHIVE_MONITOR_PORT`. Select a character in the page; its game view, timeline, events, script picker and input go only to that bot's current run. Switching closes the previous view, and requests that finish late are ignored. A bot that is stopped stays listed as stopped.
 - The monitor failing, or a bot's replay overflowing, makes only the view unavailable; the bots stay logged in. Stopping one bot does not affect the others.
 - At most 8 bots run at once, logins are paced two seconds apart, and at most 16 replay viewers connect across the whole monitor.
-- The monitor has no authentication or encryption. It does not offer debug item grants; `--dev-grants` is not available through the service.
+- The monitor has no authentication or encryption. With `--dev-grants` (see Flags), anyone who can reach it can also request debug item grants for the characters.
 - `bot restart` starts again only after a confirmed `closed` logout, never after `unknown`. It waits about 8 seconds first, because an immediate login right after logout failed in live use, then retries up to twice. A dropped bot is not restarted automatically.
 - Stopping a bot or the service requests logout and waits a bounded time. A forced stop or a missing close is reported as `logout: unknown`; do not read it as confirmed.
 - **Passive scripts** ([decision 0021](../../../docs/decisions/0021-passive-scripts.md)) react to host-evaluated triggers, such as another player saying the character's name. Pick a bot in the monitor and use the Passive scripts panel to equip up to eight; the panel shows each script's priority, state and how often it fired. Equipped sets reset when a bot restarts.
@@ -41,9 +41,10 @@ runehive bot-service stop                        # stops every bot, then the ser
 | --- | --- |
 | `--monitor` | Start the shared Character Monitor with the service. |
 | `--dev` | Alias for `--monitor`; do not combine the two. |
+| `--dev-grants` | Enables debug-only item grants ([decision 0016](../../../docs/decisions/0016-debug-item-grants.md)) through a **separate staff account** from `RUNEHIVE_DEV_ACCOUNT` and `RUNEHIVE_DEV_PASSWORD` in `.env`. Requires `--monitor` or `--dev`. The credentials reach the service only over its private start message, never its environment or command line. The Give-item dialog appears for the selected character and any request marks that run as not clean evidence. Item names are lowercase game names such as `logs`; the staff account never becomes a bot and is never granted to an agent. Off by default. |
 | `--debug` | Enable script line tracing and bounded variable snapshots. Requires `--monitor` or `--dev`; can slow scripts. |
 
-Debug item grants (`--dev-grants`) are not available through the service. Each bot starts with `general/idle.mjs`; the monitor picker starts or stops any committed sample listed in `tools/headless-client/script-catalogue.mjs`, grouped in the picker by category folder (General, Navigation, Chat, Skilling, Dialogue, Random Events) without logging out. Stopping a script keeps the character logged in with keepalives. Human input or cancellation can leave an action's outcome unknown.
+Each bot starts with `general/idle.mjs`; the monitor picker starts or stops any committed sample listed in `tools/headless-client/script-catalogue.mjs`, grouped in the picker by category folder (General, Navigation, Chat, Skilling, Dialogue, Random Events) without logging out. Stopping a script keeps the character logged in with keepalives. Human input or cancellation can leave an action's outcome unknown.
 
 ## Configuration
 

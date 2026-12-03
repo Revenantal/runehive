@@ -19,6 +19,7 @@ export function createWorkerMonitor({ send, createMirror = createMirrorTransport
   let control = null;
   let scriptControl = null;
   let passiveControl = null;
+  let grantControl = null;
   let replay;
   let mirror;
   let pending = 0;
@@ -30,6 +31,7 @@ export function createWorkerMonitor({ send, createMirror = createMirrorTransport
     control = null;
     scriptControl = null;
     passiveControl = null;
+    grantControl = null;
     replay?.close();
     try {
       send({ type: 'monitor-unavailable' }, () => {});
@@ -95,9 +97,11 @@ export function createWorkerMonitor({ send, createMirror = createMirrorTransport
     setScriptControl(writer) {
       scriptControl = typeof writer === 'function' ? writer : null;
     },
-    /** Explicit debug grants are not enabled through this attachment. */
-    setGrantControl() {},
-    markDevGrant() {},
+    /** Supplies the host's dev grant handler for this session; null ends it. */
+    setGrantControl(writer) {
+      grantControl = typeof writer === 'function' ? writer : null;
+    },
+    markDevGrant: () => emit({ type: 'monitor-update', method: 'markDevGrant', value: null }),
     record() {},
     /** Handles only typed monitor requests; the session still validates human intent. */
     async command(message) {
@@ -143,6 +147,16 @@ export function createWorkerMonitor({ send, createMirror = createMirrorTransport
         message.name.length <= 100
       )
         return passiveControl(message.action, message.name);
+      if (
+        message.type === 'grant' &&
+        grantControl &&
+        typeof message.item === 'string' &&
+        /^[a-z0-9_]{1,80}$/.test(message.item) &&
+        Number.isSafeInteger(message.count) &&
+        message.count >= 1 &&
+        message.count <= 2147483647
+      )
+        return grantControl(message.item, message.count);
       throw new Error('INVALID_MONITOR_COMMAND');
     },
     /** Drops monitoring while leaving the worker session running. */
@@ -153,6 +167,7 @@ export function createWorkerMonitor({ send, createMirror = createMirrorTransport
       control = null;
       scriptControl = null;
       passiveControl = null;
+      grantControl = null;
     },
   };
   for (const name of updates)

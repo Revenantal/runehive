@@ -31,18 +31,6 @@ main[hidden] {
 }
 main {
   display: grid;
-  grid-template-columns: 765px minmax(320px, 1fr) 320px;
-  grid-template-areas:
-    'status status status'
-    'dev dev dev'
-    'view script passives'
-    'timeline timeline timeline'
-    'events events events';
-  gap: 12px;
-  padding: 12px;
-  min-width: 1440px;
-}
-main:has(#passives[hidden]) {
   grid-template-columns: 765px minmax(320px, 1fr);
   grid-template-areas:
     'status status'
@@ -50,18 +38,11 @@ main:has(#passives[hidden]) {
     'view script'
     'timeline timeline'
     'events events';
+  gap: 12px;
+  padding: 12px;
   min-width: 1100px;
 }
 main:has(.debug-variables:not([hidden])) {
-  grid-template-areas:
-    'status status status'
-    'dev dev dev'
-    'view script passives'
-    'variables variables variables'
-    'timeline timeline timeline'
-    'events events events';
-}
-main:has(.debug-variables:not([hidden])):has(#passives[hidden]) {
   grid-template-areas:
     'status status'
     'dev dev'
@@ -70,8 +51,8 @@ main:has(.debug-variables:not([hidden])):has(#passives[hidden]) {
     'timeline timeline'
     'events events';
 }
-@media (min-width: 1800px) {
-  main:has(.debug-variables:not([hidden])):has(#passives[hidden]) {
+@media (min-width: 1450px) {
+  main:has(.debug-variables:not([hidden])) {
     grid-template-columns: 765px 220px minmax(320px, 1fr);
     grid-template-areas:
       'status status status'
@@ -296,24 +277,24 @@ h2 {
 .script-controls button[hidden] {
   display: none;
 }
-.script-controls .script-state {
+.script-state {
   min-width: 5.5em;
   font-size: 0.8rem;
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
-.script-controls .script-state::before {
+.script-state::before {
   content: '\25CF';
   margin-right: 0.5em;
 }
-.script-controls .script-state[data-run='running'] {
+.script-state[data-run='running'] {
   color: #a6d89c;
 }
-.script-controls .script-state[data-run='stopped'] {
+.script-state[data-run='stopped'] {
   color: #e6bf82;
 }
-.script-controls .script-state[data-run='unavailable'] {
+.script-state[data-run='unavailable'] {
   color: #858585;
 }
 .script-controls span {
@@ -839,7 +820,6 @@ pre {
       'dev'
       'view'
       'script'
-      'passives'
       'timeline'
       'events';
     min-width: 789px;
@@ -851,7 +831,6 @@ pre {
       'dev'
       'view'
       'script'
-      'passives'
       'variables'
       'timeline'
       'events';
@@ -861,114 +840,167 @@ pre {
   }
 }
 
-.passive-panel {
-  grid-area: passives;
-  height: 503px;
+/* Header: the run state sits to the right of the title, with the script name beneath it. */
+.script-heading {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+}
+.script-heading .script-state {
   min-width: 0;
-  overflow-y: auto;
-  padding: 12px;
-  border: 1px solid #444444;
-  background: #111111;
 }
-.code-tabs {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-bottom: 6px;
-}
-.code-tabs button {
-  padding: 3px 14px;
-  border: 1px solid #444444;
-  border-radius: 0;
-  background: #111111;
-  color: #aaaaaa;
-  font: inherit;
-  font-size: 0.78rem;
-  cursor: pointer;
-}
-.code-tabs button[aria-selected='true'] {
-  border-color: #6aa7ff;
-  color: #e3e3e3;
-  background: #1b2736;
-}
-.code-tab-label {
-  margin-left: 8px;
-  color: #8a8a8a;
-  font-size: 0.75rem;
-}
-.passive-panel[hidden] {
-  display: none;
-}
-.passive-panel h2 {
-  font-size: 0.75rem;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  margin: 0;
-}
-.passive-panel ul {
-  list-style: none;
-  margin: 6px 0 0;
-  padding: 0;
-}
-.passive {
-  padding: 4px 0;
-  border-top: 1px solid #262626;
-}
-.passive:first-child {
-  border-top: 0;
-}
-.passive-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  font-size: 0.8rem;
-}
-.passive-name {
-  flex: 1 1 8em;
-  font-weight: 600;
-}
-.passive-badge {
-  padding: 0 6px;
-  border: 1px solid #555555;
-  font-size: 0.65rem;
-  text-transform: uppercase;
-  color: #aaaaaa;
-}
-.passive-badge.emergency {
-  border-color: #b3563f;
-  color: #ff9a80;
-}
-.passive-state {
-  flex: 1 1 6em;
-  color: #8a8a8a;
-}
-.passive.equipped .passive-state {
-  color: #7ee08f;
-}
-.passive[data-state='running'] .passive-state {
-  color: #ffd166;
-}
-.passive-detail {
+.script-subtext {
   color: #8a8a8a;
   font-size: 0.72rem;
-  margin-top: 2px;
+}
+/* Play and stop share one button, colored by what pressing it does. */
+.script-toggle {
+  width: 2.2rem;
+  padding: 4px 0;
+  border-radius: 3px;
+  font-size: 0.85rem;
+  line-height: 1;
+}
+.script-controls .script-toggle[data-mode='play'] {
+  border-color: #3f8f55;
+  background: #173323;
+  color: #7ee08f;
+}
+.script-controls .script-toggle[data-mode='stop'] {
+  border-color: #a24b4b;
+  background: #351818;
+  color: #ff8f8f;
+}
+.script-controls .script-toggle:disabled {
+  border-color: #333333;
+  background: #111111;
+  color: #666666;
+}
+.passive-controls {
+  margin-top: -2px;
+}
+.passive-slots {
+  color: #8a8a8a;
+  font-size: 0.72rem;
+}
+/* A dropdown: the field reads as a closed select, with a caret that rotates when open. */
+.combo.dropdown {
+  flex: 1;
+  min-width: 10em;
+}
+.combo.dropdown input {
+  padding: 5px 28px 5px 9px;
+  border-radius: 3px;
+  background: #181818;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+.combo.dropdown input:hover:not(:disabled) {
+  border-color: #888888;
+  background: #1e1e1e;
+}
+.combo.dropdown input::placeholder {
+  color: #9a9a9a;
+}
+.combo.dropdown .caret {
+  position: absolute;
+  top: 50%;
+  right: 10px;
+  width: 0;
+  height: 0;
+  margin-top: -2px;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-top: 6px solid #9a9a9a;
+  pointer-events: none;
+}
+.combo.dropdown:has(input[aria-expanded='true']) .caret {
+  border-top: 0;
+  border-bottom: 6px solid #9a9a9a;
+}
+.combo.dropdown ul {
+  border-radius: 3px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+}
+.combo-option input[type='checkbox'] {
+  width: auto;
+  margin: 0 8px 0 0;
+  padding: 0;
+  cursor: pointer;
+  pointer-events: none;
+}
+.combo-option:has(input[type='checkbox']) {
+  display: flex;
+  align-items: center;
+  padding-left: 10px;
+}
+.combo-option.disabled {
+  color: #666666;
+  cursor: default;
+}
+.combo-option.checked {
+  color: #7ee08f;
+}
+/* Equipped passive scripts: name, a priority icon with a tooltip, and an eye to read the code. */
+.passive-list {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 4px 8px;
+  border: 1px solid #2a2a2a;
+  border-radius: 3px;
+  background: #141414;
+}
+.passive-list[hidden] {
+  display: none;
+}
+.passive {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 0.8rem;
 }
 .passive.viewed {
   background: #1b2736;
 }
-.passive button {
-  padding: 2px 10px;
-  border: 1px solid #555555;
-  border-radius: 0;
+.passive[data-state='running'] .passive-name {
+  color: #ffd166;
+}
+.passive-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.passive-icon {
+  cursor: help;
+  color: #aaaaaa;
+}
+.passive-icon.emergency {
+  color: #ff9a80;
+}
+.passive-eye {
+  padding: 0 6px;
+  border: 1px solid #444444;
+  border-radius: 3px;
   background: #111111;
   color: #e3e3e3;
-  font: inherit;
-  font-size: 0.75rem;
+  font-size: 0.85rem;
+  line-height: 1.4;
   cursor: pointer;
 }
-.passive button:disabled {
-  color: #666666;
-  border-color: #333333;
-  cursor: default;
+.passive.viewed .passive-eye {
+  border-color: #6aa7ff;
+}
+.passive-none {
+  color: #8a8a8a;
+  font-size: 0.78rem;
+}
+.code-label {
+  margin: 0 0 4px;
+  color: #8a8a8a;
+  font-size: 0.75rem;
+  min-height: 1em;
 }

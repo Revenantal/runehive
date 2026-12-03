@@ -91,3 +91,35 @@ test('passive equip commands reach only a registered control and are validated',
     ['unequip', 'chat/a.mjs'],
   ]);
 });
+
+test('grant commands need a registered control and a bounded item and count', async () => {
+  const calls = [];
+  const sent = [];
+  const monitor = createWorkerMonitor({
+    send: (message, callback) => {
+      sent.push(message);
+      callback(null);
+    },
+    createMirror: () => ({ transport: {}, subscribe: () => () => {} }),
+  });
+  await assert.rejects(monitor.command({ type: 'grant', item: 'logs', count: 1 }), {
+    message: 'INVALID_MONITOR_COMMAND',
+  });
+  monitor.setGrantControl(async (item, count) => {
+    calls.push([item, count]);
+    return { status: 'submitted' };
+  });
+  assert.deepEqual(await monitor.command({ type: 'grant', item: 'logs', count: 3 }), {
+    status: 'submitted',
+  });
+  for (const bad of [
+    { type: 'grant', item: 'Logs!', count: 1 },
+    { type: 'grant', item: 'logs', count: 0 },
+    { type: 'grant', item: 'logs', count: 1.5 },
+    { type: 'grant', item: 'x'.repeat(81), count: 1 },
+  ])
+    await assert.rejects(monitor.command(bad), { message: 'INVALID_MONITOR_COMMAND' });
+  monitor.markDevGrant();
+  assert.deepEqual(calls, [['logs', 3]]);
+  assert.equal(sent.at(-1).method, 'markDevGrant');
+});

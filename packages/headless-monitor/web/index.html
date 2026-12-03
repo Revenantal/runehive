@@ -97,58 +97,74 @@
       <aside class="script" aria-label="Script">
         <div class="section-head">
           <h1>Script</h1>
-          <span class="script-meta">
-            <span
-              id="script-debug"
-              title="Line-by-line monitoring and bounded local-variable snapshots; tracing can slow scripts"
-              >debug off</span
+          <div class="script-heading">
+            <span id="script-state" class="script-state" role="status" data-run="unavailable"
+              >Unavailable</span
             >
-            <span id="script-name">—</span>
-          </span>
+            <span class="script-subtext">
+              <span
+                id="script-debug"
+                title="Line-by-line monitoring and bounded local-variable snapshots; tracing can slow scripts"
+                >debug off</span
+              >
+              <span id="script-name">—</span>
+            </span>
+          </div>
         </div>
         <div id="script-controls" class="script-controls" hidden>
-          <span id="script-state" class="script-state" role="status" data-run="unavailable"
-            >Unavailable</span
-          >
-          <div class="combo">
+          <div class="combo dropdown">
             <input
               id="script-search"
               type="text"
               role="combobox"
-              aria-label="Sample script"
+              aria-label="Script"
               aria-controls="script-list"
               aria-autocomplete="list"
               aria-expanded="false"
-              placeholder="Search scripts…"
+              placeholder="Select a script"
               autocomplete="off"
               spellcheck="false"
             />
+            <span class="caret" aria-hidden="true"></span>
             <ul id="script-list" role="listbox" hidden></ul>
           </div>
           <select id="script-choice" aria-hidden="true" tabindex="-1" hidden></select>
-          <button id="script-start" type="button">Start</button>
-          <button id="script-stop" type="button">Stop</button>
+          <button id="script-toggle" class="script-toggle" type="button" data-mode="play">▶</button>
           <span id="script-status" role="status"></span>
         </div>
-        <div class="code-tabs" role="tablist" aria-label="Which script to show">
-          <button id="tab-active" type="button" role="tab" aria-selected="true">Active</button>
-          <button id="tab-passive" type="button" role="tab" aria-selected="false">Passive</button>
-          <span id="tab-label" class="code-tab-label"></span>
+        <div id="passive-controls" class="script-controls passive-controls" hidden>
+          <div class="combo dropdown">
+            <input
+              id="passive-search"
+              type="text"
+              role="combobox"
+              aria-label="Passive scripts"
+              aria-controls="passive-picker"
+              aria-autocomplete="list"
+              aria-expanded="false"
+              placeholder="Select passive scripts"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <span class="caret" aria-hidden="true"></span>
+            <ul id="passive-picker" role="listbox" aria-multiselectable="true" hidden></ul>
+          </div>
+          <span id="passive-slots" class="passive-slots"></span>
         </div>
+        <ul
+          id="passive-list"
+          class="passive-list"
+          aria-label="Equipped passive scripts"
+          hidden
+        ></ul>
+        <span id="passive-status" role="status"></span>
+        <div class="code-label"><span id="tab-label"></span></div>
         <div class="code-view">
           <div id="line-numbers" aria-hidden="true"></div>
           <pre
             id="source-scroll"
           ><code id="source" class="language-javascript">No script running</code></pre>
         </div>
-      </aside>
-      <aside id="passives" class="passive-panel" aria-label="Passive scripts" hidden>
-        <div class="section-head">
-          <h2>Passive scripts</h2>
-          <span id="passive-slots" class="script-meta"></span>
-        </div>
-        <ul id="passive-list"></ul>
-        <span id="passive-status" role="status"></span>
       </aside>
       <aside id="debug-variables" class="debug-variables" aria-label="Script variables" hidden>
         <strong>Variables · last observed</strong>

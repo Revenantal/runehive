@@ -121,3 +121,49 @@ test('passive source is served read-only, only for catalogued names of that run'
   assert.equal((await get('__proto__')).status, 404);
   assert.equal((await get('chat/reply.mjs', { method: 'POST' })).status, 404);
 });
+
+test('dev grants reach only the selected run, need the host flag, and never take a target', async (t) => {
+  const host = await startSharedMonitor({ gameHost: '127.0.0.1', port: 0 });
+  t.after(() => host.close());
+  const aRun = randomUUID();
+  const bRun = randomUUID();
+  const a = await host.attach({
+    id: 'test',
+    run: aRun,
+    label: 'Test',
+    script,
+    devGrantsEnabled: true,
+  });
+  const b = await host.attach({ id: 'adrian', run: bRun, label: 'Adrian', script });
+  const calls = [];
+  a.setGrantControl(async (item, count) => {
+    calls.push([item, count]);
+    return { status: 'submitted' };
+  });
+  b.setGrantControl(async () => ({ status: 'submitted' }));
+  const post = (run, body, headers = {}) =>
+    fetch(new URL(`/runs/${run.id}/${run.key}/dev-grant`, host.url), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    });
+  const first = { id: 'test', key: aRun };
+  const second = { id: 'adrian', key: bRun };
+  const ok = await post(first, { item: 'logs', count: 2 });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(await ok.json(), { status: 'submitted' });
+  assert.deepEqual(calls, [['logs', 2]]);
+  assert.equal(
+    (await post(second, { item: 'logs', count: 2 })).status,
+    503,
+    'not enabled for that run',
+  );
+  assert.equal((await post(first, { item: 'Bad Item', count: 2 })).status, 400);
+  assert.equal((await post(first, { item: 'logs', count: 0 })).status, 400);
+  assert.equal((await post(first, { item: 'logs', count: 1, target: 'someone' })).status, 200);
+  assert.equal(
+    (await post(first, { item: 'logs', count: 2 }, { Origin: 'https://untrusted.invalid' })).status,
+    403,
+  );
+  assert.deepEqual(calls.at(-1), ['logs', 1], 'a supplied target is ignored');
+});

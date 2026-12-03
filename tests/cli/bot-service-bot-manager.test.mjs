@@ -55,7 +55,7 @@ test('monitor commands address only the active worker generation', async () => {
   const request = worker.request;
   assert.equal(request.type, 'monitor-command');
   worker.emit('message', { type: 'monitor-response', id: request.id, ok: true, status: 'done' });
-  assert.deepEqual(await response, { status: 'refused' });
+  assert.deepEqual(await response, { status: 'done' });
   await assert.rejects(manager.monitorCommand('Test', '00000000-0000-4000-8000-000000000001', {}), {
     message: 'MONITOR_UNAVAILABLE',
   });
@@ -117,4 +117,34 @@ test('late or forged monitor responses cannot resolve another command', async ()
   await assert.rejects(pending, { message: 'MONITOR_COMMAND_FAILED' });
   worker.emit('message', { type: 'monitor-response', id: real, ok: true });
   worker.emit('exit', 0);
+});
+
+test('dev credentials go only to monitored workers, over the private start message', () => {
+  const sent = [];
+  const make = () => {
+    const worker = new FakeWorker();
+    const send = worker.send.bind(worker);
+    worker.send = (message, callback) => {
+      sent.push(message);
+      send(message, callback);
+    };
+    return worker;
+  };
+  const manager = createBotManager({
+    launch: make,
+    devCredentials: { account: 'staff', password: 'sample' },
+  });
+  manager.start(startRequest('Test'), { monitor: true });
+  assert.deepEqual(sent[0].dev, { account: 'staff', password: 'sample' });
+  const other = createBotManager({
+    launch: make,
+    devCredentials: { account: 'staff', password: 'x' },
+  });
+  other.start(startRequest('Adrian'), { monitor: false });
+  assert.equal(sent[1].dev, null, 'an unmonitored worker never receives them');
+  assert.equal(
+    JSON.stringify(manager.list()).includes('sample'),
+    false,
+    'listings never include credentials',
+  );
 });
