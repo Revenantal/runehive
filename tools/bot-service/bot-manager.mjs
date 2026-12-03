@@ -71,10 +71,15 @@ export function createBotManager({
     const key = canonicalName(request.name);
     const prior = records.get(key);
     if (prior && !prior.exited) throw new Error('BOT_ALREADY_ACTIVE');
+    // A new worker cannot inherit the prior session's unresolved action gate. Do not silently
+    // start gameplay after a connected worker lost its session without confirmed logout.
+    if (prior?.connected && prior.logout !== 'closed') throw new Error('RECOVERY_REQUIRED');
     if ([...records.values()].filter((entry) => !entry.exited).length >= 8)
       throw new Error('BOT_LIMIT_REACHED');
     if (!prior && records.size >= 16) {
-      const oldestStopped = [...records.entries()].find(([, entry]) => entry.exited);
+      const oldestStopped = [...records.entries()].find(
+        ([, entry]) => entry.exited && (!entry.connected || entry.logout === 'closed'),
+      );
       if (!oldestStopped) throw new Error('BOT_LIMIT_REACHED');
       records.delete(oldestStopped[0]);
     }
@@ -90,6 +95,7 @@ export function createBotManager({
       state: 'starting',
       logout: 'unknown',
       exited: false,
+      connected: false,
       monitor,
       worker,
     };
@@ -118,7 +124,10 @@ export function createBotManager({
           /* Monitoring cannot stop a bot. */
         }
       }
-      if (message.type === 'connected' && record.state === 'starting') record.state = 'running';
+      if (message.type === 'connected') {
+        record.connected = true;
+        if (record.state === 'starting') record.state = 'running';
+      }
       if (message.type === 'logout' && ['closed', 'unknown'].includes(message.status))
         record.logout = message.status;
       if (message.type === 'failed') record.state = 'failed';

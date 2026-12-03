@@ -19,6 +19,10 @@ An active script does one job at a time, such as cutting trees. Things the activ
 - **Safe settling.** A handler waits for in-flight actions to settle. If they do not settle within the bounded wait, the handler is not run; a timeout never authorizes overlapping actions. Cancellation while waiting also prevents invocation.
 - Handlers cannot start or stop scripts or equip others, and they run in the worker like active scripts do until the [sealed wall](0018-sealed-child-process-for-generated-scripts.md) is wired in.
 
+## Verification
+
+The owner reports that, while `test` repeatedly walked back and forth, giving it bones caused the equipped bone handler to run and bury them. This is a useful live observation of an event script alongside an active walking script, but the bones were supplied through a debug grant, not acquired through ordinary play. The report does not establish the exact timing or outcome of the interrupted walk, or verify item pickup.
+
 ## Consequences
 
 - Combat and low-health triggers need new perception and new trigger kinds first. They are planned, not built.

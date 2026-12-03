@@ -173,3 +173,85 @@ test('refuses to run when the wall is unavailable', async () => {
     runSealedScript({ scriptPath: import.meta.filename, player: fakePlayer(), signal: undefined }),
   );
 });
+
+test('sealed child cannot issue an action after declaring completion', { skip }, async (t) => {
+  const log = [];
+  const file = await script(
+    t,
+    `export async function run() {
+      process.stdout.write(JSON.stringify({t:'done',ok:true}) + '\\n' +
+        JSON.stringify({t:'call',id:1,method:'walkTo',args:[{x:1,z:1,level:0}]}) + '\\n');
+    }`,
+  );
+  const result = await runSealedScript({
+    scriptPath: file,
+    player: fakePlayer(log),
+    signal: new AbortController().signal,
+  });
+  assert.deepEqual(result, { status: 'finished', reason: 'completed' });
+  assert.deepEqual(log, [], 'a terminal message closes the action channel immediately');
+});
+
+test(
+  'a terminal message with an unfinished action aborts it and fails closed',
+  { skip },
+  async (t) => {
+    let aborted = false;
+    const file = await script(
+      t,
+      `export async function run() {
+      process.stdout.write(JSON.stringify({t:'call',id:1,method:'walkTo',args:[{x:1,z:1,level:0}]}) + '\\n' +
+        JSON.stringify({t:'done',ok:true}) + '\\n');
+    }`,
+    );
+    const player = {
+      ...fakePlayer(),
+      walkTo: async (tile, signal) => {
+        await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+        aborted = signal.aborted;
+        return { status: 'unknown' };
+      },
+    };
+    const result = await runSealedScript({ scriptPath: file, player });
+    assert.deepEqual(result, { status: 'killed', reason: 'PENDING_ACTIONS' });
+    assert.equal(aborted, true);
+  },
+);
+
+test(
+  'a cancelled child does not release the runner until its host action settles',
+  { skip },
+  async (t) => {
+    let release;
+    let started;
+    const actionStarted = new Promise((resolve) => {
+      started = resolve;
+    });
+    const file = await script(
+      t,
+      `export async function run(player) { await player.walkTo({x:1,z:1,level:0}); }`,
+    );
+    const player = {
+      ...fakePlayer(),
+      walkTo: () =>
+        new Promise((resolve) => {
+          release = resolve;
+          started();
+        }),
+    };
+    const controller = new AbortController();
+    let finished = false;
+    const running = runSealedScript({ scriptPath: file, player, signal: controller.signal }).then(
+      (result) => {
+        finished = true;
+        return result;
+      },
+    );
+    await actionStarted;
+    controller.abort();
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    assert.equal(finished, false, 'cancellation does not establish that the host action stopped');
+    release({ status: 'unknown' });
+    assert.deepEqual(await running, { status: 'cancelled', reason: 'cancelled' });
+  },
+);

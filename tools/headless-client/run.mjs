@@ -32,10 +32,23 @@ export async function runFormalClient({
   const makeTransport = services.makeTransport ?? createHostTransport;
   const openSession = services.openSession ?? openHostSession;
   const scriptFile = script;
+  const sealedSetting = env.RUNEHIVE_SEALED_SAMPLES || '0';
+  if (!['0', '1'].includes(sealedSetting)) throw new Error('INVALID_SEALED_SAMPLES_SETTING');
+  const sealedSamples = sealedSetting === '1';
+  let sealedLoader;
+  if (sealedSamples) {
+    // Verify isolation before opening a game session; never fall back to worker execution.
+    const wall = await import('../script-wall/wall.mjs');
+    const check = await (services.wallSelfCheck ?? wall.wallSelfCheck)();
+    if (!check.ok) throw new Error('SEALED_WALL_UNAVAILABLE');
+    sealedLoader = (await import('./sealed-sample-loader.mjs')).loadSealedSampleScript;
+  }
   // A test may supply the script's code; real runs only ever load the fixed sample scripts.
-  const loadScript = services.runScript
-    ? async () => ({ run: services.runScript, source: '// supplied by the test\n' })
-    : loadSampleScript;
+  const loadScript = sealedSamples
+    ? (name) => sealedLoader(name, services.runSealedScript)
+    : services.runScript
+      ? async () => ({ run: services.runScript, source: '// supplied by the test\n' })
+      : loadSampleScript;
   // Non-idle scripts and monitor sessions get walking and interaction prepared up front;
   // a script only acts on capabilities its code actually calls.
   const capable = scriptFile !== 'general/idle.mjs' || monitorEnabled;
@@ -358,8 +371,12 @@ export async function runFormalClient({
             notify,
             signal: stop.signal,
             debug: debugEnabled
-              ? (services.createDebugger ??
-                (await import('./script-debugger.mjs')).createScriptDebugger)
+              ? sealedSamples
+                ? async () => {
+                    throw new Error('SEALED_DEBUG_UNAVAILABLE');
+                  }
+                : (services.createDebugger ??
+                  (await import('./script-debugger.mjs')).createScriptDebugger)
               : undefined,
           });
           // Viewers choose among the fixed sample scripts; stopping leaves the bot logged in.

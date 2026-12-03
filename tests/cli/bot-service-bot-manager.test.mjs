@@ -148,3 +148,37 @@ test('dev credentials go only to monitored workers, over the private start messa
     'listings never include credentials',
   );
 });
+
+test('refuses a fresh worker after an observed session ends without confirmed logout', () => {
+  const workers = [];
+  let now = 0;
+  const manager = createBotManager({
+    now: () => now,
+    launch: () => {
+      const worker = new FakeWorker();
+      workers.push(worker);
+      return worker;
+    },
+  });
+  manager.start(startRequest('Test'));
+  workers[0].emit('message', { type: 'connected' });
+  workers[0].emit('exit', 1);
+  now += 3000;
+  assert.throws(() => manager.start(startRequest('test')), { message: 'RECOVERY_REQUIRED' });
+  assert.equal(workers.length, 1, 'a blocked restart never launches another worker');
+  manager.start(startRequest('Adrian'));
+  assert.equal(workers.length, 2, 'other accounts remain independent');
+});
+
+test('a late connected notification while stopping still preserves the recovery barrier', async () => {
+  const worker = new FakeWorker();
+  let now = 0;
+  const manager = createBotManager({ launch: () => worker, now: () => now });
+  manager.start(startRequest('Test'));
+  const stopping = manager.stop('Test');
+  worker.emit('message', { type: 'connected' });
+  worker.emit('exit', 1);
+  assert.equal((await stopping).logout, 'unknown');
+  now += 3000;
+  assert.throws(() => manager.start(startRequest('Test')), { message: 'RECOVERY_REQUIRED' });
+});

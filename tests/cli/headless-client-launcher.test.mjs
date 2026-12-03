@@ -292,3 +292,25 @@ test('dev give is absent by default and available only with host credentials and
     /DEV_GRANT_CONFIGURATION_REQUIRED/,
   );
 });
+
+test('sealed sample mode uses the wall after its self-check, not the worker script', async () => {
+  const { services, calls } = fixture(() => {
+    throw new Error('unexpected monitor');
+  });
+  services.wallSelfCheck = async () => {
+    calls.push('wall-check');
+    return { ok: true };
+  };
+  services.runSealedScript = async ({ scriptPath, player, signal }) => {
+    calls.push('sealed-script');
+    assert.match(scriptPath, /scripts\/general\/idle\.mjs$/);
+    assert.equal(player.position().status, 'known');
+    assert.ok(signal instanceof AbortSignal);
+    return { status: 'finished', reason: 'completed' };
+  };
+  await runFormalClient({ env: { RUNEHIVE_SEALED_SAMPLES: '1' }, services });
+  assert.ok(calls.indexOf('wall-check') < calls.indexOf('connect'));
+  assert.ok(calls.includes('sealed-script'));
+  assert.equal(calls.includes('script'), false, 'never falls back to an in-worker sample');
+  assert.ok(calls.includes('logout'));
+});

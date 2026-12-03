@@ -193,12 +193,17 @@ export async function runSealedScript({ scriptPath, player, signal, limits = {} 
     { stdio: ['pipe', 'pipe', 'ignore'], env: {} },
   );
   let outcome = null;
+  let accepting = true;
+  let pendingActions = 0;
+  const activeActions = new Set();
   let calls = 0;
   const recent = [];
   let buffer = '';
   let last = '';
   const controller = new AbortController();
   const finish = (status, reason) => {
+    accepting = false;
+    controller.abort();
     outcome ??= { status, reason };
     child.kill('SIGKILL');
   };
@@ -226,6 +231,7 @@ export async function runSealedScript({ scriptPath, player, signal, limits = {} 
   };
   /** Handles one validated action request from the child. */
   async function act(message) {
+    if (!accepting || controller.signal.aborted) return;
     const { id, method, args } = message;
     if (
       !Number.isSafeInteger(id) ||
@@ -244,14 +250,19 @@ export async function runSealedScript({ scriptPath, player, signal, limits = {} 
       controller.signal,
       AbortSignal.timeout(config.actionTimeoutMs),
     ]);
+    pendingActions++;
     try {
       const value = await player[method](...args, deadline);
-      write({ t: 'resp', id, ok: true, value: JSON.parse(JSON.stringify(value ?? null)) });
+      if (accepting)
+        write({ t: 'resp', id, ok: true, value: JSON.parse(JSON.stringify(value ?? null)) });
     } catch {
-      write({ t: 'resp', id, ok: false, error: 'REQUEST_REFUSED' });
+      if (accepting) write({ t: 'resp', id, ok: false, error: 'REQUEST_REFUSED' });
+    } finally {
+      pendingActions--;
     }
   }
   child.stdout.on('data', (chunk) => {
+    if (!accepting) return;
     buffer += chunk;
     if (buffer.length > config.messageBytes && !buffer.includes('\n'))
       return finish('killed', 'MESSAGE_TOO_LARGE');
@@ -266,16 +277,24 @@ export async function runSealedScript({ scriptPath, player, signal, limits = {} 
       } catch {
         return finish('killed', 'INVALID_MESSAGE');
       }
-      if (message?.t === 'call') void act(message);
-      else if (message?.t === 'done')
+      if (!accepting) return;
+      if (message?.t === 'call') {
+        const action = act(message);
+        activeActions.add(action);
+        void action.finally(() => activeActions.delete(action));
+      } else if (message?.t === 'done') {
+        if (pendingActions) return finish('killed', 'PENDING_ACTIONS');
+        accepting = false;
         outcome ??= message.ok
           ? { status: 'finished', reason: 'completed' }
           : { status: 'failed', reason: 'script-error' };
-      else return finish('killed', 'INVALID_MESSAGE');
+      } else return finish('killed', 'INVALID_MESSAGE');
     }
   });
   child.stdin.on('error', () => {});
   const abort = () => {
+    accepting = false;
+    outcome ??= { status: 'cancelled', reason: 'cancelled' };
     controller.abort();
     write({ t: 'abort' });
     // Give the script a moment to wind down, then remove it.
@@ -294,5 +313,8 @@ export async function runSealedScript({ scriptPath, player, signal, limits = {} 
   clearTimeout(deadlineTimer);
   signal?.removeEventListener('abort', abort);
   controller.abort();
+  // A dead child is not evidence that a host action stopped. Keep the runner occupied until
+  // outstanding requests settle; a non-cooperative action must not permit a new script.
+  await Promise.allSettled([...activeActions]);
   return outcome ?? { status: 'killed', reason: code.exit === 0 ? 'EXITED' : 'CHILD_FAILED' };
 }
