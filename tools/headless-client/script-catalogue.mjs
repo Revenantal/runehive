@@ -9,6 +9,7 @@ export const scriptNames = Object.freeze([
   'general/idle.mjs',
   'navigation/walk.mjs',
   'navigation/walk-loop.mjs',
+  'navigation/cross-region.mjs',
   'chat/send.mjs',
   'chat/reply.mjs',
   'chat/call-out.mjs',
