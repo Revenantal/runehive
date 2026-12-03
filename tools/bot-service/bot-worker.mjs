@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { runFormalClient } from '../headless-client/run.mjs';
 import { parseControlRequest } from './control-requests.mjs';
 import { createWorkerMonitor } from './worker-monitor.mjs';
@@ -6,19 +6,59 @@ import { createWorkerMonitor } from './worker-monitor.mjs';
 let started = false;
 let finished = false;
 let workerMonitor;
+const recoveryRequests = new Map();
+/** Waits for a bounded durable-write acknowledgement before continuing. */
+function recoveryRequest(message) {
+  if (!process.connected || recoveryRequests.size >= 32)
+    return Promise.reject(new Error('RECOVERY_UNAVAILABLE'));
+  const requestId = randomUUID();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      recoveryRequests.delete(requestId);
+      reject(new Error('RECOVERY_UNAVAILABLE'));
+    }, 3000);
+    recoveryRequests.set(requestId, { resolve, reject, timer });
+    try {
+      process.send({ type: 'recovery-walk', requestId, ...message }, (error) => {
+        if (!error) return;
+        const pending = recoveryRequests.get(requestId);
+        if (!pending) return;
+        recoveryRequests.delete(requestId);
+        clearTimeout(timer);
+        reject(new Error('RECOVERY_UNAVAILABLE'));
+      });
+    } catch {
+      recoveryRequests.delete(requestId);
+      clearTimeout(timer);
+      reject(new Error('RECOVERY_UNAVAILABLE'));
+    }
+  });
+}
 /** Sends a bounded lifecycle update only while the parent is connected. */
 function report(message) {
   if (process.connected) process.send(message, () => {});
 }
 
 process.on('disconnect', () => {
+  for (const pending of recoveryRequests.values()) {
+    clearTimeout(pending.timer);
+    pending.reject(new Error('RECOVERY_UNAVAILABLE'));
+  }
+  recoveryRequests.clear();
   if (started && !finished) process.kill(process.pid, 'SIGTERM');
   else if (!started) process.exitCode = 1;
 });
 
 process.on('message', async (input) => {
   if (started) {
-    if (input?.type === 'monitor-stop') {
+    if (input?.type === 'recovery-walk-response' && typeof input.requestId === 'string') {
+      const pending = recoveryRequests.get(input.requestId);
+      if (!pending) return;
+      recoveryRequests.delete(input.requestId);
+      clearTimeout(pending.timer);
+      if (input.ok === true) pending.resolve();
+      else pending.reject(new Error('RECOVERY_UNAVAILABLE'));
+    } else if (input?.type === 'monitor-stop') {
       await workerMonitor?.stop();
     } else if (
       input?.type === 'monitor-command' &&
@@ -102,10 +142,36 @@ process.on('message', async (input) => {
             .digest()
             .readUInt32BE() & 0x7fffffff,
         onConnected: () => report({ type: 'connected' }),
+        onRecoveryPosition: (tile) => {
+          if (input.recovery)
+            report({
+              type: 'recovery-position',
+              tile: { x: tile.x, z: tile.z, level: tile.level },
+            });
+        },
         onAction: () => {
           if (!process.connected) throw new Error('SUPERVISOR_UNAVAILABLE');
           report({ type: 'action-attempted' });
         },
+        beforeWalk: async (target) => {
+          const actionId = randomUUID();
+          await recoveryRequest({
+            operation: 'begin',
+            actionId,
+            target: { x: target?.x, z: target?.z, level: target?.level },
+          });
+          return actionId;
+        },
+        afterWalk: (actionId, outcome) =>
+          recoveryRequest({
+            operation: 'finish',
+            actionId,
+            outcome: {
+              status: outcome?.status,
+              reason: outcome?.reason,
+              requestSent: outcome?.requestSent,
+            },
+          }),
         onLogout: (status) => report({ type: 'logout', status }),
       },
     });

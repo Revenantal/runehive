@@ -12,6 +12,13 @@ import {
   writeFileSync,
 } from 'node:fs';
 import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import {
+  classifyWalkOutcome,
+  validStoredAction,
+  validStoredObservation,
+  validateWalkIntent,
+} from './recovery-actions.mjs';
 
 const validName = /^[a-z0-9]+(?: [a-z0-9]+)*$/;
 const validRun = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
@@ -65,15 +72,68 @@ export function createRecoveryStore(directory) {
     } catch {
       throw new Error('INVALID_RECOVERY_STORE');
     }
-    if (
-      !value ||
-      Object.keys(value).sort().join(',') !== 'name,run,schemaVersion' ||
-      value.schemaVersion !== 1 ||
-      value.name !== name ||
-      !validRun.test(value.run)
-    )
+    const legacy =
+      value?.schemaVersion === 1 &&
+      Object.keys(value).sort().join(',') === 'name,run,schemaVersion';
+    const current =
+      value?.schemaVersion === 2 &&
+      Object.keys(value).sort().join(',') ===
+        'dropped,name,observations,pending,recent,run,schemaVersion' &&
+      Array.isArray(value.pending) &&
+      value.pending.length <= 32 &&
+      value.pending.every((item) => validStoredAction(item, false)) &&
+      Array.isArray(value.recent) &&
+      value.recent.length <= 64 &&
+      value.recent.every((item) => validStoredAction(item, true)) &&
+      Array.isArray(value.observations) &&
+      value.observations.length <= 64 &&
+      value.observations.every(
+        (item) =>
+          validStoredObservation(item) &&
+          value.pending.some(
+            (action) =>
+              action.id === item.actionId &&
+              action.target.x === item.tile.x &&
+              action.target.z === item.tile.z &&
+              action.target.level === item.tile.level,
+          ),
+      ) &&
+      Number.isSafeInteger(value.dropped) &&
+      value.dropped >= 0 &&
+      new Set([...value.pending, ...value.recent].map((item) => item.id)).size ===
+        value.pending.length + value.recent.length;
+    if ((!legacy && !current) || value.name !== name || !validRun.test(value.run))
       throw new Error('INVALID_RECOVERY_STORE');
     return value;
+  }
+  /** Atomically replaces a marker and synchronizes the directory before acknowledging. */
+  function replace(name, value) {
+    const staging = path.join(directory, 'staging');
+    mkdirSync(staging, { recursive: true, mode: 0o700 });
+    const stat = lstatSync(staging);
+    if (
+      !stat.isDirectory() ||
+      stat.isSymbolicLink() ||
+      stat.mode & 0o077 ||
+      (process.getuid && stat.uid !== process.getuid())
+    )
+      throw new Error('UNSAFE_RECOVERY_STORE');
+    const temp = path.join(staging, `${randomUUID()}.tmp`);
+    const fd = openSync(temp, 'wx', 0o600);
+    try {
+      writeFileSync(fd, `${JSON.stringify(value)}\n`);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(temp, fileFor(name));
+    syncDirectory();
+    const stagingFd = openSync(staging, 'r');
+    try {
+      fsyncSync(stagingFd);
+    } finally {
+      closeSync(stagingFd);
+    }
   }
   return Object.freeze({
     read,
@@ -88,17 +148,103 @@ export function createRecoveryStore(directory) {
         throw error;
       }
       try {
-        writeFileSync(fd, `${JSON.stringify({ schemaVersion: 1, name, run })}\n`);
+        writeFileSync(
+          fd,
+          `${JSON.stringify({ schemaVersion: 2, name, run, pending: [], recent: [], observations: [], dropped: 0 })}\n`,
+        );
         fsyncSync(fd);
       } finally {
         closeSync(fd);
       }
       syncDirectory();
     },
+    beginWalk(name, run, id, target) {
+      const prior = read(name);
+      if (!prior || prior.run !== run || prior.schemaVersion !== 2)
+        throw new Error('RECOVERY_CHANGED');
+      const action = validateWalkIntent(id, target);
+      if (prior.pending.length || prior.recent.some((item) => item.id === id))
+        throw new Error('ACTION_RECOVERY_REQUIRED');
+      replace(name, { ...prior, pending: [action] });
+    },
+    finishWalk(name, run, id, outcome) {
+      const prior = read(name);
+      if (!prior || prior.run !== run || prior.schemaVersion !== 2)
+        throw new Error('RECOVERY_CHANGED');
+      const action = prior.pending.find((item) => item.id === id);
+      if (!action) throw new Error('RECOVERY_CHANGED');
+      const result = classifyWalkOutcome(outcome);
+      if (!result) return false;
+      const recent = [...prior.recent, { ...action, result }];
+      const dropped = prior.dropped + (recent.length > 64 ? 1 : 0);
+      if (recent.length > 64) recent.shift();
+      replace(name, {
+        ...prior,
+        pending: prior.pending.filter((item) => item.id !== id),
+        recent,
+        dropped,
+      });
+      return true;
+    },
+    observePosition(name, recoveryRun, tile) {
+      const prior = read(name);
+      if (!prior || prior.schemaVersion !== 2 || !validRun.test(recoveryRun)) return false;
+      const target = prior.pending.find(
+        (item) =>
+          item.target.x === tile?.x &&
+          item.target.z === tile?.z &&
+          item.target.level === tile?.level,
+      );
+      if (
+        !target ||
+        prior.observations.some(
+          (item) => item.actionId === target.id && item.observationRun === recoveryRun,
+        )
+      )
+        return false;
+      if (prior.observations.length >= 64) return false;
+      const observation = {
+        actionId: target.id,
+        observationRun: recoveryRun,
+        kind: 'destination-observed',
+        tile: { ...target.target },
+      };
+      replace(name, { ...prior, observations: [...prior.observations, observation] });
+      return true;
+    },
     clear(name, run) {
       const prior = read(name);
-      if (!prior || prior.run !== run) throw new Error('RECOVERY_CHANGED');
-      unlinkSync(fileFor(name));
+      if (!prior || prior.run !== run || (prior.schemaVersion === 2 && prior.pending.length))
+        throw new Error('RECOVERY_CHANGED');
+      if (prior.schemaVersion === 2 && (prior.recent.length || prior.dropped)) {
+        const completed = path.join(directory, 'completed');
+        mkdirSync(completed, { recursive: true, mode: 0o700 });
+        const stat = lstatSync(completed);
+        if (
+          !stat.isDirectory() ||
+          stat.isSymbolicLink() ||
+          stat.mode & 0o077 ||
+          (process.getuid && stat.uid !== process.getuid())
+        )
+          throw new Error('UNSAFE_RECOVERY_STORE');
+        const destination = path.join(
+          completed,
+          `${path.basename(fileFor(name), '.json')}-${run}.json`,
+        );
+        try {
+          lstatSync(destination);
+          throw new Error('RECOVERY_CHANGED');
+        } catch (error) {
+          if (error.code !== 'ENOENT') throw error;
+        }
+        renameSync(fileFor(name), destination);
+        const fd = openSync(completed, 'r');
+        try {
+          fsyncSync(fd);
+        } finally {
+          closeSync(fd);
+        }
+      } else unlinkSync(fileFor(name));
       syncDirectory();
     },
     acknowledge(name, run) {
@@ -135,7 +281,7 @@ export function createRecoveryStore(directory) {
     },
     list() {
       return readdirSync(directory)
-        .filter((entry) => entry !== 'acknowledged')
+        .filter((entry) => !['acknowledged', 'completed', 'staging'].includes(entry))
         .map((entry) => {
           if (!/^[a-f0-9]{64}\.json$/.test(entry)) throw new Error('INVALID_RECOVERY_STORE');
           const file = path.join(directory, entry);

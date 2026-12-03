@@ -1,6 +1,6 @@
 # 0022. Preserve uncertain runs before reconnecting
 
-- **Status:** accepted
+- **Status:** superseded by [0023](0023-durable-walk-evidence.md)
 - **Date:** 2026-12-03
 
 ## Context

@@ -96,3 +96,4 @@ Run from the repository root so `.runehive/` is Git-ignored. Logs are local diag
 - [46 · NPC actions and the dialogue view](46-npc-and-dialogue-api.md) — talking to an NPC, reading the open page, continuing and choosing, with an observed Hans loop
 - [47 · Random events](47-random-events.md) — what each random event looked like, kept apart from what the bot observed, and how the monitor now records them
 - [48 · Read-only recovery](48-read-only-recovery.md) — a fresh observation after an unknown logout, with the durable uncertainty marker retained
+- [49 · Durable walking and automatic recovery](49-durable-walk-recovery.md) — one completed walk followed by an idle worker failure and read-only recovery

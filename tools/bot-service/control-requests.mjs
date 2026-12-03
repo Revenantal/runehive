@@ -11,7 +11,11 @@ export function parseControlRequest(value) {
     if (keys.join(',') !== 'command,version') throw new Error('INVALID_CONTROL_REQUEST');
     return { version: 1, command: value.command };
   }
-  if (!['bot-start', 'bot-recover', 'bot-stop', 'bot-acknowledge'].includes(value.command))
+  if (
+    !['bot-start', 'bot-recover', 'bot-stop', 'bot-acknowledge', 'bot-evidence'].includes(
+      value.command,
+    )
+  )
     throw new Error('INVALID_CONTROL_REQUEST');
   const expected = ['bot-start', 'bot-recover'].includes(value.command)
     ? 'command,name,password,version'

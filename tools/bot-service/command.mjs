@@ -11,7 +11,7 @@ import { listAccounts, removeAccount, saveAccount, storedPassword } from './acco
 const servicePath = fileURLToPath(new URL('./service-process.mjs', import.meta.url));
 const usage = `Usage: runehive bot-service start [--monitor | --dev] [--debug] [--dev-grants] | stop | status
        runehive bot-service bot start <name> | stop <name> | restart <name> | list
-       runehive bot-service bot recover <name> | acknowledge <name> --confirm-uncertain
+       runehive bot-service bot recover <name> | evidence <name> | acknowledge <name> --confirm-uncertain
        runehive bot-service account add <name> | remove <name> | list`;
 
 /** Starts the background service and waits for its private endpoint. */
@@ -255,6 +255,8 @@ export async function runBotServiceCommand(
       request = { version: 1, command: 'list' };
     else if (args.length === 3 && args[0] === 'bot' && args[1] === 'stop')
       request = { version: 1, command: 'bot-stop', name: args[2] };
+    else if (args.length === 3 && args[0] === 'bot' && args[1] === 'evidence')
+      request = { version: 1, command: 'bot-evidence', name: args[2] };
     else if (
       args.length === 4 &&
       args[0] === 'bot' &&
@@ -278,6 +280,10 @@ export async function runBotServiceCommand(
         `Bot service request failed: ${typeof result?.error === 'string' && /^[A-Z_]+$/.test(result.error) ? result.error : 'UNKNOWN'}.\n`,
       );
       return 1;
+    }
+    if (request.command === 'bot-evidence') {
+      output.write(`${JSON.stringify(result.evidence, null, 2)}\n`);
+      return 0;
     }
     if (request.command === 'bot-acknowledge') {
       output.write(

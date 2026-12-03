@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createBotManager } from './bot-manager.mjs';
 import { createRecoveryStore } from './recovery-store.mjs';
+import { createAutomaticRecovery } from './automatic-recovery.mjs';
 import { startControlServer } from './control-server.mjs';
 import { scriptNames } from '../headless-client/script-catalogue.mjs';
 import { eventScriptNames } from '../headless-client/event-script-catalogue.mjs';
@@ -24,6 +25,7 @@ const safeErrors = new Set([
 export async function startBotServiceHost({
   stateDirectory,
   recoveryDirectory,
+  automaticRecoveryOptions = {},
   manager: suppliedManager,
   createManager = createBotManager,
   monitorEnabled = false,
@@ -44,6 +46,10 @@ export async function startBotServiceHost({
   const eventScriptSources = {};
   let manager = suppliedManager;
   const runs = new Map();
+  const automaticRecovery = createAutomaticRecovery({
+    ...automaticRecoveryOptions,
+    start: (request, allowed, onStarted) => startBot(request, allowed, onStarted),
+  });
   /** Disables a failed monitor without stopping any ordinary-player worker. */
   function monitorFailed() {
     monitorUnavailable = true;
@@ -101,6 +107,7 @@ export async function startBotServiceHost({
   }
   manager ??= createManager({
     onMonitorMessage,
+    onWorkerExit: (bot, detail) => automaticRecovery.onExit(bot, detail),
     recoveryStore: recoveryDirectory ? createRecoveryStore(recoveryDirectory) : null,
     devCredentials: devGrants ? devCredentials : null,
   });
@@ -108,6 +115,7 @@ export async function startBotServiceHost({
   let closePromise;
   /** Stops all bots once, retaining their actual or unknown logout outcomes. */
   function stopBots() {
+    automaticRecovery.close();
     shutdown ??= manager.stopAll();
     return shutdown;
   }
@@ -122,8 +130,19 @@ export async function startBotServiceHost({
     return closePromise;
   }
   /** Creates the optional run attachment before allowing its worker to log in. */
-  async function startBot(request) {
-    if (!monitor) return manager.start(request, { monitor: false, debug: false });
+  async function startBot(request, allowed = () => true, onStarted = () => {}) {
+    /** Registers an ordinary run before its worker can emit exit. */
+    function startWorker(options) {
+      const bot = manager.start(request, options);
+      if (request.command === 'bot-start')
+        automaticRecovery.track(request.name, request.password, bot.run);
+      onStarted(bot);
+      return bot;
+    }
+    if (!monitor) {
+      if (!allowed()) throw new Error('RECOVERY_CANCELLED');
+      return startWorker({ monitor: false, debug: false });
+    }
     const currentMonitor = monitor;
     const run = randomUUID();
     const key = request.name.toLowerCase().replaceAll('_', ' ');
@@ -140,7 +159,8 @@ export async function startBotServiceHost({
     });
     if (monitor !== currentMonitor) {
       await attachment.detach();
-      return manager.start(request, { monitor: false, debug: false });
+      if (!allowed()) throw new Error('RECOVERY_CANCELLED');
+      return startWorker({ monitor: false, debug: false });
     }
     runs.set(run, attachment);
     if (request.command !== 'bot-recover') {
@@ -165,7 +185,8 @@ export async function startBotServiceHost({
       );
     }
     try {
-      return manager.start(request, { run, monitor: true, debug: debugEnabled });
+      if (!allowed()) throw new Error('RECOVERY_CANCELLED');
+      return startWorker({ run, monitor: true, debug: debugEnabled });
     } catch (error) {
       runs.delete(run);
       await attachment.detach();
@@ -186,12 +207,21 @@ export async function startBotServiceHost({
               ...(monitor ? { monitorUrl: monitor.url } : {}),
             };
           if (request.command === 'list') return { ok: true, bots: manager.list() };
-          if (request.command === 'bot-start' || request.command === 'bot-recover')
-            return { ok: true, bot: await startBot(request) };
-          if (request.command === 'bot-stop')
+          if (request.command === 'bot-start' || request.command === 'bot-recover') {
+            if (request.command === 'bot-recover') automaticRecovery.cancel(request.name);
+            const bot = await startBot(request);
+            return { ok: true, bot };
+          }
+          if (request.command === 'bot-stop') {
+            automaticRecovery.cancel(request.name);
             return { ok: true, bot: await manager.stop(request.name) };
-          if (request.command === 'bot-acknowledge')
+          }
+          if (request.command === 'bot-acknowledge') {
+            automaticRecovery.cancel(request.name);
             return { ok: true, bot: manager.acknowledge(request.name) };
+          }
+          if (request.command === 'bot-evidence')
+            return { ok: true, evidence: manager.recoveryEvidence(request.name) };
           if (request.command === 'service-stop') {
             const bots = await stopBots();
             const fallback = setTimeout(() => void closeEndpoint(), 1000);

@@ -43,6 +43,7 @@ export function createBotManager({
   debugEnabled = false,
   devCredentials = null,
   onMonitorMessage = () => {},
+  onWorkerExit = () => {},
   recoveryStore = null,
 } = {}) {
   const records = new Map();
@@ -108,6 +109,7 @@ export function createBotManager({
       connected: false,
       acted: false,
       recovery,
+      stopRequested: false,
       monitor,
       worker,
     };
@@ -125,6 +127,33 @@ export function createBotManager({
     record.pending = new Map();
     worker.on('message', (message) => {
       if (record.exited || !message || typeof message !== 'object') return;
+      if (
+        message.type === 'recovery-walk' &&
+        typeof message.requestId === 'string' &&
+        /^[a-f0-9-]{36}$/.test(message.requestId)
+      ) {
+        let ok = false;
+        try {
+          if (record.recovery || !recoveryStore) throw new Error('RECOVERY_UNAVAILABLE');
+          if (message.operation === 'begin' && record.state === 'running') {
+            recoveryStore.beginWalk(key, record.run, message.actionId, message.target);
+            ok = true;
+          } else if (message.operation === 'finish') {
+            recoveryStore.finishWalk(key, record.run, message.actionId, message.outcome);
+            ok = true;
+          }
+        } catch {
+          record.acted = true;
+        }
+        try {
+          worker.send(
+            { type: 'recovery-walk-response', requestId: message.requestId, ok },
+            () => {},
+          );
+        } catch {
+          record.acted = true;
+        }
+      }
       if (message.type === 'monitor-response' && typeof message.id === 'string') {
         const pending = record.pending.get(message.id);
         if (pending) {
@@ -144,6 +173,13 @@ export function createBotManager({
           onMonitorMessage(snapshot(record), message);
         } catch {
           /* Monitoring cannot stop a bot. */
+        }
+      }
+      if (message.type === 'recovery-position' && record.recovery && record.connected) {
+        try {
+          recoveryStore?.observePosition(key, record.run, message.tile);
+        } catch {
+          /* Failure retains the unresolved action marker. */
         }
       }
       if (message.type === 'action-attempted') record.acted = true;
@@ -182,6 +218,15 @@ export function createBotManager({
       } catch {
         /* Worker is already stopped. */
       }
+      try {
+        onWorkerExit(snapshot(record), {
+          connected: record.connected,
+          stopping: record.stopRequested || shuttingDown,
+          recovery: record.recovery,
+        });
+      } catch {
+        /* Recovery supervision must not change worker cleanup. */
+      }
     });
     try {
       worker.send(
@@ -213,6 +258,7 @@ export function createBotManager({
     const record = records.get(key);
     if (!record) throw new Error('BOT_NOT_FOUND');
     if (record.exited) return snapshot(record);
+    record.stopRequested = true;
     record.state = 'stopping';
     await new Promise((resolve) => {
       let settled = false;
@@ -239,6 +285,12 @@ export function createBotManager({
   return {
     start,
     stop,
+    /** Returns the validated local marker without credentials. */
+    recoveryEvidence(name) {
+      const marker = recoveryStore?.read(canonicalName(name));
+      if (!marker) throw new Error('RECOVERY_NOT_FOUND');
+      return marker;
+    },
     /** Archives a human acknowledgement; this never claims the old action succeeded. */
     acknowledge(name) {
       const key = canonicalName(name);

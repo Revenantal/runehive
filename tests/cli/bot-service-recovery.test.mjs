@@ -153,3 +153,133 @@ test('recovery worker has a hard lifecycle limit even if it never logs in', asyn
   worker.emit('exit', 1);
   assert.equal(store.read('test').run, run);
 });
+
+const walkId = '00000000-0000-4000-8000-000000000010';
+const requestId = '00000000-0000-4000-8000-000000000011';
+const tile = { x: 3200, z: 3201, level: 0 };
+
+test('walk intent is durable before acknowledgement and survives a worker crash', (t) => {
+  const { store, workers, manager } = setup(t);
+  const host = manager();
+  const run = host.start(request()).run;
+  const worker = workers[0];
+  worker.emit('message', { type: 'connected' });
+  worker.emit('message', {
+    type: 'recovery-walk',
+    operation: 'begin',
+    requestId,
+    actionId: walkId,
+    target: tile,
+  });
+  assert.equal(worker.message.ok, true);
+  assert.deepEqual(store.read('test').pending, [{ id: walkId, kind: 'walk', target: tile }]);
+  worker.emit('exit', 1);
+  assert.equal(store.read('test').run, run);
+  assert.equal(store.read('test').pending.length, 1);
+  assert.throws(() => manager().start(request()), { message: 'RECOVERY_REQUIRED' });
+});
+
+test('only settled walk outcomes permit closed logout to archive evidence', (t) => {
+  const { root, store, workers, manager } = setup(t);
+  const host = manager();
+  const run = host.start(request()).run;
+  const worker = workers[0];
+  worker.emit('message', { type: 'connected' });
+  worker.emit('message', {
+    type: 'recovery-walk',
+    operation: 'begin',
+    requestId,
+    actionId: walkId,
+    target: tile,
+  });
+  worker.emit('message', {
+    type: 'recovery-walk',
+    operation: 'finish',
+    requestId,
+    actionId: walkId,
+    outcome: { status: 'completed', reason: 'arrival-observed', requestSent: true },
+  });
+  assert.equal(worker.message.ok, true);
+  assert.equal(store.read('test').pending.length, 0);
+  worker.emit('message', { type: 'logout', status: 'closed' });
+  worker.emit('exit', 0);
+  assert.equal(store.read('test'), null);
+  const [archive] = readdirSync(path.join(root, 'recovery', 'completed'));
+  const evidence = JSON.parse(
+    readFileSync(path.join(root, 'recovery', 'completed', archive), 'utf8'),
+  );
+  assert.equal(evidence.run, run);
+  assert.deepEqual(evidence.recent[0].result, {
+    status: 'completed',
+    reason: 'arrival-observed',
+    requestSent: true,
+  });
+});
+
+test('unknown or inconsistent walk outcomes retain the intent despite closed logout', (t) => {
+  const { store, workers, manager } = setup(t);
+  const host = manager();
+  host.start(request());
+  const worker = workers[0];
+  worker.emit('message', { type: 'connected' });
+  worker.emit('message', {
+    type: 'recovery-walk',
+    operation: 'begin',
+    requestId,
+    actionId: walkId,
+    target: tile,
+  });
+  worker.emit('message', {
+    type: 'recovery-walk',
+    operation: 'finish',
+    requestId,
+    actionId: walkId,
+    outcome: { status: 'completed', reason: 'arrival-observed', requestSent: false },
+  });
+  assert.equal(store.read('test').pending.length, 1);
+  worker.emit('message', { type: 'logout', status: 'closed' });
+  worker.emit('exit', 0);
+  assert.equal(store.read('test').pending.length, 1);
+});
+
+test('legacy version-one markers remain valid and conservative', (t) => {
+  const { root, store, manager } = setup(t);
+  const run = manager().start(request()).run;
+  const [file] = readdirSync(path.join(root, 'recovery'));
+  writeFileSync(
+    path.join(root, 'recovery', file),
+    JSON.stringify({ schemaVersion: 1, name: 'test', run }),
+  );
+  assert.equal(store.read('test').schemaVersion, 1);
+  assert.throws(() => store.beginWalk('test', run, walkId, tile), { message: 'RECOVERY_CHANGED' });
+});
+
+test('fresh recovery position records matching evidence without resolving the walk', (t) => {
+  const { store, workers, manager, advance } = setup(t);
+  const host = manager();
+  host.start(request());
+  workers[0].emit('message', { type: 'connected' });
+  workers[0].emit('message', {
+    type: 'recovery-walk',
+    operation: 'begin',
+    requestId,
+    actionId: walkId,
+    target: tile,
+  });
+  workers[0].emit('exit', 1);
+  advance();
+  const recovery = host.start(request('bot-recover'), { monitor: true });
+  workers[1].emit('message', { type: 'connected' });
+  workers[1].emit('message', { type: 'recovery-position', tile: { ...tile, x: tile.x + 1 } });
+  assert.equal(store.read('test').observations.length, 0);
+  workers[1].emit('message', { type: 'recovery-position', tile });
+  workers[1].emit('message', { type: 'recovery-position', tile });
+  const evidence = store.read('test');
+  assert.equal(evidence.pending.length, 1);
+  assert.deepEqual(evidence.observations, [
+    { actionId: walkId, observationRun: recovery.run, kind: 'destination-observed', tile },
+  ]);
+  workers[1].emit('message', { type: 'logout', status: 'closed' });
+  workers[1].emit('exit', 0);
+  assert.equal(store.read('test').pending.length, 1);
+});

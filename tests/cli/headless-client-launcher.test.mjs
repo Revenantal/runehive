@@ -363,3 +363,94 @@ test('script gameplay attempts are reported before the host sends them', async (
   await runFormalClient({ env: {}, services });
   assert.ok(calls.indexOf('action-attempted') < calls.indexOf('sent'));
 });
+
+test('walk dispatch waits for durable intent and records settled evidence before returning', async () => {
+  const { services, calls } = fixture(() => {
+    throw new Error('unexpected monitor');
+  });
+  const open = services.openSession;
+  services.openSession = async (...args) => {
+    const result = await open(...args);
+    result.session.player.walkTo = async () => {
+      calls.push('walk-sent');
+      return { status: 'completed', reason: 'arrival-observed', requestSent: true };
+    };
+    return result;
+  };
+  services.beforeWalk = async () => {
+    calls.push('intent-durable');
+    return 'id';
+  };
+  services.afterWalk = async (id, result) => {
+    assert.equal(id, 'id');
+    assert.equal(result.status, 'completed');
+    calls.push('outcome-durable');
+  };
+  services.runScript = async (player) => {
+    await player.walkTo({ x: 1, z: 1, level: 0 }, new AbortController().signal);
+    calls.push('script-observed');
+  };
+  await runFormalClient({ env: {}, services });
+  assert.ok(calls.indexOf('intent-durable') < calls.indexOf('walk-sent'));
+  assert.ok(calls.indexOf('walk-sent') < calls.indexOf('outcome-durable'));
+  assert.ok(calls.indexOf('outcome-durable') < calls.indexOf('script-observed'));
+});
+
+test('an uncertain tracked walk blocks automatic follow-on actions', async () => {
+  const { services, calls } = fixture(() => {
+    throw new Error('unexpected monitor');
+  });
+  const open = services.openSession;
+  services.openSession = async (...args) => {
+    const result = await open(...args);
+    result.session.player.walkTo = async () => ({
+      status: 'unknown',
+      reason: 'deadline-or-cancellation',
+      requestSent: true,
+    });
+    result.session.player.say = async () => {
+      calls.push('unsafe-follow-on');
+    };
+    return result;
+  };
+  services.beforeWalk = async () => 'id';
+  services.afterWalk = async () => {};
+  services.runScript = async (player) => {
+    await player.walkTo({ x: 1, z: 1, level: 0 }, new AbortController().signal);
+    await assert.rejects(player.say('hello'), { message: 'ACTION_RECOVERY_REQUIRED' });
+  };
+  await runFormalClient({ env: {}, services });
+  assert.equal(calls.includes('unsafe-follow-on'), false);
+});
+
+test('failed durable admission never dispatches a walk or another automatic action', async () => {
+  const { services, calls } = fixture(() => {
+    throw new Error('unexpected monitor');
+  });
+  const open = services.openSession;
+  services.openSession = async (...args) => {
+    const result = await open(...args);
+    result.session.player.walkTo = async () => {
+      calls.push('walk-sent');
+    };
+    result.session.player.say = async () => {
+      calls.push('unsafe-follow-on');
+    };
+    return result;
+  };
+  services.beforeWalk = async () => {
+    throw new Error('RECOVERY_UNAVAILABLE');
+  };
+  services.afterWalk = async () => {
+    throw new Error('unexpected');
+  };
+  services.runScript = async (player) => {
+    await assert.rejects(player.walkTo({ x: 1, z: 1, level: 0 }, new AbortController().signal), {
+      message: 'RECOVERY_UNAVAILABLE',
+    });
+    await assert.rejects(player.say('hello'), { message: 'ACTION_RECOVERY_REQUIRED' });
+  };
+  await runFormalClient({ env: {}, services });
+  assert.equal(calls.includes('walk-sent'), false);
+  assert.equal(calls.includes('unsafe-follow-on'), false);
+});
