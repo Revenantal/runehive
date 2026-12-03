@@ -12,7 +12,13 @@ const resets = () =>
   ).flat();
 const candidate = { status: 'candidate', zones: 49 };
 const boundary = { kind: 'player-update-boundary' };
-const journal = (events) => ({ status: 'available', centerZone, level: 0, events });
+const journal = (events) => ({
+  status: 'available',
+  origin: { x: 3152, z: 3152 },
+  centerZone,
+  level: 0,
+  events,
+});
 
 test('requires each surrounding reset followed by a player-update marker', () => {
   assert.equal(hasObservedRefreshEvidence(candidate, journal([...resets(), boundary])), true);
@@ -57,4 +63,25 @@ test('rejects a wrong-level or duplicate replacement for an expected zone', () =
   const duplicate = resets();
   duplicate[0] = duplicate[1];
   assert.equal(hasObservedRefreshEvidence(candidate, journal([...duplicate, boundary])), false);
+});
+
+test('requires the exact observed window when the build area clips surrounding zones', () => {
+  const clipped = resets().filter(({ zone }) => zone.x >= 3200 && zone.z >= 3200);
+  const view = { ...journal([...clipped, boundary]), origin: { x: 3200, z: 3200 } };
+  assert.equal(clipped.length, 16);
+  assert.equal(hasObservedRefreshEvidence({ status: 'candidate', zones: 16 }, view), true);
+  assert.equal(
+    hasObservedRefreshEvidence(
+      { status: 'candidate', zones: 15 },
+      { ...view, events: [...clipped.slice(1), boundary] },
+    ),
+    false,
+  );
+  assert.equal(
+    hasObservedRefreshEvidence(
+      { status: 'candidate', zones: 17 },
+      { ...view, events: [...clipped, resets()[0], boundary] },
+    ),
+    false,
+  );
 });

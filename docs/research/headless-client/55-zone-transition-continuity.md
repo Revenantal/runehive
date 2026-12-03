@@ -1,0 +1,20 @@
+# Zone-transition continuity for journeys
+
+[Experiment index](README.md) · [Scene synchronization](34-scene-synchronization.md) · [Navigation engine](../../system/headless-client/engines/navigation.md)
+
+## Current implementation
+
+This is a design investigation, not a completed cross-zone implementation. `buildCandidateScene` masks every tile outside the current 8×8 zone, in addition to the coverage and perception masks. `SceneJournal` invalidates its current epoch when the observed character enters another zone, until a later `REBUILD_NORMAL`. These protections mean the current trusted `navigateTo` cannot reliably cross an ordinary zone boundary, even before considering a 64×64 region seam or a long journey. A missing route in that model is unknown, not evidence of a world wall.
+
+## Source observations, not live proof
+
+In the pinned upstream source, `BuildArea.rebuildZones()` selects an up-to-7×7 set of zones around the player, clipped to the 104×104 build area. `NetworkPlayer.updateZones()` removes zones no longer active from its loaded set, sends a full-follow reset for newly active zones, sends current partial changes, then marks them loaded. A later player-info update orders earlier zone output but is not a fence against subsequent updates ([34](34-scene-synchronization.md)). The remote world's exact revision has not been independently established. These source observations do not by themselves authorize a live move, prove complete packet handling or make archive terrain discoverable.
+
+## Required safety work
+
+1. Model the active zone window explicitly and preserve ordered observations for retained zones. When a zone leaves and later re-enters the active window, require its new full reset and following update boundary before using its state; never reuse old state as current. Fail closed on missing resets, unsupported packets, level changes, malformed histories and bounded-history overflow.
+2. Compute coverage from the active, refreshed window and the existing neighboring-footprint and bridge masks, then intersect it with the independently ticketed local-perception coverage. Never expose off-screen archive data. Avoid treating all 49 historical reset events as current coverage, and account for build-area clipping instead of assuming exactly 49 zones always exist.
+3. Specify and test the order in which a position update, journal window shift, freshness invalidation and movement completion are evaluated. Arrival observed at the destination is evidence, but a scene invalidation or uncertain write must not be silently converted into a completed walk or permit a follow-on action. Do not replay an uncertain request.
+4. Cover window shifts in every direction, partial refreshes, leave/re-enter, dynamic changes, fragmented packets, build-area rebuild, zone and region seams, stale tickets, cancellation and disconnect with synthetic tests. Then run a bounded ordinary-player live observation with the monitor and stop the bot afterward. One successful crossing is not proof of general multi-zone or town-to-town navigation.
+
+This is a proposal for the next slice, not a claim that the current coverage or scene assumptions have been verified for every remote server behavior. Shared discovered-map storage, frontier exploration, cross-region routing and historical-route revalidation remain separate work.
