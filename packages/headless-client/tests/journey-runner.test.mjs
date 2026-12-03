@@ -144,3 +144,55 @@ test('malformed action outcomes fail closed', async () => {
     reason: 'invalid-action-outcome',
   });
 });
+
+test('waits boundedly for scene refresh after a confirmed transition', async () => {
+  let plans = 0;
+  let waits = 0;
+  let actions = 0;
+  const runner = new JourneyRunner({
+    plan: () => {
+      plans++;
+      if (plans === 1)
+        return { kind: 'transition', position: tile(0), target: tile(1), id: 7, option: 1 };
+      if (plans <= 3) return { kind: 'unavailable', reason: 'scene-or-position-unavailable' };
+      return { kind: 'arrived', position: tile(2) };
+    },
+    execute: async () => {
+      actions++;
+      return done;
+    },
+    waitForScene: async () => {
+      waits++;
+    },
+  });
+  assert.equal((await runner.run(tile(2), new AbortController().signal)).status, 'completed');
+  assert.equal(actions, 1);
+  assert.equal(waits, 2);
+});
+
+test('scene refresh waiting is bounded and never retries an unknown action', async () => {
+  let plans = 0;
+  let waits = 0;
+  const runner = new JourneyRunner({
+    plan: () => (++plans === 1 ? walk(0) : { kind: 'unavailable', reason: 'scene-unavailable' }),
+    execute: async () => done,
+    waitForScene: async () => {
+      waits++;
+    },
+  });
+  assert.deepEqual(await runner.run(tile(2), new AbortController().signal), {
+    status: 'unknown',
+    reason: 'scene-unavailable',
+  });
+  assert.equal(waits, 8);
+  let retries = 0;
+  const uncertain = new JourneyRunner({
+    plan: () => walk(0),
+    execute: async () => ({ status: 'unknown', reason: 'deadline' }),
+    waitForScene: async () => {
+      retries++;
+    },
+  });
+  assert.equal((await uncertain.run(tile(2), new AbortController().signal)).status, 'unknown');
+  assert.equal(retries, 0);
+});

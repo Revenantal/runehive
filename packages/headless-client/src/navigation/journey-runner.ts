@@ -18,6 +18,8 @@ export type JourneyActionOutcome = Readonly<{
 /** Trusted host operations; planning must use a current, observation-limited scene. */
 export type JourneyOperations = Readonly<{
   plan(destination: Tile): JourneyStep;
+  /** Waits for scene updates without sending gameplay actions. */
+  waitForScene?(signal: AbortSignal): Promise<void>;
   execute(
     step: Extract<JourneyStep, { kind: 'walk' | 'transition' }>,
     signal: AbortSignal,
@@ -47,6 +49,7 @@ export class JourneyRunner {
       throw new Error('INVALID_JOURNEY_BUDGET');
     this.started = true;
     let actions = 0;
+    let sceneWaits = 0;
     let began = false;
     let pendingTransition: Tile | null = null;
     /** Stores a terminal result exactly once. */
@@ -67,7 +70,28 @@ export class JourneyRunner {
       } catch {
         return finish('unknown', 'planning-failed');
       }
-      if (step.kind === 'unavailable') return finish('unknown', step.reason);
+      if (step.kind === 'unavailable') {
+        const transient = [
+          'scene-stale',
+          'scene-unavailable',
+          'scene-or-position-unavailable',
+          'locations-unavailable',
+          'state-changed-during-planning',
+        ].includes(step.reason);
+        if (actions > 0 && transient && this.operations.waitForScene && sceneWaits < 8) {
+          sceneWaits++;
+          try {
+            await this.operations.waitForScene(signal);
+          } catch {
+            return signal.aborted
+              ? finish('cancelled', 'cancelled-while-waiting')
+              : finish('unknown', 'scene-wait-failed');
+          }
+          continue;
+        }
+        return finish('unknown', step.reason);
+      }
+      sceneWaits = 0;
       if (!began) {
         this.progress.append({ type: 'started', position: step.position, destination });
         began = true;
