@@ -15,6 +15,8 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {
   classifyChatOutcome,
+  classifyInteractionOutcome,
+  validateInteractionIntent,
   classifyWalkOutcome,
   validStoredAction,
   validStoredObservation,
@@ -211,6 +213,34 @@ export function createRecoveryStore(directory) {
       const action = prior.pending.find((item) => item.id === id && item.kind === 'say');
       if (!action) throw new Error('RECOVERY_CHANGED');
       const result = classifyChatOutcome(outcome);
+      if (!result) return false;
+      const recent = [...prior.recent, { ...action, result }];
+      const dropped = prior.dropped + (recent.length > 64 ? 1 : 0);
+      if (recent.length > 64) recent.shift();
+      replace(name, {
+        ...prior,
+        pending: prior.pending.filter((item) => item.id !== id),
+        recent,
+        dropped,
+      });
+      return true;
+    },
+    beginInteraction(name, run, id, category) {
+      const prior = read(name);
+      if (!prior || prior.run !== run || prior.schemaVersion !== 3)
+        throw new Error('RECOVERY_CHANGED');
+      const action = validateInteractionIntent(id, category);
+      if (prior.pending.length || prior.recent.some((item) => item.id === id))
+        throw new Error('ACTION_RECOVERY_REQUIRED');
+      replace(name, { ...prior, pending: [action] });
+    },
+    finishInteraction(name, run, id, outcome) {
+      const prior = read(name);
+      if (!prior || prior.run !== run || prior.schemaVersion !== 3)
+        throw new Error('RECOVERY_CHANGED');
+      const action = prior.pending.find((item) => item.id === id && item.kind === 'interact');
+      if (!action) throw new Error('RECOVERY_CHANGED');
+      const result = classifyInteractionOutcome(outcome);
       if (!result) return false;
       const recent = [...prior.recent, { ...action, result }];
       const dropped = prior.dropped + (recent.length > 64 ? 1 : 0);

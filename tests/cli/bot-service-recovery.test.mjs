@@ -413,3 +413,84 @@ test('version-two records preserve and finish their original walk evidence', (t)
   assert.equal(result.schemaVersion, 2);
   assert.equal(result.recent[0].kind, 'walk');
 });
+
+test('interactions persist only a category and settle on recognized evidence', (t) => {
+  const { store, workers, manager } = setup(t);
+  const host = manager();
+  const run = host.start(request()).run;
+  const worker = workers[0];
+  worker.emit('message', { type: 'connected' });
+  worker.emit('message', {
+    type: 'recovery-interaction',
+    operation: 'begin',
+    requestId,
+    actionId: walkId,
+    category: 'npc',
+    target: { index: 7, name: 'must not persist' },
+  });
+  assert.equal(worker.message.ok, true);
+  assert.deepEqual(store.read('test').pending, [{ id: walkId, kind: 'interact', category: 'npc' }]);
+  worker.emit('message', {
+    type: 'recovery-interaction',
+    operation: 'finish',
+    requestId,
+    actionId: walkId,
+    outcome: { status: 'unknown', reason: 'request-outcome-unknown', requestSent: true },
+  });
+  assert.equal(worker.message.settled, false, 'a sent but unknown interaction stays pending');
+  assert.throws(() => store.beginWalk('test', run, '00000000-0000-4000-8000-000000000012', tile), {
+    message: 'ACTION_RECOVERY_REQUIRED',
+  });
+  worker.emit('message', {
+    type: 'recovery-interaction',
+    operation: 'finish',
+    requestId,
+    actionId: walkId,
+    outcome: { status: 'completed', reason: 'outcome-observed', requestSent: true },
+  });
+  assert.equal(worker.message.settled, true);
+  assert.deepEqual(store.read('test').recent[0].result, {
+    status: 'observed',
+    reason: 'outcome-observed',
+    requestSent: true,
+  });
+  assert.equal(JSON.stringify(store.read('test')).includes('must not persist'), false);
+  worker.emit('message', { type: 'logout', status: 'closed' });
+  worker.emit('exit', 0);
+});
+
+test('interaction refusals proven unsent settle and invalid categories are rejected', (t) => {
+  const { store, workers, manager } = setup(t);
+  manager().start(request());
+  const worker = workers[0];
+  worker.emit('message', { type: 'connected' });
+  worker.emit('message', {
+    type: 'recovery-interaction',
+    operation: 'begin',
+    requestId,
+    actionId: walkId,
+    category: 'teleport',
+  });
+  assert.equal(worker.message.ok, false);
+  worker.emit('message', {
+    type: 'recovery-interaction',
+    operation: 'begin',
+    requestId,
+    actionId: '00000000-0000-4000-8000-000000000013',
+    category: 'dialogue',
+  });
+  worker.emit('message', {
+    type: 'recovery-interaction',
+    operation: 'finish',
+    requestId,
+    actionId: '00000000-0000-4000-8000-000000000013',
+    outcome: { status: 'unknown', reason: 'option-unavailable', requestSent: false },
+  });
+  assert.deepEqual(store.read('test').recent[0].result, {
+    status: 'not-sent',
+    reason: 'option-unavailable',
+    requestSent: false,
+  });
+  worker.emit('message', { type: 'logout', status: 'closed' });
+  worker.emit('exit', 0);
+});

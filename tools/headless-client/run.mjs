@@ -17,6 +17,17 @@ import {
 } from './event-script-catalogue.mjs';
 import { sendDevGrant } from './dev-grant.mjs';
 
+/** Which durable interaction category each player action belongs to; no targets are stored. */
+const interactionCategory = Object.freeze({
+  interact: 'location',
+  interactNpc: 'npc',
+  talkTo: 'npc',
+  continueDialogue: 'dialogue',
+  chooseDialogue: 'dialogue',
+  interactInventory: 'inventory',
+  pressMainButton: 'interface',
+});
+
 /** Runs one trusted script against one formal host-owned ordinary-player session. */
 export async function runFormalClient({
   monitorEnabled = false,
@@ -377,7 +388,10 @@ export async function runFormalClient({
                 if (recoveryBlocked) throw new Error('ACTION_RECOVERY_REQUIRED');
                 const walking = name === 'walkTo' && services.beforeWalk && services.afterWalk;
                 const chatting = name === 'say' && services.beforeChat && services.afterChat;
-                if (!walking && !chatting) {
+                const category = interactionCategory[name];
+                const interacting =
+                  category && services.beforeInteraction && services.afterInteraction;
+                if (!walking && !chatting && !interacting) {
                   try {
                     services.onAction?.();
                     const outcome = await original(...args);
@@ -396,7 +410,11 @@ export async function runFormalClient({
                 }
                 let id;
                 try {
-                  id = walking ? await services.beforeWalk(args[0]) : await services.beforeChat();
+                  id = walking
+                    ? await services.beforeWalk(args[0])
+                    : interacting
+                      ? await services.beforeInteraction(category)
+                      : await services.beforeChat();
                 } catch (error) {
                   recoveryBlocked = true;
                   throw error;
@@ -412,7 +430,9 @@ export async function runFormalClient({
                     recoveryBlocked = true;
                   const settled = walking
                     ? await services.afterWalk(id, outcome)
-                    : await services.afterChat(id, outcome);
+                    : interacting
+                      ? await services.afterInteraction(id, outcome)
+                      : await services.afterChat(id, outcome);
                   if (settled === false) recoveryBlocked = true;
                   return outcome;
                 } catch (error) {

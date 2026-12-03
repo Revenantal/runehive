@@ -45,6 +45,43 @@ export function validateChatIntent(id) {
   return { id, kind: 'say' };
 }
 
+export const interactionCategories = Object.freeze([
+  'npc',
+  'dialogue',
+  'inventory',
+  'location',
+  'interface',
+]);
+const reasonPattern = /^[a-z0-9-]{1,60}$/;
+
+/** Validates an interaction intent: only a fixed category, never targets or script text. */
+export function validateInteractionIntent(id, category) {
+  if (typeof id !== 'string' || !uuid.test(id) || !interactionCategories.includes(category))
+    throw new Error('INVALID_RECOVERY_ACTION');
+  return { id, kind: 'interact', category };
+}
+
+/**
+ * Settles an interaction only on recognized evidence: a request proven unsent, or an expected
+ * observation after a sent request. An observation is never proof that game activity stopped.
+ * Unknown outcomes after a send stay pending.
+ */
+export function classifyInteractionOutcome(outcome) {
+  if (
+    !outcome ||
+    typeof outcome !== 'object' ||
+    typeof outcome.requestSent !== 'boolean' ||
+    typeof outcome.reason !== 'string' ||
+    !reasonPattern.test(outcome.reason)
+  )
+    return null;
+  if (outcome.status === 'unknown' && !outcome.requestSent)
+    return { status: 'not-sent', reason: outcome.reason, requestSent: false };
+  if (outcome.status === 'completed' && outcome.requestSent)
+    return { status: 'observed', reason: outcome.reason, requestSent: true };
+  return null;
+}
+
 /** Records a written chat request as sent, never as delivered or observed. */
 export function classifyChatOutcome(outcome) {
   if (
@@ -117,6 +154,9 @@ export function validStoredAction(action, settled) {
     } else if (action.kind === 'say') {
       if (keys !== (settled ? 'id,kind,result' : 'id,kind')) return false;
       validateChatIntent(action.id);
+    } else if (action.kind === 'interact') {
+      if (keys !== (settled ? 'category,id,kind,result' : 'category,id,kind')) return false;
+      validateInteractionIntent(action.id, action.category);
     } else return false;
     if (!settled) return true;
     const result = action.result;
@@ -124,10 +164,19 @@ export function validStoredAction(action, settled) {
       return false;
     const original = {
       ...result,
-      status: result.status === 'not-sent' ? 'unknown' : result.status,
+      status:
+        result.status === 'not-sent'
+          ? 'unknown'
+          : result.status === 'observed'
+            ? 'completed'
+            : result.status,
     };
     const classified =
-      action.kind === 'walk' ? classifyWalkOutcome(original) : classifyChatOutcome(original);
+      action.kind === 'walk'
+        ? classifyWalkOutcome(original)
+        : action.kind === 'interact'
+          ? classifyInteractionOutcome(original)
+          : classifyChatOutcome(original);
     return JSON.stringify(classified) === JSON.stringify(result);
   } catch {
     return false;

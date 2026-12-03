@@ -52,7 +52,11 @@ process.on('disconnect', () => {
 process.on('message', async (input) => {
   if (started) {
     if (
-      ['recovery-walk-response', 'recovery-chat-response'].includes(input?.type) &&
+      [
+        'recovery-walk-response',
+        'recovery-chat-response',
+        'recovery-interaction-response',
+      ].includes(input?.type) &&
       typeof input.requestId === 'string'
     ) {
       const pending = recoveryRequests.get(input.requestId);
@@ -182,6 +186,25 @@ process.on('message', async (input) => {
         },
         afterChat: (actionId, outcome) =>
           recoveryRequest('recovery-chat', {
+            operation: 'finish',
+            actionId,
+            outcome: {
+              status: outcome?.status,
+              reason: outcome?.reason,
+              requestSent: outcome?.requestSent,
+            },
+          }),
+        beforeInteraction: async (category) => {
+          const actionId = randomUUID();
+          await recoveryRequest('recovery-interaction', {
+            operation: 'begin',
+            actionId,
+            category,
+          });
+          return actionId;
+        },
+        afterInteraction: (actionId, outcome) =>
+          recoveryRequest('recovery-interaction', {
             operation: 'finish',
             actionId,
             outcome: {

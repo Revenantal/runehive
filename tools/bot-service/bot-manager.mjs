@@ -128,7 +128,7 @@ export function createBotManager({
     worker.on('message', (message) => {
       if (record.exited || !message || typeof message !== 'object') return;
       if (
-        ['recovery-walk', 'recovery-chat'].includes(message.type) &&
+        ['recovery-walk', 'recovery-chat', 'recovery-interaction'].includes(message.type) &&
         typeof message.requestId === 'string' &&
         /^[a-f0-9-]{36}$/.test(message.requestId)
       ) {
@@ -139,6 +139,8 @@ export function createBotManager({
           if (message.operation === 'begin' && record.state === 'running') {
             if (message.type === 'recovery-walk')
               recoveryStore.beginWalk(key, record.run, message.actionId, message.target);
+            else if (message.type === 'recovery-interaction')
+              recoveryStore.beginInteraction(key, record.run, message.actionId, message.category);
             else recoveryStore.beginChat(key, record.run, message.actionId);
             ok = true;
             settled = true;
@@ -146,7 +148,14 @@ export function createBotManager({
             settled =
               message.type === 'recovery-walk'
                 ? recoveryStore.finishWalk(key, record.run, message.actionId, message.outcome)
-                : recoveryStore.finishChat(key, record.run, message.actionId, message.outcome);
+                : message.type === 'recovery-interaction'
+                  ? recoveryStore.finishInteraction(
+                      key,
+                      record.run,
+                      message.actionId,
+                      message.outcome,
+                    )
+                  : recoveryStore.finishChat(key, record.run, message.actionId, message.outcome);
             ok = true;
           }
         } catch {

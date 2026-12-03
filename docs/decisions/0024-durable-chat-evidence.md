@@ -3,6 +3,7 @@
 - **Status:** accepted
 - **Date:** 2026-12-03
 - **Supersedes:** [0023](0023-durable-walk-evidence.md)
+- **Superseded by:** [0025](0025-durable-interaction-evidence.md)
 
 ## Context
 

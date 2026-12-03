@@ -658,3 +658,31 @@ test('an uncertain dev grant blocks a script from issuing further actions', asyn
   });
   assert.equal(calls.includes('unsafe-follow-on'), false);
 });
+
+test('interactions are recorded durably before dispatch and unresolved ones block follow-on', async () => {
+  const { services, calls } = fixture('fail');
+  const open = services.openSession;
+  services.openSession = async (...args) => {
+    const result = await open(...args);
+    result.session.player.continueDialogue = async () => {
+      calls.push('dispatch');
+      return { status: 'unknown', reason: 'request-outcome-unknown', requestSent: true };
+    };
+    return result;
+  };
+  services.beforeInteraction = async (category) => {
+    calls.push(`before:${category}`);
+    return 'id';
+  };
+  services.afterInteraction = async () => {
+    calls.push('after');
+    return false;
+  };
+  services.runScript = async (player) => {
+    await player.continueDialogue();
+    await assert.rejects(player.continueDialogue(), { message: 'ACTION_RECOVERY_REQUIRED' });
+  };
+  await runFormalClient({ env: {}, services });
+  const tracked = calls.filter((c) => ['before:dialogue', 'dispatch', 'after'].includes(c));
+  assert.deepEqual(tracked, ['before:dialogue', 'dispatch', 'after']);
+});
