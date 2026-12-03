@@ -36,6 +36,8 @@ async function openDoorToward(player, signal, stack, tried) {
     AbortSignal.any([signal, AbortSignal.timeout(20000)]),
   );
   if (outcome.status === 'completed') return 'opened';
+  // The server said it cannot reach this door, which ends that attempt; try another.
+  if (outcome.reason === 'cannot-reach-reported') return 'failed';
   return outcome.requestSent || outcome.reason === 'action-unresolved' ? 'uncertain' : 'failed';
 }
 

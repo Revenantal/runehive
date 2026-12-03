@@ -168,3 +168,13 @@ test('a server refusal skips the stack and keeps looting the rest', async () => 
   await runBriefly(player);
   assert.deepEqual(taken, [1, 2]);
 });
+
+test('a door the server cannot reach is skipped and the next door is tried', async () => {
+  const { player, opened } = withDoors({
+    stack: stack(1, 10),
+    doors: [door(7, 8), door(8, 9)],
+    doorOutcome: { status: 'unknown', reason: 'cannot-reach-reported', requestSent: true },
+  });
+  await runBriefly(player, 200);
+  assert.deepEqual(opened, [8, 7]);
+});

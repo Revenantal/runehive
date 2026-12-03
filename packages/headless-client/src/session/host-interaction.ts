@@ -97,6 +97,11 @@ const unsent = (reason: string): InteractionOutcome => ({
   evidence: [],
 });
 const pollMs = 250;
+/** The server's refusal text for a target it will not walk to; it ends the interaction. */
+const cannotReach = (evidence: readonly InteractionEvidence[]): string | null =>
+  evidence.some((item) => item.kind === 'message' && /can't reach that/i.test(item.text))
+    ? 'cannot-reach-reported'
+    : null;
 
 /** Lists nearby interactive locations and performs one bounded interaction at a time. */
 export class HostInteraction {
@@ -303,8 +308,11 @@ export class HostInteraction {
         evidence: [],
       };
     }
-    const result = await this.observe(current, mark, eventsBefore, signal);
-    this.state = result.status === 'completed' ? 'idle' : 'unknown';
+    const result = await this.observe(current, mark, eventsBefore, signal, undefined, cannotReach);
+    this.state =
+      result.status === 'completed' || result.reason === 'cannot-reach-reported'
+        ? 'idle'
+        : 'unknown';
     return result;
   }
 
@@ -407,10 +415,7 @@ export class HostInteraction {
             (item.before.item !== target.item || item.after.count > item.before.count),
         ),
       // The server's own refusal text ends the interaction, so nothing is left in flight.
-      (evidence) =>
-        evidence.some((item) => item.kind === 'message' && /can't reach that/i.test(item.text))
-          ? 'cannot-reach-reported'
-          : null,
+      cannotReach,
     );
     this.state =
       result.status === 'completed' || result.reason === 'cannot-reach-reported'
