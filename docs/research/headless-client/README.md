@@ -102,4 +102,5 @@ Run from the repository root so `.runehive/` is Git-ignored. Logs are local diag
 - [52 · Lumbridge kitchen model diagnosis](52-lumbridge-kitchen-model-diagnosis.md) — the static model matched reality; the wall-location approach rule was wrong
 - [53 · Door, then take, live](53-door-then-take-live.md) — a wall-approach fix let the looter open a door and take an item behind it
 - [54 · One local journey, live](54-local-journey-live.md) — one adjacent destination arrived through the trusted-script journey path
-- [55 · Zone-transition continuity](55-zone-transition-continuity.md) — current 8×8-zone boundary and a proposed evidence-preserving transition design
+- [55 · Zone-transition continuity](55-zone-transition-continuity.md) — refreshed-zone continuity and one bounded live crossing
+- [56 · Local door journey, live](56-local-door-journey-live.md) — the guarded navigation engine opened an observed door and reached the destination

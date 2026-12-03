@@ -12,7 +12,7 @@ Decision 0012 requires 49 refreshed zones around a character before trusting a c
 
 For refresh verification, calculate the exact candidate active-zone window from the current observed build-area origin, the observed center zone and level, clipped to the build area. Require every expected zone's reset and a subsequent player-update boundary; reject missing, unexpected or wrong-level resets, incomplete histories and invalid coordinates. This replaces the fixed count in 0012 with the exact clipped count, while retaining its last-observed, current-scene and perception limits.
 
-This decision alone did **not** permit zone or region crossings. Subsequent work records adjacent shifts, requires fresh evidence and allows bounded single-step zone crossings within independently perceived coverage, as documented in [research 55](../research/headless-client/55-zone-transition-continuity.md). That work has synthetic tests but is not yet live-verified. Neither change establishes the remote server's behavior or makes cache data discovered.
+This decision alone did **not** permit zone or region crossings. Subsequent work records adjacent shifts, requires fresh evidence and allows bounded single-step zone crossings within independently perceived coverage, as documented in [research 55](../research/headless-client/55-zone-transition-continuity.md). That work has synthetic tests and one bounded live crossing, not general live verification. Neither change establishes the remote server's behavior or makes cache data discovered.
 
 ## Consequences
 
