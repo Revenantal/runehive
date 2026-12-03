@@ -178,3 +178,23 @@ test('a door the server cannot reach is skipped and the next door is tried', asy
   await runBriefly(player, 200);
   assert.deepEqual(opened, [8, 7]);
 });
+
+test('a transient refusal is retried after a wait instead of skipping the stack', async () => {
+  let refusals = 2;
+  const { player, taken } = fake({ stacks: [stack(1, 1)] });
+  const interact = player.interact;
+  player.interact = async (target, option, signal) => {
+    if (refusals-- > 0)
+      return { status: 'unknown', reason: 'scene-or-position-unavailable', requestSent: false };
+    return interact(target, option, signal);
+  };
+  await runBriefly(player, 2600);
+  assert.deepEqual(taken, [1]);
+});
+
+test('a trapdoor is not treated as a door to open', async () => {
+  const trapdoor = { ...door(9, 8), name: 'Trapdoor' };
+  const { player, opened } = withDoors({ stack: stack(1, 10), doors: [trapdoor] });
+  await runBriefly(player, 200);
+  assert.deepEqual(opened, []);
+});

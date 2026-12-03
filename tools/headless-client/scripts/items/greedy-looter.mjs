@@ -4,11 +4,20 @@ import { run as idle } from '../general/idle.mjs';
 const backpackSlots = 28;
 const scanMs = 1000;
 const maxDoorOpenings = 6;
+const maxTransientWaits = 15;
+/** Unsent refusals that mean "not ready yet", such as the scene just changed. */
+const transient = new Set([
+  'scene-or-position-unavailable',
+  'state-changed-before-request',
+  'walking-not-prepared',
+]);
 
 /** Keys a ground stack by item and tile, so a refused one is skipped rather than retried. */
 const keyOf = (stack) => `${stack.item}@${stack.tile.x},${stack.tile.z},${stack.tile.level}`;
 /** Keys a location by id and tile, so each door is tried at most once. */
 const doorKey = (door) => `${door.id}@${door.tile.x},${door.tile.z},${door.tile.level}`;
+/** A door or gate, not a trapdoor: a trapdoor changes level and is not a way through a wall. */
+const isDoor = (object) => /\b(door|gate)\b/i.test(object.name ?? '');
 const near = (a, b) => Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
 
 /**
@@ -22,7 +31,7 @@ async function openDoorToward(player, signal, stack, tried) {
   const door = view.objects
     .filter(
       (object) =>
-        /door|gate/i.test(object.name ?? '') &&
+        isDoor(object) &&
         !tried.has(doorKey(object)) &&
         object.options.some((o) => /^open$/i.test(o.label)),
     )
@@ -50,6 +59,7 @@ async function openDoorToward(player, signal, stack, tried) {
 export async function run(player, signal) {
   const skipped = new Set();
   const doorsTried = new Set();
+  let transientWaits = 0;
   while (!signal.aborted) {
     const backpack = player.inventory().backpack;
     if (backpack.status !== 'known' || backpack.slots.length >= backpackSlots) break;
@@ -71,7 +81,20 @@ export async function run(player, signal) {
       take.number,
       AbortSignal.any([signal, AbortSignal.timeout(30000)]),
     );
-    if (outcome.status === 'completed') continue;
+    if (outcome.status === 'completed') {
+      transientWaits = 0;
+      continue;
+    }
+    // Right after a door or other scene change the model needs a moment to become current again.
+    if (
+      !outcome.requestSent &&
+      transient.has(outcome.reason) &&
+      transientWaits < maxTransientWaits
+    ) {
+      transientWaits++;
+      await delay(scanMs, undefined, { signal }).catch(() => {});
+      continue;
+    }
     // The server saying it cannot reach the item ends that attempt, so just skip the stack.
     if (outcome.reason === 'cannot-reach-reported') {
       skipped.add(keyOf(stack));

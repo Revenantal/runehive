@@ -100,3 +100,4 @@ Run from the repository root so `.runehive/` is Git-ignored. Logs are local diag
 - [50 · Event-script chat trigger, live](50-event-script-chat-live.md) — one bot named another in public chat and its equipped event script replied
 - [51 · Dropping and taking an item, live](51-ground-item-pickup-live.md) — one character dropped an item, walked away, found it as a nearby object and took it back
 - [52 · Lumbridge kitchen model diagnosis](52-lumbridge-kitchen-model-diagnosis.md) — the static model matched reality; the wall-location approach rule was wrong
+- [53 · Door, then take, live](53-door-then-take-live.md) — a wall-approach fix let the looter open a door and take an item behind it
