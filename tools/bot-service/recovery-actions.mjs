@@ -80,6 +80,13 @@ export function classifyInteractionOutcome(outcome) {
     return { status: 'not-sent', reason: outcome.reason, requestSent: false };
   if (outcome.status === 'completed' && outcome.requestSent)
     return { status: 'observed', reason: outcome.reason, requestSent: true };
+  // The server said it cannot reach the target, which ends the interaction.
+  if (
+    outcome.status === 'unknown' &&
+    outcome.requestSent &&
+    outcome.reason === 'cannot-reach-reported'
+  )
+    return { status: 'server-refused', reason: outcome.reason, requestSent: true };
   return null;
 }
 
@@ -170,7 +177,9 @@ export function validStoredAction(action, settled) {
           ? 'unknown'
           : result.status === 'observed'
             ? 'completed'
-            : result.status,
+            : result.status === 'server-refused'
+              ? 'unknown'
+              : result.status,
     };
     const classified =
       action.kind === 'walk'

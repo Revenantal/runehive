@@ -236,11 +236,13 @@ test('the monitor receives the session writer for viewers and loses it when the 
     },
     stop: async () => {},
   }));
+  services.onAction = () => calls.push('action-attempted');
   services.runScript = async () => {
     assert.equal(typeof writer, 'function');
     assert.deepEqual(await writer([{ opcode: 51, payload: new Uint8Array(0) }]), {
       status: 'sent',
     });
+    assert.equal(calls.includes('action-attempted'), false, 'viewer input holds no marker');
     process.emit('SIGINT');
   };
   await runFormalClient({ monitorEnabled: true, env: {}, services });

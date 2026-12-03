@@ -99,3 +99,72 @@ test('ignores stacks without a Take option and unknown views', async () => {
   await runBriefly(player);
   assert.deepEqual(taken, []);
 });
+
+const door = (id, x) => ({
+  kind: 'location',
+  id,
+  name: 'Door',
+  tile: { x, z: 5, level: 0 },
+  distance: x,
+  options: [{ number: 1, label: 'Open' }],
+});
+
+/** Like `fake`, plus a closed door that must be opened before a stack has a route. */
+function withDoors({ stack: target, doors, opens = true, doorOutcome }) {
+  const stacks = [target];
+  const opened = [];
+  const f = fake({ stacks });
+  const takeNow = f.player.interact;
+  f.player.nearbyObjects = (filter) => ({
+    status: 'known',
+    sources: { locations: true, groundItems: true },
+    objects: filter?.kind === 'location' ? doors : stacks.slice(),
+  });
+  f.player.interact = async (object, option, signal) => {
+    if (object.kind === 'location') {
+      opened.push(object.id);
+      if (doorOutcome) return doorOutcome;
+      if (opens) doors.splice(doors.indexOf(object), 1);
+      return { status: 'completed', reason: 'outcome-observed', requestSent: true };
+    }
+    if (doors.length) return { status: 'unknown', reason: 'no-route-in-scene', requestSent: false };
+    return takeNow(object, option, signal);
+  };
+  return { ...f, opened };
+}
+
+test('opens a door toward an unreachable stack, then takes it', async () => {
+  const { player, taken, opened } = withDoors({ stack: stack(1, 10), doors: [door(7, 8)] });
+  await runBriefly(player);
+  assert.deepEqual(opened, [7]);
+  assert.deepEqual(taken, [1]);
+});
+
+test('tries the door nearest the stack first and each door once', async () => {
+  const { player, opened } = withDoors({
+    stack: stack(1, 10),
+    doors: [door(7, 2), door(8, 9)],
+    doorOutcome: { status: 'unknown', reason: 'no-route-in-scene', requestSent: false },
+  });
+  await runBriefly(player, 200);
+  assert.deepEqual(opened, [8, 7]);
+});
+
+test('an unconfirmed door request stops the script', async () => {
+  const { player, opened } = withDoors({
+    stack: stack(1, 10),
+    doors: [door(7, 8), door(8, 9)],
+    doorOutcome: { status: 'unknown', reason: 'deadline-or-cancellation', requestSent: true },
+  });
+  await runBriefly(player, 200);
+  assert.deepEqual(opened, [8]);
+});
+
+test('a server refusal skips the stack and keeps looting the rest', async () => {
+  const { player, taken } = fake({
+    stacks: [stack(1, 1), stack(2, 2)],
+    outcomes: { 1: { status: 'unknown', reason: 'cannot-reach-reported', requestSent: true } },
+  });
+  await runBriefly(player);
+  assert.deepEqual(taken, [1, 2]);
+});

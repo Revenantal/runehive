@@ -200,7 +200,8 @@ export async function runFormalClient({
           if (!recovery)
             notify('setControl', (packets) => {
               if (stop.signal.aborted) throw new Error('SESSION_STOPPING');
-              services.onAction?.();
+              // A person is in control here and can see the result. Viewer input does not hold the
+              // recovery marker; an unresolved tracked script action still does.
               return session.sendHumanInput(packets, AbortSignal.timeout(2000));
             });
           if (capable)

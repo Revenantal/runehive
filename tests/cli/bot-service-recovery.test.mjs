@@ -494,3 +494,33 @@ test('interaction refusals proven unsent settle and invalid categories are rejec
   worker.emit('message', { type: 'logout', status: 'closed' });
   worker.emit('exit', 0);
 });
+
+test('a server refusal settles an interaction without claiming it succeeded', (t) => {
+  const { store, workers, manager } = setup(t);
+  manager().start(request());
+  const worker = workers[0];
+  worker.emit('message', { type: 'connected' });
+  worker.emit('message', {
+    type: 'recovery-interaction',
+    operation: 'begin',
+    requestId,
+    actionId: walkId,
+    category: 'ground-item',
+  });
+  worker.emit('message', {
+    type: 'recovery-interaction',
+    operation: 'finish',
+    requestId,
+    actionId: walkId,
+    outcome: { status: 'unknown', reason: 'cannot-reach-reported', requestSent: true },
+  });
+  assert.equal(worker.message.settled, true);
+  assert.deepEqual(store.read('test').recent[0].result, {
+    status: 'server-refused',
+    reason: 'cannot-reach-reported',
+    requestSent: true,
+  });
+  worker.emit('message', { type: 'logout', status: 'closed' });
+  worker.emit('exit', 0);
+  assert.equal(store.read('test'), null);
+});

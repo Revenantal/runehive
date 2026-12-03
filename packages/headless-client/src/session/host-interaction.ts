@@ -357,7 +357,7 @@ export class HostInteraction {
       localStart.x === anchor.x && localStart.z === anchor.z
         ? []
         : (findRoute(scene.grid, localStart, anchor) ??
-          this.approach(scene, localStart, anchor, 1, 1));
+          this.approach(scene, localStart, anchor, 1, 1, true));
     if (!route) return unsent('no-route-in-scene');
     const corners = route.length ? compressRoute(localStart, route) : [];
     if (corners.length > 24) return unsent('route-exceeds-packet-limit');
@@ -406,8 +406,16 @@ export class HostInteraction {
             item.after.item === target.item &&
             (item.before.item !== target.item || item.after.count > item.before.count),
         ),
+      // The server's own refusal text ends the interaction, so nothing is left in flight.
+      (evidence) =>
+        evidence.some((item) => item.kind === 'message' && /can't reach that/i.test(item.text))
+          ? 'cannot-reach-reported'
+          : null,
     );
-    this.state = result.status === 'completed' ? 'idle' : 'unknown';
+    this.state =
+      result.status === 'completed' || result.reason === 'cannot-reach-reported'
+        ? 'idle'
+        : 'unknown';
     return result;
   }
 
@@ -418,7 +426,10 @@ export class HostInteraction {
     anchor: LocalTile,
     width: number,
     length: number,
+    wallAware = false,
   ): readonly LocalTile[] | undefined {
+    const inGrid = (tile: LocalTile): boolean =>
+      tile.x >= 0 && tile.x < 64 && tile.z >= 0 && tile.z < 64;
     /** Whether a tile lies inside the location's footprint. */
     const inFootprint = (tile: LocalTile): boolean =>
       tile.x >= anchor.x &&
@@ -429,11 +440,19 @@ export class HostInteraction {
     const adjacent = (tile: LocalTile): boolean =>
       !inFootprint(tile) &&
       [
-        { x: tile.x + 1, z: tile.z },
-        { x: tile.x - 1, z: tile.z },
-        { x: tile.x, z: tile.z + 1 },
-        { x: tile.x, z: tile.z - 1 },
-      ].some(inFootprint);
+        { x: tile.x + 1, z: tile.z, edge: 4, opposite: 1 },
+        { x: tile.x - 1, z: tile.z, edge: 1, opposite: 4 },
+        { x: tile.x, z: tile.z + 1, edge: 2, opposite: 8 },
+        { x: tile.x, z: tile.z - 1, edge: 8, opposite: 2 },
+      ].some(
+        (next) =>
+          inFootprint(next) &&
+          // A wall between the two tiles means the server does not count the item as reached.
+          (!wallAware ||
+            !inGrid(next) ||
+            (((scene.grid.edges[tile.x * 64 + tile.z] ?? 0) & next.edge) === 0 &&
+              ((scene.grid.edges[next.x * 64 + next.z] ?? 0) & next.opposite) === 0)),
+      );
     if (adjacent(start)) return [];
     let best: readonly LocalTile[] | undefined;
     for (let x = anchor.x - 1; x <= anchor.x + width; x++)
@@ -453,6 +472,7 @@ export class HostInteraction {
     eventsBefore: number | null,
     signal: AbortSignal,
     complete?: (evidence: readonly InteractionEvidence[]) => boolean,
+    refused?: (evidence: readonly InteractionEvidence[]) => string | null,
   ): Promise<InteractionOutcome> {
     /** Collects the evidence log and target change observed since the request. */
     const build = (): InteractionEvidence[] | null => {
@@ -504,6 +524,8 @@ export class HostInteraction {
       else return { status: 'unknown', reason: 'evidence-lost', requestSent: true, evidence: last };
       if (done(evidence))
         return { status: 'completed', reason: 'outcome-observed', requestSent: true, evidence };
+      const refusal = refused?.(evidence) ?? null;
+      if (refusal) return { status: 'unknown', reason: refusal, requestSent: true, evidence };
       if (this.session.position().status === 'stale')
         return { status: 'unknown', reason: 'session-lost', requestSent: true, evidence };
       if (signal.aborted)

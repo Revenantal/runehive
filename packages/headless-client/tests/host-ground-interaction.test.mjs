@@ -29,7 +29,12 @@ const resets = Array.from({ length: 7 }, (_, x) =>
 const bones = { item: 526, count: 1, tile: { x: 3228, z: 3230, level: 0 } };
 
 /** One fixture session with a tree, a stack of bones on the ground, and a recording send. */
-function fixture({ onSend, ground = { status: 'known', items: [bones] }, blocked = [] } = {}) {
+function fixture({
+  onSend,
+  ground = { status: 'known', items: [bones] },
+  blocked = [],
+  edges = {},
+} = {}) {
   const journal = {
     status: 'available',
     origin: { x: 3184, z: 3184 },
@@ -48,7 +53,7 @@ function fixture({ onSend, ground = { status: 'known', items: [bones] }, blocked
       level: 0,
       grid: {
         blocked: Uint8Array.from({ length: 4096 }, (_, i) => (blocked.includes(i) ? 1 : 0)),
-        edges: new Uint8Array(4096),
+        edges: Uint8Array.from({ length: 4096 }, (_, i) => edges[i] ?? 0),
       },
       ticket: { isCurrent: () => true },
     }),
@@ -186,4 +191,38 @@ test('an item enclosed on every side is still refused as having no route', async
   const outcome = await interaction.interact(stack, 3, AbortSignal.timeout(100));
   assert.deepEqual([outcome.reason, outcome.requestSent], ['no-route-in-scene', false]);
   assert.equal(sends.length, 0);
+});
+
+test('a server "can\'t reach that" ends the wait at once and leaves nothing in flight', async () => {
+  const { interaction, sends } = fixture({
+    onSend: ({ evidence }) =>
+      evidence.apply({
+        name: 'MESSAGE_GAME',
+        payload: Uint8Array.from([...Buffer.from("I can't reach that!\n")]),
+      }),
+  });
+  const [stack] = interaction.nearbyObjects({ kind: 'ground-item' }).objects;
+  const started = Date.now();
+  const first = await interaction.interact(stack, 3, AbortSignal.timeout(5000));
+  assert.deepEqual(
+    [first.status, first.reason, first.requestSent],
+    ['unknown', 'cannot-reach-reported', true],
+  );
+  assert.ok(Date.now() - started < 2000);
+  const second = await interaction.interact(stack, 3, AbortSignal.timeout(100));
+  assert.notEqual(second.reason, 'action-unresolved');
+  assert.equal(sends.length, 2);
+});
+
+test('a wall between a neighbour and the item rules that neighbour out', async () => {
+  // Bones at local (28, 30) are blocked. A wall edge on the west tile (27, 30) facing east means
+  // the server would not count that tile as reaching the item, so another side must be used.
+  const west = 27 * 64 + 30;
+  const { interaction, sends } = fixture({ blocked: [28 * 64 + 30], edges: { [west]: 4 } });
+  const [stack] = interaction.nearbyObjects({ kind: 'ground-item' }).objects;
+  await interaction.interact(stack, 3, AbortSignal.timeout(100));
+  assert.equal(sends.length, 1);
+  const last = sends[0].waypoints.at(-1);
+  assert.notDeepEqual([last.x, last.z], [3227, 3230]);
+  assert.equal(Math.abs(last.x - 3228) + Math.abs(last.z - 3230), 1);
 });
