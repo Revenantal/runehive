@@ -20,6 +20,8 @@ The owner wants navigation to behave like point-and-click: an agent names a dest
 
 The owner clarified that persistent memory and remembering or ranking preferred routes belong to the future agent layer, not this navigation-engine milestone. The engine may retain bounded, transient observations and transition outcomes during one journey to navigate safely. This decision does not require building a persistent discovered-map store or durable transition memory now. Any later shared knowledge must remain evidence-backed and must not reveal unexplored terrain.
 
+The navigation engine handles ordinary local detours, observed doors and routine replanning toward a requested destination or waypoint. It does not undertake open-ended strategic exploration or repeatedly try alternatives after a confirmed blocker. When its bounded observed area does not support a safe route, it stops and reports the evidence and limitations; lack of coverage is `unknown`, not proof of a blockage. The agent can choose a broader alternative or intermediate waypoint. Exact local search bounds remain subject to testing.
+
 ## Consequences and verification
 
 Scripts shrink and door handling lives in one tested place. A door is identified from the client's own location data (a wall-shaped location offering `Open`), not from game knowledge supplied to agents. Server-free tests cover the planner on synthetic scenes; live tests follow each slice.

@@ -1,4 +1,5 @@
 import { replaySceneJournal } from './scene-replay.ts';
+import { activeZoneWindow } from './active-zone-window.ts';
 import type { StaticAssets } from './client-assets.ts';
 import type { SceneJournalSnapshot } from './scene-journal.ts';
 import type { SceneLocation, ZoneAddress } from './zone-projection.ts';
@@ -22,8 +23,18 @@ export function observeLocations(
 ): ObservedLocationsResult {
   try {
     const zoneMap = new Map<string, ZoneAddress>();
+    const active = journal.events.some((event) => event.kind === 'zone-window-shift')
+      ? new Set(
+          activeZoneWindow(journal.origin, journal.centerZone, level).map(
+            (zone) => `${zone.x}:${zone.z}`,
+          ),
+        )
+      : null;
     for (const event of journal.events)
-      if (event.kind === 'reset') zoneMap.set(`${event.zone.x}:${event.zone.z}`, event.zone);
+      if (event.kind === 'reset') {
+        const key = `${event.zone.x}:${event.zone.z}`;
+        if (!active || active.has(key)) zoneMap.set(key, event.zone);
+      }
     const zones = [...zoneMap.values()];
     if (!zones.length) return { status: 'unknown', reason: 'coverage-incomplete' };
     const baseline: SceneLocation[] = [];

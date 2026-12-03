@@ -31,7 +31,7 @@ export function replaySceneJournal(
       if (event.kind === 'reset') projection.reset(event.zone);
       else if (event.kind === 'location') projection.apply(event.change);
       else if (event.kind === 'player-update-boundary') projection.confirmBoundary();
-      else return { status: 'unknown', reason: 'invalid' };
+      else if (event.kind !== 'zone-window-shift') return { status: 'unknown', reason: 'invalid' };
     }
     const locations = projection.snapshot();
     return locations

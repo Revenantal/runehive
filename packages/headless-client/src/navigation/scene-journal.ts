@@ -4,7 +4,14 @@ import type { ServerPacket } from '../protocol/packet-stream.ts';
 import type { PositionObservation } from '../state/position.ts';
 
 /** A later player update is recorded as a candidate boundary, not automatically trusted. */
-export type SceneJournalEvent = ZoneEvent | Readonly<{ kind: 'player-update-boundary' }>;
+export type SceneJournalEvent =
+  | ZoneEvent
+  | Readonly<{ kind: 'player-update-boundary' }>
+  | Readonly<{
+      kind: 'zone-window-shift';
+      from: Readonly<{ x: number; z: number }>;
+      to: Readonly<{ x: number; z: number }>;
+    }>;
 /** Ordered scene events from one build area; availability does not imply reconciled collision. */
 export type SceneJournalSnapshot =
   | Readonly<{ status: 'unknown' | 'stale' }>
@@ -165,6 +172,8 @@ export class SceneJournal {
       events: this.events.map((event) => {
         if (event.kind === 'reset') return { kind: 'reset', zone: { ...event.zone } };
         if (event.kind === 'location') return { kind: 'location', change: { ...event.change } };
+        if (event.kind === 'zone-window-shift')
+          return { kind: 'zone-window-shift', from: { ...event.from }, to: { ...event.to } };
         return { ...event };
       }),
     };
