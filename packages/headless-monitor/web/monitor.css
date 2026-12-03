@@ -130,8 +130,15 @@ main:has(.debug-variables:not([hidden])) {
   grid-area: view;
   width: 765px;
 }
-.script {
+.script-panels {
   grid-area: script;
+  display: grid;
+  grid-template-columns: minmax(0, 7fr) minmax(0, 3fr);
+  gap: 12px;
+  min-width: 0;
+}
+.script,
+.passive-panel {
   display: flex;
   flex-direction: column;
   height: 503px;
@@ -835,7 +842,8 @@ pre {
       'timeline'
       'events';
   }
-  .script {
+  .script,
+  .passive-panel {
     height: 420px;
   }
 }
@@ -877,8 +885,15 @@ pre {
   background: #111111;
   color: #666666;
 }
+.passive-panel .section-head {
+  margin-bottom: 10px;
+}
 .passive-controls {
-  margin-top: -2px;
+  flex-wrap: wrap;
+}
+.passive-panel .combo.dropdown {
+  min-width: 0;
+  flex-basis: 100%;
 }
 .passive-slots {
   color: #8a8a8a;
