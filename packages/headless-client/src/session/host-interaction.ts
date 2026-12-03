@@ -7,7 +7,9 @@ import { findRoute } from '../navigation/route.ts';
 import type { LocalTile } from '../navigation/route.ts';
 import type { SceneJournalSnapshot } from '../navigation/scene-journal.ts';
 import { compressRoute } from '../protocol/walk.ts';
+import type { GroundItemOption } from '../protocol/interaction.ts';
 import type { EvidenceEvent, GameEvidence } from '../state/evidence.ts';
+import type { GroundItemsView } from '../state/ground-items.ts';
 import type { PositionObservation, Tile } from '../state/position.ts';
 import type { HostWalking } from './host-walking.ts';
 
@@ -48,7 +50,44 @@ export type InteractionSession = Readonly<{
     request: Readonly<{ x: number; z: number; id: number; option: number }>,
     signal: AbortSignal,
   ): Promise<void>;
+  /** Ground items the server keeps in sync; absent when ground interaction is not offered. */
+  groundItems?(): GroundItemsView;
+  /** Host-only client option numbers for an item lying on the ground; null if unavailable. */
+  groundOptions?(item: number): readonly number[] | null;
+  /** Writes a route then one ground-item request. */
+  sendGroundItem?(
+    start: Tile,
+    waypoints: readonly Tile[],
+    request: GroundItemOption,
+    signal: AbortSignal,
+  ): Promise<void>;
 }>;
+/** An item stack lying on a tile; `options` stay empty here and are labelled by the host layer. */
+export type NearbyGroundItem = Readonly<{
+  kind: 'ground-item';
+  item: number;
+  count: number;
+  tile: Tile;
+  distance: number;
+  options: readonly Readonly<{ number: number; label: string }>[];
+}>;
+/** One observed thing the character could act on: a location or a ground item stack. */
+export type NearbyObject = (NearbyLocation & Readonly<{ kind: 'location' }>) | NearbyGroundItem;
+/**
+ * Nearby locations and ground items together. `sources` says which were observed; an object kind
+ * whose source is `false` is unknown, not absent.
+ */
+export type NearbyObjects =
+  | Readonly<{ status: 'unknown' }>
+  | Readonly<{
+      status: 'known';
+      objects: readonly NearbyObject[];
+      sources: Readonly<{ locations: boolean; groundItems: boolean }>;
+    }>;
+/** Restricts `nearbyObjects` to static interactable locations or to dropped ground items. */
+export type NearbyObjectsFilter = Readonly<{ kind?: 'location' | 'ground-item' }>;
+/** What `interact` accepts: a location, or the ground item stack from `nearbyObjects`. */
+export type InteractionTarget = NearbyLocation | NearbyGroundItem;
 
 /** An outcome for a request refused before anything was sent. */
 const unsent = (reason: string): InteractionOutcome => ({
@@ -99,6 +138,48 @@ export class HostInteraction {
       : { status: 'unknown' };
   }
 
+  /** Lists observed interactive locations and ground item stacks within local perception. */
+  nearbyObjects(filter?: NearbyObjectsFilter): NearbyObjects {
+    const kind = filter?.kind;
+    if (kind !== undefined && kind !== 'location' && kind !== 'ground-item')
+      return { status: 'unknown' };
+    const list = kind === 'ground-item' ? null : this.list();
+    const position = this.session.position();
+    const ground = kind === 'location' ? undefined : this.session.groundItems?.();
+    const groundKnown = ground?.status === 'known' && position.status === 'known';
+    if (!list && !groundKnown) return { status: 'unknown' };
+    const objects: NearbyObject[] = (list ?? []).map((location) => ({
+      kind: 'location' as const,
+      id: location.id,
+      name: location.name,
+      tile: location.tile,
+      distance: location.distance,
+      options: location.options,
+    }));
+    if (groundKnown && position.status === 'known')
+      for (const item of ground.items) {
+        const distance = Math.max(
+          Math.abs(item.tile.x - position.tile.x),
+          Math.abs(item.tile.z - position.tile.z),
+        );
+        if (item.tile.level !== position.tile.level || distance > localPerceptionRadius) continue;
+        objects.push({
+          kind: 'ground-item',
+          item: item.item,
+          count: item.count,
+          tile: item.tile,
+          distance,
+          options: [],
+        });
+      }
+    objects.sort((a, b) => a.distance - b.distance || a.tile.x - b.tile.x || a.tile.z - b.tile.z);
+    return {
+      status: 'known',
+      objects,
+      sources: { locations: Boolean(list), groundItems: groundKnown },
+    };
+  }
+
   /** Observed interactive locations with the rotation needed to place their footprint. */
   private list(): readonly (NearbyLocation & Readonly<{ rotation: number }>)[] | null {
     const assets = this.walking.staticAssets;
@@ -135,8 +216,22 @@ export class HostInteraction {
     return locations;
   }
 
-  /** Walks beside a currently observed location, requests one option and reports evidence. */
+  /**
+   * Walks to an observed location or ground item, requests one option and reports evidence. A
+   * ground item completes only when it is seen entering the backpack.
+   */
   async interact(
+    target: InteractionTarget,
+    option: number,
+    signal: AbortSignal,
+  ): Promise<InteractionOutcome> {
+    if ((target as { kind?: string } | null)?.kind === 'ground-item')
+      return this.interactGroundItem(target as NearbyGroundItem, option, signal);
+    return this.interactLocation(target as NearbyLocation, option, signal);
+  }
+
+  /** Walks beside a currently observed location, requests one option and reports evidence. */
+  private async interactLocation(
     target: NearbyLocation,
     option: number,
     signal: AbortSignal,
@@ -213,6 +308,106 @@ export class HostInteraction {
     return result;
   }
 
+  /**
+   * Walks to an observed ground item stack and requests one of the client's numbered options for
+   * it. It completes only when the item is seen entering the backpack; anything else, such as the
+   * stack vanishing, stays unknown with its evidence.
+   */
+  private async interactGroundItem(
+    target: NearbyGroundItem,
+    option: number,
+    signal: AbortSignal,
+  ): Promise<InteractionOutcome> {
+    if (this.state !== 'idle' || this.session.hasUnresolvedMovement())
+      return unsent('action-unresolved');
+    if (signal.aborted) return unsent('cancelled-before-request');
+    if (!this.session.groundItems || !this.session.sendGroundItem)
+      return unsent('ground-items-unavailable');
+    const tile = target?.tile;
+    const view = this.session.groundItems();
+    if (!Number.isInteger(option) || !this.session.groundOptions?.(target?.item)?.includes(option))
+      return unsent('item-or-option-unavailable');
+    if (
+      view.status !== 'known' ||
+      !Number.isSafeInteger(target?.item) ||
+      !tile ||
+      !view.items.some(
+        (item) =>
+          item.item === target.item &&
+          item.tile.x === tile.x &&
+          item.tile.z === tile.z &&
+          item.tile.level === tile.level,
+      )
+    )
+      return unsent('ground-item-unavailable');
+    const assets = this.walking.staticAssets;
+    const scene = this.session.scene();
+    const observed = this.session.position();
+    if (!assets || !scene || observed.status !== 'known' || !scene.ticket.isCurrent())
+      return unsent('scene-or-position-unavailable');
+    const start = observed.tile;
+    if (start.level !== tile.level) return unsent('unsupported-level');
+    const localStart = { x: start.x - scene.origin.x, z: start.z - scene.origin.z };
+    const anchor = { x: tile.x - scene.origin.x, z: tile.z - scene.origin.z };
+    if (anchor.x < 0 || anchor.x > 63 || anchor.z < 0 || anchor.z > 63)
+      return unsent('unsupported-scene-or-destination');
+    const route =
+      localStart.x === anchor.x && localStart.z === anchor.z
+        ? []
+        : findRoute(scene.grid, localStart, anchor);
+    if (!route) return unsent('no-route-in-scene');
+    const corners = route.length ? compressRoute(localStart, route) : [];
+    if (corners.length > 24) return unsent('route-exceeds-packet-limit');
+    const latest = this.session.position();
+    if (
+      !scene.ticket.isCurrent() ||
+      latest.status !== 'known' ||
+      latest.tile.x !== start.x ||
+      latest.tile.z !== start.z ||
+      latest.tile.level !== start.level
+    )
+      return unsent('state-changed-before-request');
+    const waypoints = corners.map((corner) => ({
+      x: corner.x + scene.origin.x,
+      z: corner.z + scene.origin.z,
+      level: start.level,
+    }));
+    this.humanInput = false;
+    const mark = this.session.evidence.mark();
+    this.state = 'active';
+    try {
+      await this.session.sendGroundItem(
+        start,
+        waypoints,
+        { x: tile.x, z: tile.z, item: target.item, option },
+        signal,
+      );
+    } catch {
+      this.state = 'unknown';
+      return {
+        status: 'unknown',
+        reason: 'request-outcome-unknown',
+        requestSent: true,
+        evidence: [],
+      };
+    }
+    const result = await this.observe(
+      { id: target.item, name: '', tile, distance: 0, options: [] },
+      mark,
+      null,
+      signal,
+      (evidence) =>
+        evidence.some(
+          (item) =>
+            item.kind === 'inventory' &&
+            item.after.item === target.item &&
+            (item.before.item !== target.item || item.after.count > item.before.count),
+        ),
+    );
+    this.state = result.status === 'completed' ? 'idle' : 'unknown';
+    return result;
+  }
+
   /** Finds the shortest route to a tile edge-adjacent to the footprint; undefined if none. */
   private approach(
     scene: MovementScene,
@@ -254,6 +449,7 @@ export class HostInteraction {
     mark: number,
     eventsBefore: number | null,
     signal: AbortSignal,
+    complete?: (evidence: readonly InteractionEvidence[]) => boolean,
   ): Promise<InteractionOutcome> {
     /** Collects the evidence log and target change observed since the request. */
     const build = (): InteractionEvidence[] | null => {
@@ -281,14 +477,16 @@ export class HostInteraction {
     };
     /** Whether the observed evidence meets a declared completion criterion. */
     const done = (evidence: readonly InteractionEvidence[]): boolean =>
-      evidence.some((item) => item.kind === 'location-changed') ||
-      (evidence.some((item) => item.kind === 'experience' && item.after > item.before) &&
-        evidence.some(
-          (item) =>
-            item.kind === 'inventory' &&
-            item.after.item !== null &&
-            (item.before.item !== item.after.item || item.after.count > item.before.count),
-        ));
+      complete !== undefined
+        ? complete(evidence)
+        : evidence.some((item) => item.kind === 'location-changed') ||
+          (evidence.some((item) => item.kind === 'experience' && item.after > item.before) &&
+            evidence.some(
+              (item) =>
+                item.kind === 'inventory' &&
+                item.after.item !== null &&
+                (item.before.item !== item.after.item || item.after.count > item.before.count),
+            ));
     let last: readonly InteractionEvidence[] = [];
     while (true) {
       if (this.humanInput)

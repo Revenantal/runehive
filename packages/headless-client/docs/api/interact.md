@@ -1,8 +1,8 @@
-# `session.player.interact(location, option, signal)`
+# `session.player.interact(target, option, signal)`
 
 [API index](README.md)
 
-`interact(location: NearbyLocation, option: number, signal: AbortSignal): Promise<InteractionOutcome>` requests one numbered option of a location returned by [`nearbyLocations`](nearby-locations.md). It re-checks that the same location (id and tile) and option are still observed, plans a route to a tile beside it, sends the route as an operation-click walk plus the option in one write, and then collects evidence until the signal ends.
+`interact(target: InteractionTarget, option: number, signal: AbortSignal): Promise<InteractionOutcome>` requests one numbered option of a location returned by [`nearbyLocations`](nearby-locations.md), or of a location or ground item returned by [`nearbyObjects`](nearby-objects.md). It re-checks that the same location (id and tile) and option are still observed, plans a route to a tile beside it, sends the route as an operation-click walk plus the option in one write, and then collects evidence until the signal ends.
 
 ```ts
 const outcome = await player.interact(tree, option.number, AbortSignal.timeout(60000));
@@ -14,3 +14,5 @@ const outcome = await player.interact(tree, option.number, AbortSignal.timeout(6
 - `requestSent: false` refusals are `action-unresolved`, `cancelled-before-request`, `location-or-option-unavailable`, `scene-or-position-unavailable`, `unsupported-level`, `no-route-in-scene`, `route-exceeds-packet-limit` and `state-changed-before-request`.
 
 One interaction runs at a time. While one is active or `unknown`, `walkTo` and further `interact` calls report `action-unresolved` unsent; a walk that is active or unknown does the same to `interact`. Restart the session to resume.
+
+**Ground items.** For an entry with `kind: 'ground-item'`, it re-checks that a stack of that item is still observed on that tile and that the option is offered by the client's definitions, walks onto the tile, and sends the option. `completed` (`outcome-observed`) requires the item to be seen entering the backpack; a vanished stack alone is not completion, since another player may have taken it. Its extra `requestSent: false` refusals are `ground-items-unavailable`, `item-or-option-unavailable`, `ground-item-unavailable` and `unsupported-scene-or-destination`.

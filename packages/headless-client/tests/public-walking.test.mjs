@@ -116,6 +116,7 @@ test('interaction needs both the walking and interaction grants', async () => {
     'mainInterface',
     'messages',
     'nearbyLocations',
+    'nearbyObjects',
     'npcs',
     'position',
     'publicChat',
@@ -123,6 +124,7 @@ test('interaction needs both the walking and interaction grants', async () => {
     'walkTo',
   ]);
   assert.deepEqual(both.session.player.nearbyLocations(), { status: 'unknown' });
+  assert.deepEqual(both.session.player.nearbyObjects(), { status: 'unknown' });
   const refused = await both.session.player.interact(null, 1, new AbortController().signal);
   assert.deepEqual(
     [refused.reason, refused.requestSent],

@@ -4,7 +4,8 @@ import type { MovementOutcome, MovementScene } from '../actions/movement-control
 import type { SceneFreshness } from '../navigation/scene-freshness.ts';
 import type { SceneJournalSnapshot } from '../navigation/scene-journal.ts';
 import type { Isaac } from '../protocol/isaac.ts';
-import { encodeLocationOption } from '../protocol/interaction.ts';
+import { encodeGroundItemOption, encodeLocationOption } from '../protocol/interaction.ts';
+import type { GroundItemOption } from '../protocol/interaction.ts';
 import type { LocationOption } from '../protocol/interaction.ts';
 import { encodeHumanPacket } from '../protocol/human-input.ts';
 import type { HumanInputPacket } from '../protocol/human-input.ts';
@@ -182,6 +183,36 @@ export class ClientSession {
       const packets = [
         ...(waypoints.length ? [encodeWalk(this.outgoing, start, waypoints, true)] : []),
         encodeLocationOption(this.outgoing, request),
+      ];
+      const bytes = new Uint8Array(packets.reduce((sum, packet) => sum + packet.length, 0));
+      let at = 0;
+      for (const packet of packets) {
+        bytes.set(packet, at);
+        at += packet.length;
+      }
+      await this.transport.write(bytes, signal);
+    } catch (error) {
+      this.close();
+      throw error;
+    } finally {
+      this.writing = false;
+    }
+  }
+
+  /** Writes an optional operation-click walk followed by one ground-item request as one unit. */
+  async sendGroundItem(
+    start: Tile,
+    waypoints: readonly Tile[],
+    request: GroundItemOption,
+    signal: AbortSignal,
+  ): Promise<void> {
+    if (this.closed || this.loggingOut || signal.aborted) throw new Error('SESSION_CLOSED');
+    if (this.writing) throw new Error('SESSION_WRITE_IN_PROGRESS');
+    this.writing = true;
+    try {
+      const packets = [
+        ...(waypoints.length ? [encodeWalk(this.outgoing, start, waypoints, true)] : []),
+        encodeGroundItemOption(this.outgoing, request),
       ];
       const bytes = new Uint8Array(packets.reduce((sum, packet) => sum + packet.length, 0));
       let at = 0;

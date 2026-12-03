@@ -50,6 +50,7 @@ export const interactionCategories = Object.freeze([
   'dialogue',
   'inventory',
   'location',
+  'ground-item',
   'interface',
 ]);
 const reasonPattern = /^[a-z0-9-]{1,60}$/;

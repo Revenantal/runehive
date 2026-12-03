@@ -172,6 +172,8 @@ export async function runFormalClient({
               ? {
                   interaction: scriptFile !== 'general/idle.mjs' || monitorEnabled,
                   chat: true,
+                  groundOptions: (item) =>
+                    labels.groundOptions(item)?.map((option) => option.number) ?? null,
                   walking: { source: assetSource },
                   dialogue: {
                     source: assetSource,
@@ -390,7 +392,10 @@ export async function runFormalClient({
                 if (recoveryBlocked) throw new Error('ACTION_RECOVERY_REQUIRED');
                 const walking = name === 'walkTo' && services.beforeWalk && services.afterWalk;
                 const chatting = name === 'say' && services.beforeChat && services.afterChat;
-                const category = interactionCategory[name];
+                const category =
+                  name === 'interact' && args[0]?.kind === 'ground-item'
+                    ? 'ground-item'
+                    : interactionCategory[name];
                 const interacting =
                   category && services.beforeInteraction && services.afterInteraction;
                 if (!walking && !chatting && !interacting) {

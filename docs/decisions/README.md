@@ -67,3 +67,4 @@ What gets easier, what gets harder, and what we must now do.
 | [0023. Persist walking evidence and recover read-only after disconnect](0023-durable-walk-evidence.md) | Superseded |
 | [0024. Persist chat write evidence without retaining message text](0024-durable-chat-evidence.md) | Accepted |
 | [0025. Persist interaction intent by category and settle only on recognized evidence](0025-durable-interaction-evidence.md) | Accepted |
+| [0026. List locations and ground items together and act on both with `interact`](0026-nearby-objects-and-ground-item-interaction.md) | Accepted |

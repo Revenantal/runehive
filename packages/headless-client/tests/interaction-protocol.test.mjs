@@ -60,3 +60,28 @@ test('location labels keep the client name and numbered options and hide hidden 
   });
   assert.equal(loc.get(0).width, 1);
 });
+
+test('ground item options use their own opcodes and reject invalid input before the cipher', async () => {
+  const { encodeGroundItemOption } = await import('../src/protocol/interaction.ts');
+  assert.deepEqual(
+    [...encodeGroundItemOption(cipher, { x: 3230, z: 3231, item: 526, option: 3 })],
+    [108, 12, 158, 12, 159, 2, 14],
+  );
+  let used = 0;
+  const counting = {
+    get nextInt() {
+      used++;
+      return 0;
+    },
+  };
+  for (const request of [
+    { x: -1, z: 0, item: 0, option: 3 },
+    { x: 0, z: 0, item: 70000, option: 3 },
+    { x: 0, z: 0, item: 0, option: 6 },
+    { x: 0, z: 0, item: 0, option: 2.5 },
+  ])
+    assert.throws(() => encodeGroundItemOption(counting, request), {
+      message: 'INVALID_GROUND_ITEM_INTERACTION',
+    });
+  assert.equal(used, 0);
+});

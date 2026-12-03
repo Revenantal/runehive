@@ -30,8 +30,10 @@ import { packWord } from './protocol/word-pack.ts';
 import type { PublicChatView } from './state/public-chat-log.ts';
 import type {
   InteractionOutcome,
-  NearbyLocation,
+  InteractionTarget,
   NearbyLocations,
+  NearbyObjects,
+  NearbyObjectsFilter,
 } from './session/host-interaction.ts';
 
 /** Host-owned transport for one login and its subsequent ordered stream. */
@@ -43,6 +45,8 @@ export type HostSessionOptions = Readonly<{
   walking?: Readonly<{ source: ClientAssetSource }>;
   /** Also grants nearby-location listing and one-at-a-time interaction; requires `walking`. */
   interaction?: boolean;
+  /** Host-only resolver of the client's numbered options for a ground item; null if unknown. */
+  groundOptions?: (item: number) => readonly number[] | null;
   /** Grants `say`, which sends public chat as an ordinary player. */
   chat?: boolean;
   /** Monotonic millisecond clock for rate limits; defaults to `performance.now`. */
@@ -59,6 +63,10 @@ export type HostSessionOptions = Readonly<{
 }>;
 export type {
   InteractionEvidence,
+  InteractionTarget,
+  NearbyGroundItem,
+  NearbyObject,
+  NearbyObjects,
   InteractionOutcome,
   NearbyLocation,
   NearbyLocations,
@@ -112,8 +120,11 @@ export type PlayerView = Readonly<{
   say?: (text: string, signal: AbortSignal) => Promise<SayOutcome>;
   walkTo?: (destination: Tile, signal: AbortSignal) => Promise<WalkOutcome>;
   nearbyLocations?: () => NearbyLocations;
+  /** Lists observed locations and ground items together, each with its tile and options. */
+  nearbyObjects?: (filter?: NearbyObjectsFilter) => NearbyObjects;
+  /** Performs one option on a location or ground item from `nearbyObjects`. */
   interact?: (
-    target: NearbyLocation,
+    target: InteractionTarget,
     option: number,
     signal: AbortSignal,
   ) => Promise<InteractionOutcome>;
@@ -217,6 +228,10 @@ export async function openHostSession(
               internal.hasUnresolvedMovement() || Boolean(dialogue?.mainActionUnresolved),
             send: (start, waypoints, request, deadline) =>
               internal.sendInteraction(start, waypoints, request, deadline),
+            groundItems: () => internal.groundItems(),
+            groundOptions: (item) => options.groundOptions?.(item) ?? null,
+            sendGroundItem: (start, waypoints, request, deadline) =>
+              internal.sendGroundItem(start, waypoints, request, deadline),
           })
         : null;
     dialogue = options.dialogue
@@ -317,7 +332,8 @@ export async function openHostSession(
       ...(interaction
         ? {
             nearbyLocations: () => interaction.nearby(),
-            interact: (target: NearbyLocation, option: number, deadline: AbortSignal) =>
+            nearbyObjects: (filter?: NearbyObjectsFilter) => interaction.nearbyObjects(filter),
+            interact: (target: InteractionTarget, option: number, deadline: AbortSignal) =>
               interaction.interact(target, option, deadline),
           }
         : {}),

@@ -13,6 +13,7 @@ export const scriptNames = Object.freeze([
   'chat/reply.mjs',
   'chat/call-out.mjs',
   'skilling/tree.mjs',
+  'items/drop-and-take.mjs',
   'dialogue/harass-hans.mjs',
   'random-events/strange-box.mjs',
 ]);

@@ -20,6 +20,7 @@ const viewNames = [
   'mainInterface',
   'dialogue',
   'nearbyLocations',
+  'nearbyObjects',
 ];
 /** Log views the child filters itself by sequence number. */
 const logNames = ['messages', 'publicChat'];

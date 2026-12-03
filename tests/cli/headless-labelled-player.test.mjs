@@ -77,6 +77,7 @@ test('names ground items only once definitions are loaded', () => {
     count: 2,
     tile: { x: 1, z: 2, level: 0 },
     name: 'Logs',
+    options: [],
   });
   const notReady = labelledPlayer(ground, {
     ready: () => false,
@@ -130,4 +131,31 @@ test('names the NPC speaking a dialogue page, only when definitions are loaded',
   const unnamed = labelledPlayer(base, { ready: () => false, npc: () => assert.fail('no lookup') });
   assert.equal(unnamed.dialogue().page.speaker.name, null);
   assert.equal(page.speaker.name, undefined);
+});
+
+test('nearby ground items gain client names and options; locations pass through', async () => {
+  const { labelledPlayer } = await import('../../tools/headless-client/labelled-player.mjs');
+  const location = { kind: 'location', id: 1, name: 'Tree', options: [], tile: {}, distance: 4 };
+  const ground = { kind: 'ground-item', item: 526, count: 1, tile: {}, distance: 2, options: [] };
+  const base = {
+    groundItems: () => ({ status: 'known', items: [] }),
+    npcs: () => ({ status: 'known', npcs: [] }),
+    dialogue: () => ({ status: 'known' }),
+    inventory: () => ({ backpack: { slots: [] }, worn: { slots: [] } }),
+    nearbyObjects: () => ({ status: 'known', objects: [ground, location], sources: {} }),
+  };
+  const ready = labelledPlayer(base, {
+    ready: () => true,
+    itemName: () => 'Bones',
+    groundOptions: () => [{ number: 3, label: 'Take' }],
+  });
+  const [named, tree] = ready.nearbyObjects().objects;
+  assert.equal(named.name, 'Bones');
+  assert.deepEqual(named.options, [{ number: 3, label: 'Take' }]);
+  assert.deepEqual(tree, location);
+  const pending = labelledPlayer(base, { ready: () => false, itemName: () => 'x' });
+  assert.deepEqual(
+    [pending.nearbyObjects().objects[0].name, pending.nearbyObjects().objects[0].options],
+    [null, []],
+  );
 });

@@ -55,6 +55,9 @@ export function monitorPlayer(player, notify) {
     ...(player.nearbyLocations && {
       nearbyLocations: (...args) => player.nearbyLocations(...args),
     }),
+    ...(player.nearbyObjects && {
+      nearbyObjects: (...args) => player.nearbyObjects(...args),
+    }),
     ...(player.say && {
       say: async (text, signal) => {
         const outcome = await player.say(text, signal);
@@ -132,7 +135,13 @@ export function monitorPlayer(player, notify) {
           type: 'interaction',
           source: 'script',
           name: 'request',
-          details: { option, target: location.name, x: location.tile.x, z: location.tile.z },
+          details: {
+            option,
+            target: location.name ?? location.item,
+            kind: location.kind ?? 'location',
+            x: location.tile.x,
+            z: location.tile.z,
+          },
         });
         const outcome = await player.interact(location, option, signal);
         // Messages, experience and slot changes are published live by the host's evidence drain.

@@ -24,9 +24,29 @@ export function labelledPlayer(player, labels) {
         items: view.items.map((item) => ({
           ...item,
           name: ready ? labels.itemName(item.item) : null,
+          options: ready ? (labels.groundOptions?.(item.item) ?? []) : [],
         })),
       };
     },
+    ...(player.nearbyObjects && {
+      nearbyObjects: (filter) => {
+        const view = player.nearbyObjects(filter);
+        if (view.status !== 'known') return view;
+        const ready = labels.ready();
+        return {
+          ...view,
+          objects: view.objects.map((object) =>
+            object.kind === 'ground-item'
+              ? {
+                  ...object,
+                  name: ready ? labels.itemName(object.item) : null,
+                  options: ready ? (labels.groundOptions?.(object.item) ?? []) : [],
+                }
+              : object,
+          ),
+        };
+      },
+    }),
     npcs: () => {
       const view = player.npcs();
       const ready = labels.ready();

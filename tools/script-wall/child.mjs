@@ -49,6 +49,21 @@ function deepFreeze(value) {
 function buildPlayer(init) {
   const player = {};
   for (const name of init.names) player[name] = () => copy(views[name]);
+  if (init.names.includes('nearbyObjects'))
+    player.nearbyObjects = (filter) => {
+      const view = copy(views.nearbyObjects);
+      const kind = filter?.kind;
+      if (kind === undefined || !view || view.status !== 'known') return view;
+      if (kind !== 'location' && kind !== 'ground-item') return { status: 'unknown' };
+      return {
+        ...view,
+        objects: view.objects.filter((object) => object.kind === kind),
+        sources: {
+          locations: kind === 'ground-item' ? false : view.sources.locations,
+          groundItems: kind === 'location' ? false : view.sources.groundItems,
+        },
+      };
+    };
   for (const name of ['messages', 'publicChat']) player[name] = (after) => logView(name, after);
   for (const name of init.actions)
     player[name] = (...args) =>
