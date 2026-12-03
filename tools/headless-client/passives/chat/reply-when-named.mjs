@@ -1,7 +1,8 @@
 /** Declared data the host reads; the script never evaluates its own trigger. */
 export const passive = {
   label: 'Reply when named',
-  description: "When another player says this character's name in public chat, greet them back.",
+  description:
+    "When another player says this character's name in public chat, answer with a generic greeting.",
   priority: 'normal',
   trigger: { kind: 'public-chat-mention' },
   // Only a short gap between replies. The reply names no one, so it does not set off another bot.

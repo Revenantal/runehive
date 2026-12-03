@@ -919,11 +919,13 @@ pre {
 }
 .passive-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
   font-size: 0.8rem;
 }
 .passive-name {
+  flex: 1 1 8em;
   font-weight: 600;
 }
 .passive-badge {
@@ -938,7 +940,7 @@ pre {
   color: #ff9a80;
 }
 .passive-state {
-  flex: 1;
+  flex: 1 1 6em;
   color: #8a8a8a;
 }
 .passive.equipped .passive-state {
