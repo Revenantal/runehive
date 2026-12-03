@@ -1,0 +1,107 @@
+import { buildCandidateScene, buildCandidateWithoutLocation } from './candidate-scene.ts';
+import { attributableDoorRotations } from './door-edge-attribution.ts';
+import { localPerceptionRadius } from './local-perception.ts';
+import { observeLocations } from './observed-locations.ts';
+import { hasObservedRefreshEvidence } from './observed-refresh.ts';
+import { planRoute } from './transition-planner.ts';
+import type { PlannerDoor, RoutePlan } from './transition-planner.ts';
+import type { StaticAssets } from './client-assets.ts';
+import type { SceneJournalSnapshot } from './scene-journal.ts';
+import type { MovementScene } from '../actions/movement-controller.ts';
+import type { Tile } from '../state/position.ts';
+
+/** A fresh planning result, not permission to execute a movement or location action. */
+export type ObservedDoorRoute =
+  | Readonly<{ status: 'unknown'; reason: string }>
+  | Readonly<{ status: 'planned'; route: RoutePlan; options: ReadonlyMap<PlannerDoor, number> }>;
+
+/** Plans only through observed, fresh and independently attributable door edges. */
+export function planObservedDoorRoute(
+  assets: StaticAssets,
+  journal: SceneJournalSnapshot,
+  scene: MovementScene,
+  position: Tile,
+  destination: Tile,
+): ObservedDoorRoute {
+  const unknown = (reason: string): ObservedDoorRoute => ({ status: 'unknown', reason });
+  if (!scene.ticket.isCurrent()) return unknown('scene-stale');
+  if (
+    position.level !== scene.level ||
+    destination.level !== scene.level ||
+    scene.origin.x !== assets.origin.x ||
+    scene.origin.z !== assets.origin.z
+  )
+    return unknown('unsupported-scene-or-level');
+  const candidate = buildCandidateScene(assets, journal, scene.origin, scene.level);
+  if (
+    candidate.status !== 'candidate' ||
+    journal.status !== 'available' ||
+    !hasObservedRefreshEvidence(candidate, journal)
+  )
+    return unknown('scene-unavailable');
+  if (scene.grid.edges.length !== 4096 || scene.grid.blocked.length !== 4096)
+    return unknown('scene-mismatch');
+  // A validated movement grid may hide more tiles, but must never unmask the candidate.
+  for (let i = 0; i < 4096; i++)
+    if (
+      scene.grid.edges[i] !== candidate.grid.edges[i] ||
+      (candidate.grid.blocked[i] !== 0 && scene.grid.blocked[i] === 0)
+    )
+      return unknown('scene-mismatch');
+  const observed = observeLocations(assets, journal, scene.origin, scene.level);
+  if (observed.status !== 'observed') return unknown('locations-unavailable');
+  const doors: PlannerDoor[] = [];
+  let candidates = 0;
+  const options = new Map<PlannerDoor, number>();
+  for (const location of observed.locations) {
+    if (
+      (location.shape !== 0 && location.shape !== 2) ||
+      Math.max(Math.abs(location.x - position.x), Math.abs(location.z - position.z)) >
+        localPerceptionRadius
+    )
+      continue;
+    const label = assets.labels.get(location.id);
+    const option = label?.options.findIndex((item) => item?.trim().toLowerCase() === 'open') ?? -1;
+    if (option < 0) continue;
+    if (++candidates > 64) return unknown('door-budget-exhausted');
+    const removed = buildCandidateWithoutLocation(
+      assets,
+      journal,
+      scene.origin,
+      scene.level,
+      location,
+    );
+    if (removed.status !== 'candidate') return unknown('door-attribution-unavailable');
+    const tile = { x: location.x - scene.origin.x, z: location.z - scene.origin.z };
+    const attributableRotations = attributableDoorRotations(
+      candidate.grid,
+      removed.grid,
+      tile,
+      location.shape,
+      location.rotation,
+    );
+    if (!attributableRotations.length) continue;
+    const door = {
+      id: location.id,
+      tile,
+      shape: location.shape,
+      rotation: location.rotation,
+      attributableRotations,
+    };
+    doors.push(door);
+    options.set(door, option + 1);
+  }
+  let route: RoutePlan;
+  try {
+    route = planRoute(
+      scene.grid,
+      { x: position.x - scene.origin.x, z: position.z - scene.origin.z },
+      [{ x: destination.x - scene.origin.x, z: destination.z - scene.origin.z }],
+      doors,
+    );
+  } catch {
+    return unknown('unsupported-scene-or-destination');
+  }
+  if (!scene.ticket.isCurrent()) return unknown('scene-stale');
+  return { status: 'planned', route, options };
+}
