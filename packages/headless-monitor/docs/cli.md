@@ -32,6 +32,7 @@ runehive bot-service stop                        # stops every bot, then the ser
 - The monitor has no authentication or encryption. It does not offer debug item grants; `--dev-grants` is not available through the service.
 - `bot restart` starts again only after a confirmed `closed` logout, never after `unknown`. It waits about 8 seconds first, because an immediate login right after logout failed in live use, then retries up to twice. A dropped bot is not restarted automatically.
 - Stopping a bot or the service requests logout and waits a bounded time. A forced stop or a missing close is reported as `logout: unknown`; do not read it as confirmed.
+- **Passive scripts** ([decision 0021](../../../docs/decisions/0021-passive-scripts.md)) react to host-evaluated triggers, such as another player saying the character's name. Pick a bot in the monitor and use the Passive scripts panel to equip up to eight; the panel shows each script's priority, state and how often it fired. Equipped sets reset when a bot restarts.
 - Only the committed sample scripts can be chosen. Generated scripts remain blocked until the sealed execution wall is built.
 
 ## Flags

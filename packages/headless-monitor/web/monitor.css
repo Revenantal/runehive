@@ -839,3 +839,77 @@ pre {
     height: 420px;
   }
 }
+
+.passives {
+  margin: 0 0 10px;
+  border: 1px solid #333333;
+  padding: 6px 8px;
+}
+.passives h2 {
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin: 0;
+}
+.passives ul {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.passive {
+  padding: 4px 0;
+  border-top: 1px solid #262626;
+}
+.passive:first-child {
+  border-top: 0;
+}
+.passive-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+}
+.passive-name {
+  font-weight: 600;
+}
+.passive-badge {
+  padding: 0 6px;
+  border: 1px solid #555555;
+  font-size: 0.65rem;
+  text-transform: uppercase;
+  color: #aaaaaa;
+}
+.passive-badge.emergency {
+  border-color: #b3563f;
+  color: #ff9a80;
+}
+.passive-state {
+  flex: 1;
+  color: #8a8a8a;
+}
+.passive.equipped .passive-state {
+  color: #7ee08f;
+}
+.passive[data-state='running'] .passive-state {
+  color: #ffd166;
+}
+.passive-detail {
+  color: #8a8a8a;
+  font-size: 0.72rem;
+  margin-top: 2px;
+}
+.passive button {
+  padding: 2px 10px;
+  border: 1px solid #555555;
+  border-radius: 0;
+  background: #111111;
+  color: #e3e3e3;
+  font: inherit;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.passive button:disabled {
+  color: #666666;
+  border-color: #333333;
+  cursor: default;
+}

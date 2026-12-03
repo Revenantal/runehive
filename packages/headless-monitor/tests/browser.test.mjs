@@ -528,6 +528,114 @@ test('script picker groups category folders and labels their scripts', async () 
   monitor.close();
 });
 
+test('passive scripts list their state and equip through the selected run only', async () => {
+  const monitor = createHeadlessMonitor({ now: () => 1700000000000 });
+  const response = new Response();
+  const script = new Response();
+  monitor.handle({ method: 'GET', url: '/monitor.js' }, script);
+  monitor.handle({ method: 'GET', url: '/events' }, response);
+  const nodes = new Map();
+  const document = {
+    querySelector(key) {
+      if (!nodes.has(key)) nodes.set(key, node());
+      return nodes.get(key);
+    },
+    createElement: node,
+  };
+  let stream;
+  class EventSource {
+    constructor() {
+      stream = this;
+    }
+  }
+  runInNewContext(script.body.toString(), {
+    document,
+    EventSource,
+    setTimeout: () => 1,
+    setInterval: () => 1,
+    clearTimeout: () => {},
+    window: { addEventListener() {}, location: { origin: 'http://localhost' } },
+    fetch: async (url, init) => {
+      posts.push([url, JSON.parse(init.body)]);
+      return { ok: true };
+    },
+  });
+  const posts = [];
+  let publisher;
+  let finish;
+  const task = monitor.runCharacter(
+    {
+      id: 'bot',
+      label: 'Bot',
+      routeKey: '11111111-1111-4111-8111-111111111111',
+      script: { name: 'general/idle.mjs', source: 'idle' },
+      scriptChoices: [
+        'general/idle.mjs',
+        'navigation/walk.mjs',
+        'navigation/walk-loop.mjs',
+        'random-events/strange-box.mjs',
+      ],
+    },
+    (p) => {
+      publisher = p;
+      return new Promise((resolve) => {
+        finish = resolve;
+      });
+    },
+  );
+  let delivered = 0;
+  const update = () => {
+    while (delivered < response.chunks.length)
+      stream.onmessage({ data: response.chunks[delivered++].slice(6) });
+  };
+  update();
+  assert.equal(nodes.get('#script-state').textContent, 'Unavailable', 'no live session yet');
+  publisher.setSession('active');
+  update();
+  const item = (name, equipped) => ({
+    name,
+    label: name.split('/')[1],
+    description: `About ${name}`,
+    priority: name.includes('flee') ? 'emergency' : 'normal',
+    when: 'something happens',
+    equipped,
+    state: equipped ? 'idle' : 'unequipped',
+    fires: equipped ? 3 : 0,
+    suppressed: 0,
+    lastFiredAt: null,
+  });
+  assert.equal(nodes.get('#passives').hidden, true, 'nothing offered yet');
+  publisher.setPassives({
+    slots: 1,
+    items: [item('chat/reply.mjs', true), item('combat/flee.mjs', false)],
+  });
+  update();
+  assert.equal(nodes.get('#passives').hidden, false);
+  assert.equal(nodes.get('#passive-slots').textContent, '1 of 1 equipped');
+  const rows = nodes.get('#passive-list').children;
+  assert.equal(rows.length, 2);
+  const [head] = rows[0].children;
+  assert.deepEqual(
+    head.children.map((cell) => cell.textContent),
+    ['reply.mjs', 'normal', 'idle · fired 3', 'Unequip'],
+  );
+  const flee = rows[1].children[0].children;
+  assert.equal(flee[1].className, 'passive-badge emergency');
+  assert.equal(flee[3].textContent, 'Equip');
+  assert.equal(flee[3].disabled, true, 'no free slot left');
+  head.children[3].handlers.click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(posts, [
+    [
+      '/runs/bot/11111111-1111-4111-8111-111111111111/passives',
+      { action: 'unequip', name: 'chat/reply.mjs' },
+    ],
+  ]);
+  finish();
+  await task;
+  monitor.close();
+});
+
 test('timeline seeks a read-only historical viewer and returns to live', async () => {
   let now = 2000;
   const monitor = createHeadlessMonitor({ now: () => now });

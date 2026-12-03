@@ -447,3 +447,42 @@ test('debug snapshots are opt-in, bounded and cleared when the script changes', 
   await traced.task;
   monitor.close();
 });
+
+test('passive scripts are validated, bounded and shown per character', async () => {
+  const monitor = create();
+  const viewer = request(monitor, '/events');
+  const first = start(monitor, character('one'));
+  const second = start(monitor, character('two'));
+  const item = {
+    name: 'chat/reply-when-named.mjs',
+    label: 'Reply when named',
+    description: 'Greets whoever says the name.',
+    priority: 'normal',
+    when: 'another player says this character name',
+    equipped: true,
+    state: 'idle',
+    fires: 2,
+    suppressed: 1,
+    lastFiredAt: 5,
+  };
+  assert.deepEqual(frame(viewer).characters[0].passives, { slots: 0, items: [] });
+  second.publisher.setPassives({ slots: 8, items: [item] });
+  const characters = frame(viewer).characters;
+  assert.deepEqual(
+    characters[0].passives,
+    { slots: 0, items: [] },
+    'another character is untouched',
+  );
+  assert.deepEqual(characters[1].passives, { slots: 8, items: [item] });
+  for (const bad of [
+    { slots: 99, items: [] },
+    { slots: 8, items: [{ ...item, priority: 'urgent' }] },
+    { slots: 8, items: [{ ...item, state: 'asleep' }] },
+    { slots: 8, items: [{ ...item, fires: -1 }] },
+    { slots: 8, items: Array.from({ length: 33 }, () => item) },
+  ])
+    assert.throws(() => second.publisher.setPassives(bad), { message: 'INVALID_MONITOR_PASSIVES' });
+  first.finish();
+  second.finish();
+  await Promise.all([first.task, second.task]);
+});

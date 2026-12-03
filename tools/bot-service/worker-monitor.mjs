@@ -2,7 +2,15 @@ import { createMirrorTransport } from '../headless-monitor/mirror-stream.mjs';
 import { packWord } from '../../packages/headless-client/src/protocol/word-pack.ts';
 import { startReplayForwarder } from '../headless-monitor/replay-forwarder.mjs';
 
-const updates = new Set(['setPosition', 'setStep', 'setScript', 'setDebug', 'setSession', 'event']);
+const updates = new Set([
+  'setPosition',
+  'setStep',
+  'setScript',
+  'setDebug',
+  'setPassives',
+  'setSession',
+  'event',
+]);
 
 /** Bridges one worker's observations and rekeyed replay to its supervising service. */
 export function createWorkerMonitor({ send, createMirror = createMirrorTransport }) {
@@ -10,6 +18,7 @@ export function createWorkerMonitor({ send, createMirror = createMirrorTransport
   let active = true;
   let control = null;
   let scriptControl = null;
+  let passiveControl = null;
   let replay;
   let mirror;
   let pending = 0;
@@ -20,6 +29,7 @@ export function createWorkerMonitor({ send, createMirror = createMirrorTransport
     active = false;
     control = null;
     scriptControl = null;
+    passiveControl = null;
     replay?.close();
     try {
       send({ type: 'monitor-unavailable' }, () => {});
@@ -64,6 +74,7 @@ export function createWorkerMonitor({ send, createMirror = createMirrorTransport
     setStep: (value) => emit({ type: 'monitor-update', method: 'setStep', value }),
     setScript: (value) => emit({ type: 'monitor-update', method: 'setScript', value }),
     setDebug: (value) => emit({ type: 'monitor-update', method: 'setDebug', value }),
+    setPassives: (value) => emit({ type: 'monitor-update', method: 'setPassives', value }),
     setSession: (value) => emit({ type: 'monitor-update', method: 'setSession', value }),
     event: (value) => emit({ type: 'monitor-update', method: 'event', value }),
     /** Shows the bot's own sent message to viewers; a failure only means it is not shown. */
@@ -77,6 +88,9 @@ export function createWorkerMonitor({ send, createMirror = createMirrorTransport
     connected: () => emit({ type: 'monitor-connected' }),
     setControl(writer) {
       control = typeof writer === 'function' ? writer : null;
+    },
+    setPassiveControl(writer) {
+      passiveControl = typeof writer === 'function' ? writer : null;
     },
     setScriptControl(writer) {
       scriptControl = typeof writer === 'function' ? writer : null;
@@ -121,6 +135,14 @@ export function createWorkerMonitor({ send, createMirror = createMirrorTransport
             message.name.length <= 100))
       )
         return scriptControl(message.action, message.name);
+      if (
+        message.type === 'passive' &&
+        passiveControl &&
+        (message.action === 'equip' || message.action === 'unequip') &&
+        typeof message.name === 'string' &&
+        message.name.length <= 100
+      )
+        return passiveControl(message.action, message.name);
       throw new Error('INVALID_MONITOR_COMMAND');
     },
     /** Drops monitoring while leaving the worker session running. */
@@ -130,6 +152,7 @@ export function createWorkerMonitor({ send, createMirror = createMirrorTransport
       replay?.close();
       control = null;
       scriptControl = null;
+      passiveControl = null;
     },
   };
   for (const name of updates)

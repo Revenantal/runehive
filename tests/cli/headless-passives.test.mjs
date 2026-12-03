@@ -1,0 +1,313 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createActionGate } from '../../tools/headless-client/action-gate.mjs';
+import { createPassiveRunner } from '../../tools/headless-client/passive-runner.mjs';
+import {
+  loadPassiveCatalogue,
+  passiveNames,
+  passiveSlots,
+  validatePassive,
+} from '../../tools/headless-client/passive-catalogue.mjs';
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** A fake player whose public chat can be appended to and whose say calls are recorded. */
+function fixture({ say } = {}) {
+  const lines = [];
+  const said = [];
+  const player = {
+    publicChat: (after = 0) => ({
+      status: 'known',
+      missed: false,
+      messages: lines.filter((line) => line.seq > after),
+    }),
+    say:
+      say ??
+      (async (text) => {
+        said.push(text);
+        return { status: 'sent', reason: 'written', requestSent: true };
+      }),
+  };
+  const say_ = (sender, text, local = false) =>
+    lines.push({ seq: lines.length + 1, sender, local, text });
+  return { player, said, say_ };
+}
+
+async function setup(options = {}) {
+  const f = fixture(options);
+  const gate = createActionGate({ settleMs: 200 });
+  const events = [];
+  const published = [];
+  let clock = 1000000;
+  const controller = new AbortController();
+  const catalogue = options.catalogue ?? (await loadPassiveCatalogue());
+  const runner = createPassiveRunner({
+    player: f.player,
+    gate,
+    catalogue,
+    selfName: 'Adrian',
+    notify: (method, value) => (method === 'event' ? events : published).push(value),
+    signal: controller.signal,
+    now: () => clock,
+    interval: 10,
+    ...(options.load ? { load: options.load } : {}),
+  });
+  return {
+    ...f,
+    gate,
+    events,
+    published,
+    runner,
+    controller,
+    advance: (ms) => (clock += ms),
+    names: () => events.map((event) => event.name),
+  };
+}
+
+test('the catalogue validates declared metadata and bounds it', async () => {
+  assert.equal(passiveSlots, 8);
+  const all = await loadPassiveCatalogue();
+  assert.deepEqual(
+    all.map((item) => item.name),
+    [...passiveNames],
+  );
+  const base = {
+    label: 'x',
+    description: 'y',
+    priority: 'normal',
+    trigger: { kind: 'public-chat-mention' },
+  };
+  assert.equal(validatePassive('a', base).maxActions, 10);
+  const item = { ...base, trigger: { kind: 'inventory-gain', item: 'Bones' } };
+  assert.deepEqual(validatePassive('a', item).trigger, { kind: 'inventory-gain', item: 'Bones' });
+  for (const bad of [{ kind: 'inventory-gain' }, { kind: 'inventory-gain', item: '<b>' }])
+    assert.throws(() => validatePassive('a', { ...base, trigger: bad }), {
+      message: 'INVALID_PASSIVE',
+    });
+  for (const bad of [
+    { ...base, priority: 'urgent' },
+    { ...base, trigger: { kind: 'poll-everything' } },
+    { ...base, maxActions: 500 },
+    { ...base, label: '' },
+    undefined,
+  ])
+    assert.throws(() => validatePassive('a', bad), { message: 'INVALID_PASSIVE' });
+});
+
+test('naming the character fires the reply once per speaker, ignoring old and own lines', async (t) => {
+  const f = await setup();
+  t.after(() => f.runner.stop());
+  f.say_('Old Timer', 'hey adrian');
+  await f.runner.equip('chat/reply-when-named.mjs');
+  f.runner.tick();
+  await sleep(30);
+  assert.deepEqual(f.said, [], 'lines said before it was equipped are ignored');
+  f.say_('Test', 'hello ADRIAN how are you');
+  f.say_('Adrian', 'adrian adrian', true);
+  f.say_('Bob', 'nothing to see');
+  f.say_('Eve', 'adriana is not me');
+  f.runner.tick();
+  await sleep(50);
+  assert.deepEqual(f.said, ['Hi Test, you called?']);
+  f.advance(10000);
+  f.say_('Test', 'adrian again');
+  f.runner.tick();
+  await sleep(30);
+  assert.equal(f.said.length, 1, 'the same speaker is answered at most once per minute');
+  assert.equal(f.runner.view().items[0].suppressed >= 1, true);
+  f.advance(61000);
+  f.say_('Test', 'adrian once more');
+  f.runner.tick();
+  await sleep(30);
+  assert.equal(f.said.length, 2);
+  assert.deepEqual(
+    f.names().filter((name) => name.startsWith('passive')),
+    ['passive-fired', 'passive-ended', 'passive-fired', 'passive-ended'],
+  );
+  assert.equal(f.runner.view().items[0].fires, 2);
+});
+
+test('eight slots at most, unknown and duplicate equips are refused, unequip frees a slot', async () => {
+  const catalogue = Array.from({ length: 9 }, (_, i) => ({
+    name: `chat/p${i}.mjs`,
+    label: `P${i}`,
+    description: '',
+    priority: 'normal',
+    trigger: { kind: 'inventory-gain', item: `Item ${i}` },
+    cooldownMs: 0,
+    keyCooldownMs: 0,
+    maxRunMs: 1000,
+    maxActions: 1,
+  }));
+  const f = await setup({ catalogue, load: async () => ({ run: async () => {} }) });
+  for (let i = 0; i < 8; i++) await f.runner.equip(`chat/p${i}.mjs`);
+  await assert.rejects(f.runner.equip('chat/p8.mjs'), { message: 'NO_FREE_SLOT' });
+  await assert.rejects(f.runner.equip('chat/p0.mjs'), { message: 'PASSIVE_ALREADY_EQUIPPED' });
+  await assert.rejects(f.runner.equip('chat/missing.mjs'), { message: 'UNKNOWN_PASSIVE' });
+  f.runner.unequip('chat/p0.mjs');
+  await f.runner.equip('chat/p8.mjs');
+  assert.throws(() => f.runner.unequip('chat/p0.mjs'), { message: 'PASSIVE_NOT_EQUIPPED' });
+  assert.equal(f.runner.view().items.filter((item) => item.equipped).length, 8);
+});
+
+test('a handler is limited to its action budget and its run time', async (t) => {
+  const calls = [];
+  const catalogue = [
+    {
+      name: 'chat/greedy.mjs',
+      label: 'G',
+      description: '',
+      priority: 'normal',
+      trigger: { kind: 'public-chat-mention' },
+      cooldownMs: 0,
+      keyCooldownMs: 0,
+      maxRunMs: 1000,
+      maxActions: 2,
+    },
+  ];
+  const f = await setup({
+    catalogue,
+    say: async (text) => {
+      calls.push(text);
+      return { status: 'sent', reason: 'written', requestSent: true };
+    },
+    load: async () => ({
+      run: async (player, signal) => {
+        const results = [];
+        for (let i = 0; i < 5; i++) results.push(await player.say(`m${i}`, signal));
+        assert.equal(results[2].reason, 'passive-action-budget');
+      },
+    }),
+  });
+  t.after(() => f.runner.stop());
+  await f.runner.equip('chat/greedy.mjs');
+  f.runner.tick();
+  f.say_('Test', 'adrian');
+  f.runner.tick();
+  await sleep(60);
+  assert.deepEqual(calls, ['m0', 'm1']);
+  assert.ok(f.names().includes('passive-ended'));
+});
+
+test('a normal handler waits for the active action; an emergency preempts it', async () => {
+  const order = [];
+  const gate = createActionGate({ settleMs: 500 });
+  let release;
+  let slow = new Promise((resolve) => {
+    release = resolve;
+  });
+  const player = gate.wrapActive({
+    walkTo: async (tile, signal) => {
+      order.push('walk-start');
+      await Promise.race([
+        slow,
+        new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true })),
+      ]);
+      order.push(signal.aborted ? 'walk-aborted' : 'walk-done');
+      return { status: 'unknown' };
+    },
+    say: async () => {
+      order.push('active-say');
+      return { status: 'sent' };
+    },
+  });
+  const walking = player.walkTo({ x: 1, z: 1, level: 0 }, new AbortController().signal);
+  await sleep(10);
+  const normal = gate.runExclusive({ emergency: false }, async () => order.push('normal'));
+  await sleep(30);
+  assert.deepEqual(order, ['walk-start'], 'a normal handler waits for the in-flight action');
+  release();
+  await Promise.all([walking, normal]);
+  assert.deepEqual(order, ['walk-start', 'walk-done', 'normal']);
+  order.length = 0;
+  slow = new Promise(() => {});
+  const walking2 = player.walkTo({ x: 1, z: 1, level: 0 }, new AbortController().signal);
+  await sleep(10);
+  await gate.runExclusive({ emergency: true }, async () => order.push('emergency'));
+  await walking2;
+  assert.deepEqual(order, ['walk-start', 'walk-aborted', 'emergency']);
+  // While a handler runs, the active script's next action waits for it.
+  order.length = 0;
+  const running = gate.runExclusive({ emergency: false }, async () => {
+    order.push('handler-start');
+    await sleep(40);
+    order.push('handler-end');
+  });
+  await sleep(5);
+  const waiting = player.say('x', new AbortController().signal);
+  await Promise.all([running, waiting]);
+  assert.deepEqual(order, ['handler-start', 'handler-end', 'active-say']);
+});
+
+test('only one equipped passive may watch the same trigger target', async () => {
+  const mk = (name, trigger) => ({
+    name,
+    label: name,
+    description: '',
+    priority: 'emergency',
+    trigger,
+    cooldownMs: 0,
+    keyCooldownMs: 0,
+    maxRunMs: 1000,
+    maxActions: 1,
+  });
+  const catalogue = [
+    mk('inventory/a.mjs', { kind: 'inventory-gain', item: 'Bones' }),
+    mk('inventory/b.mjs', { kind: 'inventory-gain', item: 'bones' }),
+    mk('inventory/c.mjs', { kind: 'inventory-gain', item: 'Logs' }),
+    mk('chat/d.mjs', { kind: 'public-chat-mention' }),
+    mk('chat/e.mjs', { kind: 'public-chat-mention' }),
+  ];
+  const f = await setup({ catalogue, load: async () => ({ run: async () => {} }) });
+  await f.runner.equip('inventory/a.mjs');
+  await assert.rejects(f.runner.equip('inventory/b.mjs'), { message: 'TRIGGER_TAKEN' });
+  await f.runner.equip('inventory/c.mjs');
+  await f.runner.equip('chat/d.mjs');
+  await assert.rejects(f.runner.equip('chat/e.mjs'), { message: 'TRIGGER_TAKEN' });
+  f.runner.unequip('inventory/a.mjs');
+  await f.runner.equip('inventory/b.mjs');
+  // Any number of emergency handlers may be equipped within the slots.
+  assert.equal(f.runner.view().items.filter((entry) => entry.equipped).length, 3);
+});
+
+test('a gained item fires its handler once, after a baseline, and not for items already carried', async (t) => {
+  const backpack = { status: 'known', slots: [{ slot: 0, item: 526, count: 2, name: 'Bones' }] };
+  const handled = [];
+  const f = await setup({
+    load: async () => ({
+      run: async (player, signal, event) => {
+        handled.push({ item: event.item, gained: event.gained });
+      },
+    }),
+  });
+  f.player.inventory = () => ({ backpack });
+  t.after(() => f.runner.stop());
+  await f.runner.equip('inventory/bury-bones.mjs');
+  f.runner.tick();
+  await sleep(30);
+  assert.deepEqual(handled, [], 'bones already carried are only a baseline');
+  backpack.slots = [{ slot: 0, item: 526, count: 3, name: 'Bones' }];
+  f.runner.tick();
+  await sleep(40);
+  assert.deepEqual(handled, [{ item: 'Bones', gained: 1 }]);
+  backpack.slots = [
+    { slot: 0, item: 526, count: 3, name: 'Bones' },
+    { slot: 1, item: 1511, count: 1, name: 'Logs' },
+  ];
+  f.runner.tick();
+  await sleep(30);
+  assert.equal(handled.length, 1, 'other items do not fire it');
+  backpack.slots = [{ slot: 0, item: 526, count: 1, name: null }];
+  f.runner.tick();
+  backpack.slots = [{ slot: 0, item: 526, count: 9, name: 'Bones' }];
+  f.runner.tick();
+  await sleep(30);
+  assert.deepEqual(
+    handled,
+    [
+      { item: 'Bones', gained: 1 },
+      { item: 'Bones', gained: 6 },
+    ],
+    'an unreadable moment keeps the last known baseline instead of resetting it',
+  );
+});

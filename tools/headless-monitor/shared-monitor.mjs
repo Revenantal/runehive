@@ -88,6 +88,45 @@ export async function startSharedMonitor({
       return reply(500, { error: 'the script did not change' });
     }
   }
+  /** Equips or unequips one catalogued passive script for exactly this run. */
+  async function handlePassives(request, response, prefix, entry) {
+    response.setHeader('Cache-Control', 'no-store');
+    const reply = (status, body) => {
+      response.writeHead(status, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify(body));
+    };
+    if (request.method !== 'POST') return reply(405, { error: 'POST only' });
+    if (
+      crossOrigin(request) ||
+      !String(request.headers['content-type']).startsWith('application/json')
+    )
+      return reply(403, { error: 'refused' });
+    let total = 0;
+    const chunks = [];
+    try {
+      for await (const chunk of request) {
+        total += chunk.length;
+        if (total > 512) return reply(413, { error: 'too large' });
+        chunks.push(chunk);
+      }
+      const message = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      if (routes.get(prefix) !== entry || !entry.passiveControl)
+        return reply(503, { error: 'no session to control' });
+      if (
+        !message ||
+        typeof message !== 'object' ||
+        !(
+          (message.action === 'equip' || message.action === 'unequip') &&
+          entry.passiveChoices.includes(message.name)
+        )
+      )
+        return reply(400, { error: 'unknown action or passive script' });
+      await entry.passiveControl(message.action, message.name);
+      return reply(200, { ok: true });
+    } catch {
+      return reply(500, { error: 'the passive scripts did not change' });
+    }
+  }
   const server = createServer((request, response) => {
     const url = request.url ?? '';
     const path = url.split('?')[0];
@@ -99,7 +138,9 @@ export async function startSharedMonitor({
         response.end();
         return;
       }
-      if (match[2] === '/script') {
+      if (match[2] === '/passives') {
+        void handlePassives(request, response, match[1], entry).catch(() => response.destroy());
+      } else if (match[2] === '/script') {
         void handleScript(request, response, match[1], entry).catch(() => response.destroy());
       } else if (entry.resources.accepts(url)) {
         void entry.resources.handle(request, response).catch(() => response.destroy());
@@ -176,6 +217,8 @@ export async function startSharedMonitor({
         control,
         scriptChoices: options.scriptChoices ?? [],
         scriptControl: null,
+        passiveChoices: options.passiveChoices ?? [],
+        passiveControl: null,
       };
       routes.set(prefix, entry);
       return {
@@ -183,11 +226,15 @@ export async function startSharedMonitor({
         unavailable() {
           control.setForward(null);
           entry.scriptControl = null;
+          entry.passiveControl = null;
           attachment.unavailable();
         },
         connected: attachment.connected,
         receiveReplay: attachment.receiveReplay,
         setControl: (writer) => control.setForward(writer),
+        setPassiveControl(handler) {
+          entry.passiveControl = typeof handler === 'function' ? handler : null;
+        },
         setScriptControl(handler) {
           entry.scriptControl = typeof handler === 'function' ? handler : null;
         },

@@ -8,6 +8,9 @@ import { createWorldObserver } from './world-observer.mjs';
 import { createInventoryLabels, loadClientDefinitions } from './inventory-labels.mjs';
 import { loadSampleScript, scriptNames } from './script-catalogue.mjs';
 import { createScriptRunner } from './script-runner.mjs';
+import { createActionGate } from './action-gate.mjs';
+import { createPassiveRunner } from './passive-runner.mjs';
+import { loadPassiveCatalogue, loadPassive, passiveSlots } from './passive-catalogue.mjs';
 import { sendDevGrant } from './dev-grant.mjs';
 
 /** Runs one trusted script against one formal host-owned ordinary-player session. */
@@ -321,8 +324,32 @@ export async function runFormalClient({
               })
             : observedPlayer;
           if (devGrants) notify('setGrantControl', (item, count) => grant('viewer', item, count));
+          // Passive scripts react to declared triggers; the gate keeps their actions and the
+          // active script's from overlapping on the one session.
+          const gate = createActionGate();
+          let passives = null;
+          try {
+            passives = createPassiveRunner({
+              player,
+              gate,
+              catalogue: await loadPassiveCatalogue(),
+              selfName: account.replaceAll('_', ' '),
+              notify,
+              signal: stop.signal,
+              slots: passiveSlots,
+              load: loadPassive,
+            });
+            passives.start();
+            notify('setPassiveControl', async (action, name) => {
+              if (action === 'equip') await passives.equip(name);
+              else if (action === 'unequip') passives.unequip(name);
+              else throw new Error('INVALID_PASSIVE_ACTION');
+            });
+          } catch {
+            console.error('Passive scripts unavailable; bot continues.');
+          }
           const runner = createScriptRunner({
-            player,
+            player: gate.wrapActive(player),
             load: loadScript,
             notify,
             signal: stop.signal,
@@ -343,6 +370,7 @@ export async function runFormalClient({
               if (stop.signal.aborted) resolve();
               else stop.signal.addEventListener('abort', resolve, { once: true });
             });
+            passives?.stop();
             await runner.stop('bot').catch(() => {});
           } else await done;
           clearInterval(keepalive);

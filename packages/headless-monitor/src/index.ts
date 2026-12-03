@@ -80,8 +80,25 @@ export type MonitorCharacter = Readonly<{
     /** Script names a person may choose from; empty when the host offers no choice. */
     choices: readonly string[];
   }>;
+  passives: MonitorPassives;
   events: readonly MonitorEvent[];
 }>;
+/** One passive script the host offers, and whether this character has it equipped. */
+export type MonitorPassive = Readonly<{
+  name: string;
+  label: string;
+  description: string;
+  priority: 'normal' | 'emergency';
+  /** What the host watches for, in words. */
+  when: string;
+  equipped: boolean;
+  state: 'unequipped' | 'idle' | 'queued' | 'running';
+  fires: number;
+  suppressed: number;
+  lastFiredAt: number | null;
+}>;
+/** The passive scripts on offer and how many may be equipped at once. */
+export type MonitorPassives = Readonly<{ slots: number; items: readonly MonitorPassive[] }>;
 /** Coalesced debugging observations, not proof of a currently executing line. */
 export type MonitorDebug = Readonly<{
   enabled: boolean;
@@ -107,6 +124,8 @@ export type CharacterPublisher = Readonly<{
   setDebug: (
     value: Readonly<{ status: 'active' | 'unavailable'; line: number | null; variables: string }>,
   ) => void;
+  /** Shows the passive scripts on offer and which are equipped. */
+  setPassives: (value: MonitorPassives) => void;
   event: (input: MonitorEventInput) => void;
   record: (text: string, level?: MonitorEventLevel) => void;
 }>;
@@ -235,6 +254,7 @@ type RunState = {
   devGrantsEnabled: boolean;
   devGrantUsed: boolean;
   debug: MonitorDebug;
+  passives: MonitorPassives;
 };
 /** What a viewer has already received, so only changes are sent. */
 type Listener = {
@@ -243,6 +263,52 @@ type Listener = {
   scripts: Map<string, string>;
   sequences: Map<string, number>;
 };
+
+const passiveStates = new Set(['unequipped', 'idle', 'queued', 'running']);
+/** Copies a passives view so consumers cannot change host state. */
+function copyPassives(value: MonitorPassives): MonitorPassives {
+  return { slots: value.slots, items: value.items.map((item) => ({ ...item })) };
+}
+/** Validates and bounds a host-supplied passives view. */
+function checkPassives(value: MonitorPassives): MonitorPassives {
+  const count = (input: unknown): input is number =>
+    Number.isSafeInteger(input) && (input as number) >= 0 && (input as number) <= 1e12;
+  if (
+    !value ||
+    !Number.isSafeInteger(value.slots) ||
+    value.slots < 0 ||
+    value.slots > 32 ||
+    !Array.isArray(value.items) ||
+    value.items.length > 32
+  )
+    throw new Error('INVALID_MONITOR_PASSIVES');
+  const items = value.items.map((item) => {
+    if (
+      !item ||
+      (item.priority !== 'normal' && item.priority !== 'emergency') ||
+      typeof item.when !== 'string' ||
+      typeof item.equipped !== 'boolean' ||
+      !passiveStates.has(item.state) ||
+      !count(item.fires) ||
+      !count(item.suppressed) ||
+      (item.lastFiredAt !== null && !count(item.lastFiredAt))
+    )
+      throw new Error('INVALID_MONITOR_PASSIVES');
+    return {
+      name: bounded(item.name, 200),
+      label: bounded(item.label, 60),
+      description: bounded(item.description, 300),
+      priority: item.priority,
+      when: bounded(item.when, 120),
+      equipped: item.equipped,
+      state: item.state,
+      fires: item.fires,
+      suppressed: item.suppressed,
+      lastFiredAt: item.lastFiredAt,
+    };
+  });
+  return { slots: value.slots, items };
+}
 
 /** Creates a read-only monitor whose host supervises each character's complete lifetime. */
 export function createHeadlessMonitor(options: HeadlessMonitorOptions): HeadlessMonitor {
@@ -285,6 +351,7 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
         step: state.step,
         choices: [...state.choices],
       },
+      passives: copyPassives(state.passives),
       events: state.events.map((event) => ({ ...event, details: { ...event.details } })),
     };
   }
@@ -373,6 +440,7 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
         devGrantUsed: state.devGrantUsed,
         debug: state.debug,
         script,
+        passives: state.passives,
       };
     });
     let ok = write(response, {
@@ -528,6 +596,7 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
       nextSequence: 1,
       devGrantsEnabled: character.devGrantsEnabled === true,
       devGrantUsed: false,
+      passives: { slots: 0, items: [] },
       debug: {
         enabled: character.debugEnabled === true,
         status: character.debugEnabled ? 'idle' : 'off',
@@ -600,6 +669,11 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
           line: null,
           variables: '',
         };
+        publish();
+      },
+      setPassives(value: MonitorPassives) {
+        requireActive();
+        state.passives = checkPassives(value);
         publish();
       },
       setDebug(value) {

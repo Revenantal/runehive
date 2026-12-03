@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createBotManager } from './bot-manager.mjs';
 import { startControlServer } from './control-server.mjs';
 import { scriptNames } from '../headless-client/script-catalogue.mjs';
+import { passiveNames } from '../headless-client/passive-catalogue.mjs';
 
 const safeErrors = new Set([
   'UNSUPPORTED_ACCOUNT_NAME',
@@ -113,6 +114,7 @@ export async function startBotServiceHost({
       label: request.name,
       script: { name: 'general/idle.mjs', source },
       scriptChoices: scriptNames,
+      passiveChoices: passiveNames,
     });
     if (monitor !== currentMonitor) {
       await attachment.detach();
@@ -124,6 +126,9 @@ export async function startBotServiceHost({
         type: 'human',
         packets: packets.map((packet) => ({ opcode: packet.opcode, payload: [...packet.payload] })),
       }),
+    );
+    attachment.setPassiveControl((action, name) =>
+      manager.monitorCommand(request.name, run, { type: 'passive', action, name }),
     );
     attachment.setScriptControl((action, name) =>
       manager.monitorCommand(request.name, run, { type: 'script', action, name }),

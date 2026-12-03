@@ -4,6 +4,8 @@ import type {
   MonitorEventLevel,
   MonitorEventSource,
   MonitorEventType,
+  MonitorPassive,
+  MonitorPassives,
   MonitorPosition,
 } from '../src/index.ts';
 
@@ -38,6 +40,7 @@ type RunView = {
   hash: string;
   source: string;
   choices: string[];
+  passives: MonitorPassives;
   events: MonitorEvent[];
 };
 
@@ -113,6 +116,11 @@ const refreshRate = element('#refresh-rate');
 const scriptName = element('#script-name');
 const scriptControls = element('#script-controls');
 const scriptChoice = document.querySelector<HTMLSelectElement>('#script-choice');
+const passivePanel = document.querySelector<HTMLElement>('#passives');
+const passiveSlots = document.querySelector<HTMLElement>('#passive-slots');
+const passiveList = document.querySelector<HTMLElement>('#passive-list');
+const passiveStatus = document.querySelector<HTMLElement>('#passive-status');
+let passiveRequestBusy = false;
 const scriptSearch = document.querySelector<HTMLInputElement>('#script-search');
 const scriptList = document.querySelector<HTMLElement>('#script-list');
 /** The search text while the script list is open, or null while it is closed. */
@@ -272,6 +280,8 @@ function applyState(value: Record<string, unknown>): boolean {
       return false;
     const choices = Array.isArray(script.choices) ? script.choices : [];
     if (choices.length > 32 || choices.some((choice) => typeof choice !== 'string')) return false;
+    const checkedPassives = readPassives(item.passives);
+    if (!checkedPassives) return false;
     const key = `${item.id}#${item.run}`;
     const previous = runs.get(key);
     parsed.push({
@@ -297,6 +307,7 @@ function applyState(value: Record<string, unknown>): boolean {
       hash: script.hash,
       source: typeof script.source === 'string' ? script.source : (previous?.source ?? ''),
       choices: choices,
+      passives: checkedPassives,
       events: previous?.events ?? [],
     });
     seen.push(key);
@@ -307,6 +318,32 @@ function applyState(value: Record<string, unknown>): boolean {
   viewerCount.textContent = String(value.viewerCount);
   return true;
 }
+/** Validates the passives view from the stream; an absent one means none are offered. */
+function readPassives(value: unknown): MonitorPassives | null {
+  if (value === undefined) return { slots: 0, items: [] };
+  if (!record(value) || !Array.isArray(value.items) || value.items.length > 32) return null;
+  if (typeof value.slots !== 'number' || !Number.isSafeInteger(value.slots)) return null;
+  const items: MonitorPassive[] = [];
+  for (const item of value.items) {
+    if (
+      !record(item) ||
+      typeof item.name !== 'string' ||
+      typeof item.label !== 'string' ||
+      typeof item.description !== 'string' ||
+      typeof item.when !== 'string' ||
+      (item.priority !== 'normal' && item.priority !== 'emergency') ||
+      typeof item.equipped !== 'boolean' ||
+      !['unequipped', 'idle', 'queued', 'running'].includes(item.state as string) ||
+      typeof item.fires !== 'number' ||
+      typeof item.suppressed !== 'number' ||
+      (item.lastFiredAt !== null && typeof item.lastFiredAt !== 'number')
+    )
+      return null;
+    items.push(item as unknown as MonitorPassive);
+  }
+  return { slots: value.slots, items };
+}
+
 /** Resolves routes only from validated state for the currently selected run. */
 function routePrefix(character: RunView | undefined): string {
   return character?.routeKey ? `/runs/${character.id}/${character.routeKey}` : '';
@@ -328,6 +365,8 @@ function selectRun(key: string): void {
   refreshRate.textContent = '—';
   clearTimeout(fpsTimeout);
   scriptStatus.textContent = '';
+  if (passiveStatus) passiveStatus.textContent = '';
+  passiveRequestBusy = false;
   if (grantStatus) grantStatus.textContent = '';
   if (grantDialog?.open) grantDialog.close();
 }
@@ -445,6 +484,77 @@ function renderScriptCombo(
   scriptList.replaceChildren(...rows);
 }
 
+/** Draws the passive scripts on offer, with equip and unequip for the selected live run. */
+function renderPassives(character: RunView | undefined, live: boolean): void {
+  if (!passivePanel || !passiveList || !passiveSlots) return;
+  const passives = character?.passives;
+  passivePanel.hidden = !passives || passives.items.length === 0;
+  if (!passives) return;
+  const equippedCount = passives.items.filter((item) => item.equipped).length;
+  passiveSlots.textContent = `${equippedCount} of ${passives.slots} equipped`;
+  const rows = passives.items.map((item) => {
+    const row = document.createElement('li');
+    row.className = `passive${item.equipped ? ' equipped' : ''}`;
+    row.dataset.state = item.state;
+    const head = document.createElement('div');
+    head.className = 'passive-head';
+    const name = document.createElement('span');
+    name.className = 'passive-name';
+    name.textContent = item.label;
+    name.title = item.description;
+    const badge = document.createElement('span');
+    badge.className = `passive-badge ${item.priority}`;
+    badge.textContent = item.priority;
+    const state = document.createElement('span');
+    state.className = 'passive-state';
+    state.textContent = item.equipped
+      ? `${item.state} · fired ${item.fires}${item.suppressed ? ` · held back ${item.suppressed}` : ''}`
+      : 'not equipped';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = item.equipped ? 'Unequip' : 'Equip';
+    button.disabled =
+      !live || passiveRequestBusy || (!item.equipped && equippedCount >= passives.slots);
+    button.addEventListener(
+      'click',
+      () => void requestPassive(item.equipped ? 'unequip' : 'equip', item.name),
+    );
+    head.append(name, badge, state, button);
+    const detail = document.createElement('div');
+    detail.className = 'passive-detail';
+    detail.textContent = `${item.description} Watches for: ${item.when}.`;
+    row.append(head, detail);
+    return row;
+  });
+  passiveList.replaceChildren(...rows);
+}
+
+/** Asks the host to equip or unequip one passive script; the stream shows the result. */
+async function requestPassive(action: 'equip' | 'unequip', name: string): Promise<void> {
+  const character = runs.get(selected);
+  if (!character || character.stopped || character.session !== 'active' || !passiveStatus) return;
+  const epoch = selectionEpoch;
+  passiveRequestBusy = true;
+  passiveStatus.textContent = action === 'equip' ? 'Equipping…' : 'Unequipping…';
+  render();
+  try {
+    const response = await fetch(`${routePrefix(character)}/passives`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, name }),
+    });
+    if (epoch === selectionEpoch)
+      passiveStatus.textContent = response.ok ? '' : 'The passive scripts did not change';
+  } catch {
+    if (epoch === selectionEpoch) passiveStatus.textContent = 'The passive scripts did not change';
+  } finally {
+    if (epoch === selectionEpoch) {
+      passiveRequestBusy = false;
+      render();
+    }
+  }
+}
+
 /** Shows the sample-script picker, enabled only while the selected run's session is active. */
 function renderScriptControls(character: RunView | undefined): void {
   if (devTools) devTools.hidden = !character?.devGrantsEnabled;
@@ -481,6 +591,7 @@ function renderScriptControls(character: RunView | undefined): void {
     character.session === 'active';
   scriptChoice.disabled = !live || scriptRequestBusy;
   renderScriptCombo(choices, character?.scriptName, live && !scriptRequestBusy);
+  renderPassives(character, live);
   const running = Boolean(character?.scriptName);
   const switching = running && scriptChoice.value !== character?.scriptName;
   const runState = !live ? 'unavailable' : running ? 'running' : 'stopped';
