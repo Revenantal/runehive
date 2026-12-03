@@ -75,12 +75,12 @@ test('the catalogue validates declared metadata and bounds it', async () => {
     label: 'x',
     description: 'y',
     priority: 'normal',
-    trigger: { kind: 'public-chat-mention' },
+    trigger: { kind: 'public-chat-message' },
   };
   assert.equal(validatePassive('a', base).maxActions, 10);
-  const item = { ...base, trigger: { kind: 'inventory-gain', item: 'Bones' } };
-  assert.deepEqual(validatePassive('a', item).trigger, { kind: 'inventory-gain', item: 'Bones' });
-  for (const bad of [{ kind: 'inventory-gain' }, { kind: 'inventory-gain', item: '<b>' }])
+  const item = { ...base, trigger: { kind: 'inventory', item: 'Bones' } };
+  assert.deepEqual(validatePassive('a', item).trigger, { kind: 'inventory', item: 'Bones' });
+  for (const bad of [{ kind: 'inventory' }, { kind: 'inventory', item: '<b>' }])
     assert.throws(() => validatePassive('a', { ...base, trigger: bad }), {
       message: 'INVALID_PASSIVE',
     });
@@ -103,28 +103,20 @@ test('naming the character fires the reply, ignoring old and own lines', async (
   await sleep(30);
   assert.deepEqual(f.said, [], 'lines said before it was equipped are ignored');
   f.say_('Test', 'hello ADRIAN how are you');
+  f.runner.tick();
+  await sleep(20);
   f.say_('Adrian', 'adrian adrian', true);
   f.say_('Bob', 'nothing to see');
+  f.runner.tick();
+  await sleep(20);
   f.say_('Eve', 'adriana is not me');
   f.runner.tick();
-  await sleep(50);
+  await sleep(20);
   assert.deepEqual(f.said, ['Hi there, did you call?']);
-  f.advance(1000);
   f.say_('Test', 'adrian again');
   f.runner.tick();
-  await sleep(30);
-  assert.equal(f.said.length, 1, 'a second line inside the short global gap is held back');
-  assert.equal(f.runner.view().items[0].suppressed >= 1, true);
-  f.advance(4000);
-  f.say_('Test', 'adrian once more');
-  f.runner.tick();
-  await sleep(30);
-  assert.equal(f.said.length, 2, 'the same speaker is answered again once the short gap passes');
-  assert.deepEqual(
-    f.names().filter((name) => name.startsWith('passive')),
-    ['passive-fired', 'passive-ended', 'passive-fired', 'passive-ended'],
-  );
-  assert.equal(f.runner.view().items[0].fires, 2);
+  await sleep(20);
+  assert.equal(f.said.length, 2, 'no cooldown suppresses a second mention');
 });
 
 test('eight slots at most, unknown and duplicate equips are refused, unequip frees a slot', async () => {
@@ -133,7 +125,7 @@ test('eight slots at most, unknown and duplicate equips are refused, unequip fre
     label: `P${i}`,
     description: '',
     priority: 'normal',
-    trigger: { kind: 'inventory-gain', item: `Item ${i}` },
+    trigger: { kind: 'inventory', item: `Item ${i}` },
     cooldownMs: 0,
     keyCooldownMs: 0,
     maxRunMs: 1000,
@@ -158,7 +150,7 @@ test('a handler is limited to its action budget and its run time', async (t) => 
       label: 'G',
       description: '',
       priority: 'normal',
-      trigger: { kind: 'public-chat-mention' },
+      trigger: { kind: 'public-chat-message' },
       cooldownMs: 0,
       keyCooldownMs: 0,
       maxRunMs: 1000,
@@ -252,11 +244,11 @@ test('only one equipped passive may watch the same trigger target', async () => 
     maxActions: 1,
   });
   const catalogue = [
-    mk('inventory/a.mjs', { kind: 'inventory-gain', item: 'Bones' }),
-    mk('inventory/b.mjs', { kind: 'inventory-gain', item: 'bones' }),
-    mk('inventory/c.mjs', { kind: 'inventory-gain', item: 'Logs' }),
-    mk('chat/d.mjs', { kind: 'public-chat-mention' }),
-    mk('chat/e.mjs', { kind: 'public-chat-mention' }),
+    mk('inventory/a.mjs', { kind: 'inventory', item: 'Bones' }),
+    mk('inventory/b.mjs', { kind: 'inventory', item: 'bones' }),
+    mk('inventory/c.mjs', { kind: 'inventory', item: 'Logs' }),
+    mk('chat/d.mjs', { kind: 'public-chat-message' }),
+    mk('chat/e.mjs', { kind: 'public-chat-message' }),
   ];
   const f = await setup({ catalogue, load: async () => ({ run: async () => {} }) });
   await f.runner.equip('inventory/a.mjs');
@@ -276,7 +268,7 @@ test('a gained item fires its handler once, after a baseline, and not for items 
   const f = await setup({
     load: async () => ({
       run: async (player, signal, event) => {
-        handled.push({ item: event.item, gained: event.gained });
+        handled.push({ item: event.item, delta: event.delta });
       },
     }),
   });
@@ -289,7 +281,7 @@ test('a gained item fires its handler once, after a baseline, and not for items 
   backpack.slots = [{ slot: 0, item: 526, count: 3, name: 'Bones' }];
   f.runner.tick();
   await sleep(40);
-  assert.deepEqual(handled, [{ item: 'Bones', gained: 1 }]);
+  assert.deepEqual(handled, [{ item: 'Bones', delta: 1 }]);
   backpack.slots = [
     { slot: 0, item: 526, count: 3, name: 'Bones' },
     { slot: 1, item: 1511, count: 1, name: 'Logs' },
@@ -304,10 +296,86 @@ test('a gained item fires its handler once, after a baseline, and not for items 
   await sleep(30);
   assert.deepEqual(
     handled,
-    [
-      { item: 'Bones', gained: 1 },
-      { item: 'Bones', gained: 6 },
-    ],
-    'an unreadable moment keeps the last known baseline instead of resetting it',
+    [{ item: 'Bones', delta: 1 }],
+    'an unreadable gap resets the baseline rather than inventing a change',
   );
+  backpack.slots = [{ slot: 0, item: 526, count: 7, name: 'Bones' }];
+  f.runner.tick();
+  await sleep(30);
+  assert.deepEqual(handled.at(-1), { item: 'Bones', delta: -2 }, 'losses are delivered too');
+});
+
+test('normal passive never overlaps an action that misses the settle deadline', async () => {
+  const gate = createActionGate({ settleMs: 20 });
+  let release;
+  const player = gate.wrapActive({
+    walkTo: () =>
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+  });
+  const walking = player.walkTo({}, new AbortController().signal);
+  let ran = false;
+  const keepAlive = setTimeout(() => {}, 100);
+  await assert.rejects(
+    gate.runExclusive({ emergency: false }, async () => {
+      ran = true;
+    }),
+    {
+      message: 'ACTION_SETTLE_TIMEOUT',
+    },
+  );
+  clearTimeout(keepAlive);
+  assert.equal(ran, false);
+  release({ status: 'unknown' });
+  await walking;
+});
+
+test('generic chat delivers consecutive messages from the same sender', async (t) => {
+  const received = [];
+  const f = await setup({
+    load: async () => ({ run: async (player, signal, event) => received.push(event.text) }),
+  });
+  t.after(() => f.runner.stop());
+  await f.runner.equip('chat/reply-when-named.mjs');
+  f.runner.tick();
+  f.say_('Test', 'hello');
+  f.say_('Test', 'how are you?');
+  f.runner.tick();
+  await sleep(20);
+  f.runner.tick();
+  await sleep(20);
+  assert.deepEqual(received, ['hello', 'how are you?']);
+});
+
+test('cancelled or emergency handlers never run while an action remains in flight', async () => {
+  const gate = createActionGate({ settleMs: 30 });
+  let release;
+  const player = gate.wrapActive({
+    walkTo: () =>
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+  });
+  const walking = player.walkTo({}, new AbortController().signal);
+  const controller = new AbortController();
+  let ran = false;
+  const cancelled = gate.runExclusive({ emergency: false, signal: controller.signal }, async () => {
+    ran = true;
+  });
+  controller.abort();
+  await assert.rejects(cancelled, { message: 'ACTION_CANCELLED' });
+  const keepAlive = setTimeout(() => {}, 100);
+  await assert.rejects(
+    gate.runExclusive({ emergency: true }, async () => {
+      ran = true;
+    }),
+    {
+      message: 'ACTION_SETTLE_TIMEOUT',
+    },
+  );
+  clearTimeout(keepAlive);
+  assert.equal(ran, false);
+  release({ status: 'unknown' });
+  await walking;
 });

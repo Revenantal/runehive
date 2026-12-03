@@ -3,15 +3,14 @@ export const passive = {
   label: 'Bury bones',
   description: 'When bones enter the backpack, bury them.',
   priority: 'normal',
-  trigger: { kind: 'inventory-gain', item: 'Bones' },
-  cooldownMs: 0,
-  keyCooldownMs: 0,
+  trigger: { kind: 'inventory', item: 'Bones' },
   maxRunMs: 60000,
   maxActions: 30,
 };
 
 /** Buries every bone in the backpack, one at a time, stopping if an action does not complete. */
-export async function run(player, signal) {
+export async function run(player, signal, event) {
+  if (event.delta <= 0) return;
   for (let buried = 0; buried < 28 && !signal.aborted; buried++) {
     const { backpack } = player.inventory();
     const bone =

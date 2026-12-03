@@ -25,18 +25,21 @@ export function createActionGate({ settleMs = 5000 } = {}) {
 
   /** Resolves once no handler is running, or rejects if the caller's signal aborts first. */
   function untilPassiveDone(signal) {
+    if (signal?.aborted) return Promise.reject(new Error('ACTION_CANCELLED'));
     if (!passiveRunning) return Promise.resolve();
     return new Promise((resolve, reject) => {
-      const entry = { resolve, reject };
-      waiters.push(entry);
-      signal?.addEventListener(
-        'abort',
-        () => {
-          waiters = waiters.filter((item) => item !== entry);
-          reject(new Error('ACTION_CANCELLED'));
+      const abort = () => {
+        waiters = waiters.filter((item) => item !== entry);
+        reject(new Error('ACTION_CANCELLED'));
+      };
+      const entry = {
+        resolve: () => {
+          signal?.removeEventListener('abort', abort);
+          resolve();
         },
-        { once: true },
-      );
+      };
+      waiters.push(entry);
+      signal?.addEventListener('abort', abort, { once: true });
     });
   }
   /** Wakes anyone waiting for the active script's actions to finish. */
@@ -44,12 +47,25 @@ export function createActionGate({ settleMs = 5000 } = {}) {
     if (activeInFlight > 0) return;
     for (const resolve of idleWaiters.splice(0)) resolve();
   }
-  /** Waits (bounded) for the active script's in-flight actions to finish. */
-  function untilActiveIdle() {
+  /** Waits for active actions, refusing the handler if they do not settle in time. */
+  function untilActiveIdle(signal) {
+    if (signal?.aborted) return Promise.reject(new Error('ACTION_CANCELLED'));
     if (activeInFlight === 0) return Promise.resolve();
-    return new Promise((resolve) => {
-      idleWaiters.push(resolve);
-      setTimeout(resolve, settleMs).unref?.();
+    return new Promise((resolve, reject) => {
+      const finish = (error) => {
+        clearTimeout(timer);
+        signal?.removeEventListener('abort', abort);
+        const index = idleWaiters.indexOf(settled);
+        if (index !== -1) idleWaiters.splice(index, 1);
+        if (error) reject(error);
+        else resolve();
+      };
+      const settled = () => finish();
+      const abort = () => finish(new Error('ACTION_CANCELLED'));
+      const timer = setTimeout(() => finish(new Error('ACTION_SETTLE_TIMEOUT')), settleMs);
+      idleWaiters.push(settled);
+      signal?.addEventListener('abort', abort, { once: true });
+      timer.unref?.();
     });
   }
   /** Returns a copy of `player` whose actions wait for handlers and yield to emergencies. */
@@ -61,7 +77,8 @@ export function createActionGate({ settleMs = 5000 } = {}) {
       wrapped[name] = async (...args) => {
         const last = args.at(-1);
         const caller = last instanceof AbortSignal ? last : undefined;
-        await untilPassiveDone(caller);
+        while (passiveRunning) await untilPassiveDone(caller);
+        if (caller?.aborted) throw new Error('ACTION_CANCELLED');
         const signal = AbortSignal.any([...(caller ? [caller] : []), preempt.signal]);
         const next = caller ? [...args.slice(0, -1), signal] : [...args, signal];
         activeInFlight++;
@@ -79,7 +96,7 @@ export function createActionGate({ settleMs = 5000 } = {}) {
    * Runs one handler task with exclusive use of the session. An emergency aborts the active
    * script's in-flight action first; a normal handler waits for it.
    */
-  async function runExclusive({ emergency }, task) {
+  async function runExclusive({ emergency, signal }, task) {
     if (passiveRunning) throw new Error('PASSIVE_ALREADY_RUNNING');
     passiveRunning = true;
     try {
@@ -87,7 +104,8 @@ export function createActionGate({ settleMs = 5000 } = {}) {
         preempt.abort();
         preempt = new AbortController();
       }
-      await untilActiveIdle();
+      await untilActiveIdle(signal);
+      if (signal?.aborted) throw new Error('ACTION_CANCELLED');
       return await task();
     } finally {
       passiveRunning = false;

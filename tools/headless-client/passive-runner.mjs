@@ -4,17 +4,10 @@ import { describeTrigger, loadPassive, triggerKey } from './passive-catalogue.mj
 const tickMs = 250;
 const maxQueued = 4;
 
-/** Whether `text` says `name` as a word, ignoring case. */
-function mentions(text, name) {
-  if (typeof text !== 'string' || name.length < 2) return false;
-  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i').test(text);
-}
-
 /**
  * Runs equipped passive scripts: the host reads each one's declared trigger against what the
  * character perceives, and only a fired trigger starts its handler. At most `slots` can be
- * equipped, one handler runs at a time, and each trigger has a cooldown overall and per speaker.
+ * equipped and one handler runs at a time.
  */
 export function createPassiveRunner({
   player,
@@ -101,8 +94,6 @@ export function createPassiveRunner({
     running = entry;
     entry.fires++;
     entry.lastFiredAt = now();
-    entry.lastFire = entry.lastFiredAt;
-    entry.keys.set(event.key, entry.lastFiredAt);
     publish();
     record('passive-fired', def, 'info', { key: event.key });
     const controller = new AbortController();
@@ -111,8 +102,9 @@ export function createPassiveRunner({
     const limit = setTimeout(() => controller.abort(), def.maxRunMs);
     entry.controller = controller;
     try {
-      await gate.runExclusive({ emergency: def.priority === 'emergency' }, () =>
-        entry.run(budgeted(def), controller.signal, Object.freeze({ ...event })),
+      await gate.runExclusive(
+        { emergency: def.priority === 'emergency', signal: controller.signal },
+        () => entry.run(budgeted(def), controller.signal, Object.freeze({ ...event })),
       );
       record('passive-ended', def, 'success', { key: event.key });
     } catch {
@@ -142,9 +134,9 @@ export function createPassiveRunner({
     }
     return counts;
   }
-  /** Queues an event unless the same speaker or item is already waiting or the queue is full. */
+  /** Queues an event unless the bounded queue is full. */
   function enqueue(entry, event) {
-    if (entry.queue.some((queued) => queued.key === event.key) || entry.queue.length >= maxQueued) {
+    if (entry.queue.length >= maxQueued) {
       entry.suppressed++;
       return;
     }
@@ -162,36 +154,42 @@ export function createPassiveRunner({
         else cursor ??= 0;
         for (const line of lines) {
           for (const entry of equipped.values()) {
-            if (entry.def.trigger.kind !== 'public-chat-mention') continue;
-            if (line.local || !mentions(line.text, selfName)) continue;
+            if (entry.def.trigger.kind !== 'public-chat-message') continue;
+            if (line.local) continue;
             const key = String(line.sender).toLowerCase();
-            const at = now();
-            const lastKey = entry.keys.get(key);
-            if (
-              (entry.lastFire !== undefined && at - entry.lastFire < entry.def.cooldownMs) ||
-              (lastKey !== undefined && at - lastKey < entry.def.keyCooldownMs) ||
-              entry.queue.some((queued) => queued.key === key) ||
-              entry.queue.length >= maxQueued
-            ) {
+            if (entry.queue.length >= maxQueued) {
               entry.suppressed++;
               continue;
             }
-            entry.queue.push({ sender: line.sender, text: line.text, key });
+            entry.queue.push({
+              sender: line.sender,
+              text: line.text,
+              selfName,
+              seq: line.seq,
+              key,
+            });
           }
         }
       }
       const counts = readBackpack();
       if (counts) {
         for (const entry of equipped.values()) {
-          if (entry.def.trigger.kind !== 'inventory-gain') continue;
+          if (entry.def.trigger.kind !== 'inventory') continue;
           const item = entry.def.trigger.item.toLowerCase();
-          const gained = (counts.get(item) ?? 0) - (backpack?.get(item) ?? 0);
-          // The first reading is a baseline: items already carried are not a gain.
-          if (backpack && gained > 0)
-            enqueue(entry, { item: entry.def.trigger.item, gained, key: item });
+          const before = backpack?.get(item) ?? 0;
+          const after = counts.get(item) ?? 0;
+          // A first or recovered reading is a baseline, not a fabricated change.
+          if (backpack && after !== before)
+            enqueue(entry, {
+              item: entry.def.trigger.item,
+              before,
+              after,
+              delta: after - before,
+              key: item,
+            });
         }
         backpack = counts;
-      }
+      } else backpack = null;
       if (!running && !gate.busy()) {
         const ready = [...equipped.values()].filter((entry) => entry.queue.length > 0);
         ready.sort(
@@ -218,15 +216,15 @@ export function createPassiveRunner({
         throw new Error('TRIGGER_TAKEN');
       const loaded = await load(name);
       if (equipped.size >= slots || equipped.has(name)) throw new Error('NO_FREE_SLOT');
+      if ([...equipped.values()].some((entry) => triggerKey(entry.def.trigger) === taken))
+        throw new Error('TRIGGER_TAKEN');
       equipped.set(name, {
         def,
         run: loaded.run,
         queue: [],
-        keys: new Map(),
         fires: 0,
         suppressed: 0,
         lastFiredAt: null,
-        lastFire: undefined,
         controller: null,
       });
       publish();
