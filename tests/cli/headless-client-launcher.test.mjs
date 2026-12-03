@@ -686,3 +686,22 @@ test('interactions are recorded durably before dispatch and unresolved ones bloc
   const tracked = calls.filter((c) => ['before:dialogue', 'dispatch', 'after'].includes(c));
   assert.deepEqual(tracked, ['before:dialogue', 'dispatch', 'after']);
 });
+
+test('a dev grant does not mark the run as having acted, but viewer input does', async () => {
+  const { services, calls } = fixture('fail');
+  services.onAction = () => calls.push('action-attempted');
+  services.sendDevGrant = async () => ({ status: 'submitted' });
+  services.runScript = async (player) => {
+    await player.devGive('bronze_axe', 1);
+  };
+  await runFormalClient({
+    devGrants: true,
+    env: {
+      RUNEHIVE_EXPERIMENT_ACCOUNT: 'test',
+      RUNEHIVE_DEV_ACCOUNT: 'staff',
+      RUNEHIVE_DEV_PASSWORD: 'synthetic',
+    },
+    services,
+  });
+  assert.equal(calls.includes('action-attempted'), false);
+});

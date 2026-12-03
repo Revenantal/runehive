@@ -341,7 +341,8 @@ export async function runFormalClient({
                 count > 2147483647
               )
                 throw new Error('DEV_GRANT_UNAVAILABLE');
-              services.onAction?.();
+              // The grant runs on the separate staff login, so it leaves nothing pending in this
+              // character's own session and does not mark the run as having acted.
               grantBusy = true;
               notify('markDevGrant');
               notify('event', {
