@@ -5,6 +5,7 @@ import type { StaticAssets } from './client-assets.ts';
 import type { NeighborRegion } from './covered-collision-grid.ts';
 import type { CollisionGrid } from './route.ts';
 import type { SceneJournalSnapshot } from './scene-journal.ts';
+import type { SceneLocation } from './zone-projection.ts';
 
 /** An internal candidate, not a fresh collision ticket or authorization to move. */
 export type CandidateSceneResult =
@@ -21,6 +22,28 @@ export function buildCandidateScene(
   origin: Readonly<{ x: number; z: number }>,
   level: number,
 ): CandidateSceneResult {
+  return buildCandidate(assets, journal, origin, level);
+}
+
+/** Models removal only; this hypothetical grid is never authorization for movement. */
+export function buildCandidateWithoutLocation(
+  assets: StaticAssets,
+  journal: SceneJournalSnapshot,
+  origin: Readonly<{ x: number; z: number }>,
+  level: number,
+  location: SceneLocation,
+): CandidateSceneResult {
+  return buildCandidate(assets, journal, origin, level, location);
+}
+
+/** Replays the same scene with at most one explicitly observed placement omitted. */
+function buildCandidate(
+  assets: StaticAssets,
+  journal: SceneJournalSnapshot,
+  origin: Readonly<{ x: number; z: number }>,
+  level: number,
+  omitted?: SceneLocation,
+): CandidateSceneResult {
   if (journal.status !== 'available') return { status: 'unknown', reason: 'journal-unavailable' };
   if (assets.origin.x !== origin.x || assets.origin.z !== origin.z)
     return { status: 'unknown', reason: 'invalid' };
@@ -35,7 +58,21 @@ export function buildCandidateScene(
   try {
     const observed = observeLocations(assets, journal, origin, level);
     if (observed.status !== 'observed') return { status: 'unknown', reason: observed.reason };
-    const { zones, zoneMap, locations: replayLocations } = observed;
+    const { zones, zoneMap } = observed;
+    let replayLocations = observed.locations;
+    if (omitted) {
+      const matches = replayLocations.filter(
+        (item) =>
+          item.id === omitted.id &&
+          item.x === omitted.x &&
+          item.z === omitted.z &&
+          item.level === omitted.level &&
+          item.shape === omitted.shape &&
+          item.rotation === omitted.rotation,
+      );
+      if (matches.length !== 1) return { status: 'unknown', reason: 'invalid' };
+      replayLocations = replayLocations.filter((item) => item !== matches[0]);
+    }
     const placements = new Map<string, Array<NeighborRegion['placements'][number]>>();
     for (const region of assets.regions) {
       const key = `${region.dx}:${region.dz}`;

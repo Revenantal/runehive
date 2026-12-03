@@ -1,0 +1,123 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { planRoute } from '../src/navigation/transition-planner.ts';
+
+const side = 64;
+const at = (x, z) => x * side + z;
+const north = 2;
+const south = 8;
+
+/** A free 64 by 64 grid with a full east-west wall along the north edge of row z = 10. */
+function walledGrid({ wallFrom = 1, wallTo = 62 } = {}) {
+  const blocked = new Uint8Array(side * side);
+  const edges = new Uint8Array(side * side);
+  for (let i = 0; i < side; i++) {
+    blocked[at(0, i)] = blocked[at(63, i)] = blocked[at(i, 0)] = blocked[at(i, 63)] = 1;
+  }
+  for (let x = wallFrom; x <= wallTo; x++) {
+    edges[at(x, 10)] |= north;
+    edges[at(x, 11)] |= south;
+  }
+  return { blocked, edges };
+}
+// A closed door on that wall at (20, 10), facing north (rotation 1).
+const door = {
+  id: 1530,
+  tile: { x: 20, z: 10 },
+  shape: 0,
+  rotation: 1,
+  attributableRotations: [1],
+};
+
+test('a free route needs no door', () => {
+  const grid = walledGrid({ wallFrom: 1, wallTo: 30 });
+  const plan = planRoute(grid, { x: 10, z: 5 }, [{ x: 10, z: 15 }], []);
+  assert.equal(plan.status, 'route');
+  assert.deepEqual(plan.doors, []);
+});
+
+test('a walled-off target is reached through the door, listed in order', () => {
+  const grid = walledGrid();
+  const none = planRoute(grid, { x: 10, z: 5 }, [{ x: 10, z: 15 }], []);
+  assert.equal(none.status, 'none');
+  const plan = planRoute(grid, { x: 10, z: 5 }, [{ x: 10, z: 15 }], [door]);
+  assert.equal(plan.status, 'route');
+  assert.deepEqual(plan.doors, [door]);
+  assert.deepEqual(plan.path.at(-1), { x: 10, z: 15 });
+  assert.ok(
+    plan.path.some((tile) => tile.x === 20 && tile.z === 10),
+    'goes through the door tile',
+  );
+});
+
+test('doors can be forbidden, and avoided tiles are not entered', () => {
+  const grid = walledGrid();
+  assert.equal(
+    planRoute(grid, { x: 10, z: 5 }, [{ x: 10, z: 15 }], [door], { allowDoors: false }).status,
+    'none',
+  );
+  const blockedDoorTile = planRoute(grid, { x: 10, z: 5 }, [{ x: 10, z: 15 }], [door], {
+    avoid: [{ x: 20, z: 10 }],
+  });
+  assert.equal(blockedDoorTile.status, 'none');
+});
+
+test('a short free detour is preferred to a door, a long one is not', () => {
+  const grid = walledGrid({ wallFrom: 1, wallTo: 30 });
+  // The wall ends at x = 30. From x = 29 the way around is a few steps, cheaper than a door.
+  const around = planRoute(
+    grid,
+    { x: 29, z: 5 },
+    [{ x: 29, z: 15 }],
+    [{ ...door, tile: { x: 29, z: 10 } }],
+  );
+  assert.equal(around.status, 'route');
+  assert.deepEqual(around.doors, []);
+  // From x = 20 going around costs more than the door's extra cost, so the door is used.
+  const far = planRoute(grid, { x: 20, z: 5 }, [{ x: 20, z: 15 }], [door]);
+  assert.equal(far.doors.length, 1);
+});
+
+test('a plain wall that is not a door is never passed', () => {
+  const grid = walledGrid();
+  const other = {
+    id: 7,
+    tile: { x: 20, z: 10 },
+    shape: 9,
+    rotation: 1,
+    attributableRotations: [1],
+  };
+  assert.equal(planRoute(grid, { x: 10, z: 5 }, [{ x: 10, z: 15 }], [other]).status, 'none');
+});
+
+test('invalid grids are rejected', () => {
+  assert.throws(
+    () =>
+      planRoute(
+        { blocked: new Uint8Array(10), edges: new Uint8Array(10) },
+        { x: 1, z: 1 },
+        [{ x: 2, z: 2 }],
+        [],
+      ),
+    { message: 'INVALID_GRID' },
+  );
+});
+
+test('invalid coordinates cannot alias a valid grid cell', () => {
+  const grid = walledGrid();
+  assert.throws(() => planRoute(grid, { x: 1, z: 64 }, [{ x: 2, z: 1 }], []), {
+    message: 'INVALID_ROUTE_POINT',
+  });
+  assert.throws(() => planRoute(grid, { x: 1, z: 1 }, [{ x: -1, z: 64 }], []), {
+    message: 'INVALID_ROUTE_POINT',
+  });
+});
+
+test('a door without an attributable edge cannot bypass collision', () => {
+  const grid = walledGrid();
+  assert.equal(
+    planRoute(grid, { x: 10, z: 5 }, [{ x: 10, z: 15 }], [{ ...door, attributableRotations: [] }])
+      .status,
+    'none',
+  );
+});

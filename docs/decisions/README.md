@@ -70,3 +70,4 @@ What gets easier, what gets harder, and what we must now do.
 | [0026. List locations and ground items together and act on both with `interact`](0026-nearby-objects-and-ground-item-interaction.md) | Accepted |
 | [0027. A debug item grant does not hold a recovery marker](0027-grants-do-not-hold-recovery-markers.md) | Accepted |
 | [0028. Viewer input does not hold a recovery marker](0028-viewer-input-does-not-hold-recovery-markers.md) | Accepted |
+| [0029. The navigation engine plans through doors and level changes](0029-navigation-engine-plans-transitions.md) | Accepted |
