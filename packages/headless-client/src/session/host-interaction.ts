@@ -97,6 +97,12 @@ const unsent = (reason: string): InteractionOutcome => ({
   evidence: [],
 });
 const pollMs = 250;
+/**
+ * Wall-shaped locations such as doors and gates. The server counts one as reached from its own
+ * tile, and only from certain neighbours depending on which edge it faces, so the safe approach
+ * is to stand on its tile. A rectangle rule (any edge-adjacent tile) is wrong for them.
+ */
+const wallShapes = new Set([0, 1, 2, 3, 9]);
 /** The server's refusal text for a target it will not walk to; it ends the interaction. */
 const cannotReach = (evidence: readonly InteractionEvidence[]): string | null =>
   evidence.some((item) => item.kind === 'message' && /can't reach that/i.test(item.text))
@@ -186,7 +192,8 @@ export class HostInteraction {
   }
 
   /** Observed interactive locations with the rotation needed to place their footprint. */
-  private list(): readonly (NearbyLocation & Readonly<{ rotation: number }>)[] | null {
+  private list():
+    readonly (NearbyLocation & Readonly<{ rotation: number; shape: number }>)[] | null {
     const assets = this.walking.staticAssets;
     const position = this.session.position();
     const journal = this.session.sceneJournal();
@@ -196,7 +203,7 @@ export class HostInteraction {
       return null;
     const observed = observeLocations(assets, journal, assets.origin, position.tile.level);
     if (observed.status !== 'observed') return null;
-    const locations: (NearbyLocation & Readonly<{ rotation: number }>)[] = [];
+    const locations: (NearbyLocation & Readonly<{ rotation: number; shape: number }>)[] = [];
     for (const location of observed.locations) {
       const label = assets.labels.get(location.id);
       const distance = Math.max(
@@ -215,6 +222,7 @@ export class HostInteraction {
         distance,
         options,
         rotation: location.rotation,
+        shape: location.shape,
       });
     }
     locations.sort((a, b) => a.distance - b.distance || a.tile.x - b.tile.x || a.tile.z - b.tile.z);
@@ -269,7 +277,14 @@ export class HostInteraction {
     const length = collision ? (swap ? collision.width : collision.length) : 1;
     const localStart = { x: start.x - scene.origin.x, z: start.z - scene.origin.z };
     const anchor = { x: current.tile.x - scene.origin.x, z: current.tile.z - scene.origin.z };
-    const route = this.approach(scene, localStart, anchor, width, length);
+    // A wall location is reached from its own tile; fall back to a rectangle approach only if that
+    // tile cannot be routed to.
+    const ownTile = wallShapes.has(current.shape)
+      ? localStart.x === anchor.x && localStart.z === anchor.z
+        ? []
+        : (findRoute(scene.grid, localStart, anchor) ?? undefined)
+      : undefined;
+    const route = ownTile ?? this.approach(scene, localStart, anchor, width, length);
     if (route === undefined) return unsent('no-route-in-scene');
     const corners = route.length ? compressRoute(localStart, route) : [];
     if (corners.length > 24) return unsent('route-exceeds-packet-limit');
