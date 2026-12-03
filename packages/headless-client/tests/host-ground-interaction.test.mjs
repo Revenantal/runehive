@@ -29,7 +29,7 @@ const resets = Array.from({ length: 7 }, (_, x) =>
 const bones = { item: 526, count: 1, tile: { x: 3228, z: 3230, level: 0 } };
 
 /** One fixture session with a tree, a stack of bones on the ground, and a recording send. */
-function fixture({ onSend, ground = { status: 'known', items: [bones] } } = {}) {
+function fixture({ onSend, ground = { status: 'known', items: [bones] }, blocked = [] } = {}) {
   const journal = {
     status: 'available',
     origin: { x: 3184, z: 3184 },
@@ -46,7 +46,10 @@ function fixture({ onSend, ground = { status: 'known', items: [bones] } } = {}) 
     scene: () => ({
       origin,
       level: 0,
-      grid: { blocked: new Uint8Array(4096), edges: new Uint8Array(4096) },
+      grid: {
+        blocked: Uint8Array.from({ length: 4096 }, (_, i) => (blocked.includes(i) ? 1 : 0)),
+        edges: new Uint8Array(4096),
+      },
       ticket: { isCurrent: () => true },
     }),
     hasUnresolvedMovement: () => false,
@@ -162,5 +165,25 @@ test('an unknown ground view refuses to send', async () => {
     AbortSignal.timeout(100),
   );
   assert.deepEqual([outcome.reason, outcome.requestSent], ['ground-item-unavailable', false]);
+  assert.equal(sends.length, 0);
+});
+
+test('an item on a blocked tile is approached from a neighbour, as the client does', async () => {
+  // Local tile of the bones is (28, 30); the grid indexes x * 64 + z.
+  const { interaction, sends } = fixture({ blocked: [28 * 64 + 30] });
+  const [stack] = interaction.nearbyObjects({ kind: 'ground-item' }).objects;
+  await interaction.interact(stack, 3, AbortSignal.timeout(100));
+  assert.equal(sends.length, 1);
+  assert.deepEqual(sends[0].request, { x: 3228, z: 3230, item: 526, option: 3 });
+  const last = sends[0].waypoints.at(-1);
+  assert.equal(Math.abs(last.x - 3228) + Math.abs(last.z - 3230), 1);
+});
+
+test('an item enclosed on every side is still refused as having no route', async () => {
+  const around = [27 * 64 + 30, 29 * 64 + 30, 28 * 64 + 29, 28 * 64 + 31, 28 * 64 + 30];
+  const { interaction, sends } = fixture({ blocked: around });
+  const [stack] = interaction.nearbyObjects({ kind: 'ground-item' }).objects;
+  const outcome = await interaction.interact(stack, 3, AbortSignal.timeout(100));
+  assert.deepEqual([outcome.reason, outcome.requestSent], ['no-route-in-scene', false]);
   assert.equal(sends.length, 0);
 });

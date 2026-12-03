@@ -351,10 +351,13 @@ export class HostInteraction {
     const anchor = { x: tile.x - scene.origin.x, z: tile.z - scene.origin.z };
     if (anchor.x < 0 || anchor.x > 63 || anchor.z < 0 || anchor.z > 63)
       return unsent('unsupported-scene-or-destination');
+    // Like the ordinary client: path to the exact tile first, and if that fails treat the tile as
+    // a one-tile obstacle and walk to a neighbour (for example an item behind a counter).
     const route =
       localStart.x === anchor.x && localStart.z === anchor.z
         ? []
-        : findRoute(scene.grid, localStart, anchor);
+        : (findRoute(scene.grid, localStart, anchor) ??
+          this.approach(scene, localStart, anchor, 1, 1));
     if (!route) return unsent('no-route-in-scene');
     const corners = route.length ? compressRoute(localStart, route) : [];
     if (corners.length > 24) return unsent('route-exceeds-packet-limit');
