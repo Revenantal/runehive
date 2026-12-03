@@ -707,3 +707,48 @@ test('a dev grant does not mark the run as having acted, but viewer input does',
   });
   assert.equal(calls.includes('action-attempted'), false);
 });
+
+test('trusted navigation submits each step through durable action admission', async () => {
+  const { services, calls } = fixture(() => {
+    throw new Error('unexpected monitor');
+  });
+  const open = services.openSession;
+  let here = { x: 1, z: 2, level: 0 };
+  const destination = { x: 2, z: 2, level: 0 };
+  services.openSession = async (...args) => {
+    const result = await open(...args);
+    result.session.player.position = () => ({ status: 'known', tile: here });
+    result.session.player.nearbyLocations = () => ({ status: 'known', locations: [] });
+    result.session.player.interact = async () => {
+      throw Error('unexpected');
+    };
+    result.session.player.walkTo = async (target) => {
+      calls.push('walk-sent');
+      here = target;
+      return { status: 'completed', reason: 'arrival-observed', requestSent: true };
+    };
+    result.session.planLocalJourney = (target) =>
+      here.x === target.x
+        ? { kind: 'arrived', position: here }
+        : { kind: 'walk', position: here, target };
+    return result;
+  };
+  services.beforeWalk = async () => {
+    calls.push('intent-durable');
+    return 'id';
+  };
+  services.afterWalk = async () => {
+    calls.push('outcome-durable');
+    return true;
+  };
+  services.runScript = async (player, signal) => {
+    const result = await player.navigateTo(destination, signal);
+    assert.equal(result.status, 'completed');
+    assert.equal(player.navigationProgress().result.status, 'completed');
+    calls.push('script-observed');
+  };
+  await runFormalClient({ env: {}, services });
+  assert.ok(calls.indexOf('intent-durable') < calls.indexOf('walk-sent'));
+  assert.ok(calls.indexOf('walk-sent') < calls.indexOf('outcome-durable'));
+  assert.ok(calls.indexOf('outcome-durable') < calls.indexOf('script-observed'));
+});

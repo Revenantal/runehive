@@ -55,6 +55,11 @@ test('separates read-only player capabilities from host lifecycle and credential
     'publicChat',
   ]);
   assert.deepEqual(session.player.position(), { status: 'unknown' });
+  assert.equal('planLocalJourney' in session.player, false);
+  assert.deepEqual(session.planLocalJourney({ x: 3200, z: 3200, level: 0 }), {
+    kind: 'unavailable',
+    reason: 'navigation-not-granted',
+  });
   assert.ok(Object.isFrozen(session.player));
   const cipher = new Isaac([51, 52, 53, 54]);
   const bits = [

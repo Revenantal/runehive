@@ -9,6 +9,8 @@ import type { WalkOutcome } from './session/host-walking.ts';
 import type { ClientAssetSource } from './navigation/client-assets.ts';
 import type { ClientSession } from './session/client-session.ts';
 import { HostInteraction } from './session/host-interaction.ts';
+import { createLocalJourneyOperations } from './navigation/local-journey.ts';
+import type { JourneyStep } from './navigation/journey-runner.ts';
 import { validateHumanPacket } from './protocol/human-input.ts';
 import type { HumanInputPacket } from './protocol/human-input.ts';
 import type { EvidenceEvent } from './state/evidence.ts';
@@ -132,6 +134,8 @@ export type PlayerView = Readonly<{
 /** Session lifecycle authority retained by the trusted host. */
 export type HostSession = Readonly<{
   player: PlayerView;
+  /** Host-only next-step plan; action admission and execution remain separate. */
+  planLocalJourney: (destination: Tile) => JourneyStep;
   prepareWalking: (signal: AbortSignal) => Promise<Readonly<{ status: 'ready' | 'unavailable' }>>;
   /** True when the character is in a different 64-tile region than the loaded walking assets. */
   walkingAssetsStale: () => boolean;
@@ -338,9 +342,26 @@ export async function openHostSession(
           }
         : {}),
     });
+    const localJourney =
+      walking && interaction && player.walkTo && player.interact
+        ? createLocalJourneyOperations({
+            position: () => internal.position(),
+            scene: () => internal.captureScene(),
+            journal: () => internal.sceneJournal(),
+            assets: () => walking.staticAssets,
+            nearbyLocations: () => interaction.nearby(),
+            walkTo: player.walkTo,
+            interact: player.interact,
+          })
+        : null;
     let evidenceMark = internal.evidence.mark();
     const session: HostSession = Object.freeze({
       player,
+      planLocalJourney: (destination: Tile) =>
+        localJourney?.plan(destination) ?? {
+          kind: 'unavailable' as const,
+          reason: 'navigation-not-granted',
+        },
       prepareWalking: async (deadline: AbortSignal) =>
         walking && (await walking.prepare(internal.position(), deadline))
           ? { status: 'ready' as const }

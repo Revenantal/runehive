@@ -229,3 +229,22 @@ test('abort during debugger setup does not start the script', async () => {
   assert.deepEqual(log, []);
   assert.equal(runner.running(), null);
 });
+
+test('failed script-owned action cleanup prevents a replacement script', async () => {
+  const notes = [];
+  const runner = createScriptRunner({
+    player: {},
+    signal: new AbortController().signal,
+    notify: (method, value) => notes.push([method, value]),
+    load: async () => ({ source: '// fixture', run: async () => {} }),
+    onScriptStop: async () => {
+      throw new Error('unsettled');
+    },
+  });
+  const started = await runner.start('first.mjs');
+  await started.done;
+  await assert.rejects(runner.start('second.mjs'), /SCRIPT_DID_NOT_STOP/);
+  assert.ok(
+    notes.some(([method, event]) => method === 'event' && event.name === 'script-cleanup-failed'),
+  );
+});

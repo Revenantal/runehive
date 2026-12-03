@@ -16,6 +16,7 @@ import {
   eventScriptSlots,
 } from './event-script-catalogue.mjs';
 import { sendDevGrant } from './dev-grant.mjs';
+import { withLocalJourney } from './script-local-journey.mjs';
 
 /** Which durable interaction category each player action belongs to; no targets are stored. */
 const interactionCategory = Object.freeze({
@@ -479,8 +480,18 @@ export async function runFormalClient({
             } catch {
               console.error('Event scripts unavailable; bot continues.');
             }
+            const activePlayer = gate.wrapActive(player);
+            // Sealed samples keep their existing fixed channel until navigation is integrated there.
+            const scriptJourney =
+              !sealedSamples &&
+              typeof session.planLocalJourney === 'function' &&
+              typeof activePlayer.walkTo === 'function' &&
+              typeof activePlayer.interact === 'function'
+                ? withLocalJourney({ session, player: activePlayer, signal: stop.signal })
+                : null;
             const runner = createScriptRunner({
-              player: gate.wrapActive(player),
+              player: scriptJourney?.player ?? activePlayer,
+              onScriptStop: scriptJourney?.stop,
               load: loadScript,
               notify,
               signal: stop.signal,

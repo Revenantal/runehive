@@ -7,7 +7,15 @@ const stopGraceMs = 10000;
  * Stopping a script only aborts its signal; the session stays logged in and idle. A walk already
  * sent to the server may still complete, and the aborted action's outcome is reported as unknown.
  */
-export function createScriptRunner({ player, load, notify, signal, debug, graceMs = stopGraceMs }) {
+export function createScriptRunner({
+  player,
+  load,
+  notify,
+  signal,
+  debug,
+  onScriptStop,
+  graceMs = stopGraceMs,
+}) {
   let current = null;
   let stuck = false;
   // Requests are handled strictly one after another so a start and a stop cannot interleave.
@@ -88,6 +96,12 @@ export function createScriptRunner({ player, load, notify, signal, debug, graceM
       } catch {
         if (!controller.signal.aborted) record('script-failed', name, 'bot', 'error');
       } finally {
+        try {
+          await onScriptStop?.();
+        } catch {
+          stuck = true;
+          record('script-cleanup-failed', name, 'bot', 'error');
+        }
         debuggerSession?.close();
         signal.removeEventListener('abort', forward);
         if (current === entry) {
