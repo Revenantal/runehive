@@ -2,6 +2,7 @@ import type { MovementOutcome, MovementScene } from '../actions/movement-control
 import { loadStaticAssets } from '../navigation/client-assets.ts';
 import type { ClientAssetSource, StaticAssets } from '../navigation/client-assets.ts';
 import { localPerception } from '../navigation/local-perception.ts';
+import { movementWindowOrigin } from '../navigation/movement-window.ts';
 import { MovementSceneProvider } from '../navigation/movement-scene.ts';
 import { hasObservedRefreshEvidence } from '../navigation/observed-refresh.ts';
 import type { SceneFreshness } from '../navigation/scene-freshness.ts';
@@ -99,7 +100,12 @@ export class HostWalking {
       () => observations.sceneJournal(),
       () => observations.position(),
       hasObservedRefreshEvidence,
-      () => localPerception(freshness, assets.origin, observations.position()),
+      () => {
+        const position = observations.position();
+        const window =
+          position.status === 'known' ? movementWindowOrigin(assets.origin, position.tile) : null;
+        return window ? localPerception(freshness, window, position) : null;
+      },
     ).capture();
   }
 }

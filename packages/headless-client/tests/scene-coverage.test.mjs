@@ -33,6 +33,25 @@ test('excludes tiles affected by a bridge anchor in a neighboring region', () =>
   assert.equal(result.unavailable[at(32, 32)], 0);
 });
 
+test('a shifted window covers both sides of a region seam only when observed', () => {
+  const window = { x: 3232, z: 3200 };
+  const maps = regions();
+  const all = calculateCandidateCoverage(origin, 0, maps, zones(), 1, window);
+  assert.equal(all.unavailable[at(31, 24)], 0);
+  assert.equal(all.unavailable[at(32, 24)], 0);
+  const missing = zones().filter((zone) => !(zone.x === 3264 && zone.z === 3224));
+  assert.equal(
+    calculateCandidateCoverage(origin, 0, maps, missing, 1, window).unavailable[at(32, 24)],
+    1,
+  );
+  const east = maps.find((region) => region.dx === 1 && region.dz === 0);
+  east.flags[4096 + 24] = 2;
+  assert.equal(
+    calculateCandidateCoverage(origin, 0, maps, zones(), 1, window).unavailable[at(32, 24)],
+    1,
+  );
+});
+
 test('rejects invalid bounds, missing assets, malformed terrain and mismatched levels', () => {
   const assets = regions();
   assert.throws(

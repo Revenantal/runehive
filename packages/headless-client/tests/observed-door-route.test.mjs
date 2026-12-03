@@ -4,6 +4,7 @@ import { buildCandidateScene } from '../src/navigation/candidate-scene.ts';
 import { planObservedDoorRoute } from '../src/navigation/observed-door-route.ts';
 import { zoneBoundedGrid } from '../src/navigation/zone-bounded-grid.ts';
 
+const window = { x: 3192, z: 3192 };
 function fixture() {
   const origin = { x: 3200, z: 3200 };
   const regions = [-1, 0, 1].flatMap((dx) =>
@@ -38,13 +39,13 @@ function fixture() {
     level: 0,
     events,
   };
-  const candidate = buildCandidateScene(assets, journal, origin, 0);
+  const candidate = buildCandidateScene(assets, journal, origin, 0, window);
   assert.equal(candidate.status, 'candidate');
   let current = true;
   const scene = {
-    origin,
+    origin: window,
     level: 0,
-    grid: zoneBoundedGrid(candidate.grid, origin, start, start),
+    grid: zoneBoundedGrid(candidate.grid, window, start, start),
     ticket: { isCurrent: () => current },
   };
   return {
@@ -73,8 +74,8 @@ test('overlapping wall, missing option and unobserved destination are not bypass
   const { assets, journal, scene, region } = fixture();
   region.placements.push({ id: 3, x: 27, z: 28, level: 0, shape: 0, rotation: 3 });
   scene.grid = zoneBoundedGrid(
-    buildCandidateScene(assets, journal, assets.origin, 0).grid,
-    assets.origin,
+    buildCandidateScene(assets, journal, assets.origin, 0, window).grid,
+    window,
     start,
     start,
   );
@@ -83,15 +84,15 @@ test('overlapping wall, missing option and unobserved destination are not bypass
   assert.equal(result.route.status, 'none');
   region.placements.pop();
   scene.grid = zoneBoundedGrid(
-    buildCandidateScene(assets, journal, assets.origin, 0).grid,
-    assets.origin,
+    buildCandidateScene(assets, journal, assets.origin, 0, window).grid,
+    window,
     start,
     start,
   );
   assets.labels.clear();
   result = planObservedDoorRoute(assets, journal, scene, start, target);
   assert.equal(result.route.status, 'none');
-  scene.grid.blocked[(target.x - 3200) * 64 + target.z - 3200] = 1;
+  scene.grid.blocked[(target.x - 3192) * 64 + target.z - 3192] = 1;
   assert.equal(planObservedDoorRoute(assets, journal, scene, start, target).route.status, 'none');
 });
 
@@ -153,8 +154,8 @@ test('local journey performs guarded legs and replans after observed door remova
       sent.push(['open', door.id, option]);
       region.placements = region.placements.filter((item) => item.id !== 2);
       scene.grid = zoneBoundedGrid(
-        buildCandidateScene(assets, journal, assets.origin, 0).grid,
-        assets.origin,
+        buildCandidateScene(assets, journal, assets.origin, 0, window).grid,
+        window,
         start,
         start,
       );
@@ -222,7 +223,7 @@ test('changed door options and uncertain actions never trigger follow-on movemen
 test('local journey stops at a boundary, then requests one adjacent crossing step', async () => {
   const { createLocalJourneyOperations } = await import('../src/navigation/local-journey.ts');
   const { assets, journal, scene } = fixture();
-  scene.grid = buildCandidateScene(assets, journal, assets.origin, 0).grid;
+  scene.grid = buildCandidateScene(assets, journal, assets.origin, 0, window).grid;
   let here = { x: 3229, z: 3224, level: 0 };
   const destination = { x: 3234, z: 3224, level: 0 };
   const ops = createLocalJourneyOperations({
@@ -246,10 +247,10 @@ test('a door on the boundary is opened before its crossing step', async () => {
   region.placements.push({ id: 4, x: 32, z: 24, level: 0, shape: 0, rotation: 0 });
   assets.definitions.set(4, { width: 1, length: 1, blockwalk: true });
   assets.labels.set(4, { name: 'Door', options: ['Open'] });
-  scene.grid = buildCandidateScene(assets, journal, assets.origin, 0).grid;
+  scene.grid = buildCandidateScene(assets, journal, assets.origin, 0, window).grid;
   for (let x = 0; x < 64; x++)
     for (let z = 0; z < 64; z++) {
-      if (z !== 24 || x < 29 || x > 34) scene.grid.blocked[x * 64 + z] = 1;
+      if (z !== 32 || x < 37 || x > 42) scene.grid.blocked[x * 64 + z] = 1;
     }
   const here = { x: 3231, z: 3224, level: 0 };
   const ops = createLocalJourneyOperations({

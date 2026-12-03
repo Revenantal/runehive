@@ -1,4 +1,4 @@
-import { buildCoveredCollisionGrid } from './covered-collision-grid.ts';
+import { buildWindowCollisionGrid } from './window-collision-grid.ts';
 import { calculateCandidateCoverage } from './scene-coverage.ts';
 import { observeLocations } from './observed-locations.ts';
 import type { StaticAssets } from './client-assets.ts';
@@ -21,8 +21,9 @@ export function buildCandidateScene(
   journal: SceneJournalSnapshot,
   origin: Readonly<{ x: number; z: number }>,
   level: number,
+  windowOrigin: Readonly<{ x: number; z: number }> = origin,
 ): CandidateSceneResult {
-  return buildCandidate(assets, journal, origin, level);
+  return buildCandidate(assets, journal, origin, level, undefined, windowOrigin);
 }
 
 /** Models removal only; this hypothetical grid is never authorization for movement. */
@@ -32,8 +33,9 @@ export function buildCandidateWithoutLocation(
   origin: Readonly<{ x: number; z: number }>,
   level: number,
   location: SceneLocation,
+  windowOrigin: Readonly<{ x: number; z: number }> = origin,
 ): CandidateSceneResult {
-  return buildCandidate(assets, journal, origin, level, location);
+  return buildCandidate(assets, journal, origin, level, location, windowOrigin);
 }
 
 /** Replays the same scene with at most one explicitly observed placement omitted. */
@@ -43,16 +45,17 @@ function buildCandidate(
   origin: Readonly<{ x: number; z: number }>,
   level: number,
   omitted?: SceneLocation,
+  windowOrigin: Readonly<{ x: number; z: number }> = origin,
 ): CandidateSceneResult {
   if (journal.status !== 'available') return { status: 'unknown', reason: 'journal-unavailable' };
   if (assets.origin.x !== origin.x || assets.origin.z !== origin.z)
     return { status: 'unknown', reason: 'invalid' };
   if (
     journal.level !== level ||
-    journal.centerZone.x < origin.x ||
-    journal.centerZone.z < origin.z ||
-    journal.centerZone.x + 8 > origin.x + 64 ||
-    journal.centerZone.z + 8 > origin.z + 64
+    journal.centerZone.x < origin.x - 64 ||
+    journal.centerZone.z < origin.z - 64 ||
+    journal.centerZone.x + 8 > origin.x + 128 ||
+    journal.centerZone.z + 8 > origin.z + 128
   )
     return { status: 'unknown', reason: 'invalid' };
   try {
@@ -98,13 +101,14 @@ function buildCandidate(
       ...region,
       placements: placements.get(`${region.dx}:${region.dz}`) ?? [],
     }));
-    const grid = buildCoveredCollisionGrid(regions, assets.definitions, level);
+    const grid = buildWindowCollisionGrid(regions, assets.definitions, origin, windowOrigin, level);
     const coverage = calculateCandidateCoverage(
       origin,
       level,
       regions,
       zones,
       assets.maximumFootprint,
+      windowOrigin,
     );
     for (let x = 0; x < 64; x++)
       for (let z = 0; z < 64; z++) {

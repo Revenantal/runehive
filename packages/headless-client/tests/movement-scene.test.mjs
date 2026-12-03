@@ -25,9 +25,10 @@ const journal = {
     { kind: 'player-update-boundary' },
   ],
 };
+const window = { x: 3176, z: 3176 };
 const position = { status: 'known', tile: { x: 3210, z: 3210, level: 0 } };
 const observed = () => ({
-  origin,
+  origin: window,
   level: 0,
   observed: new Uint8Array(4096).fill(1),
   ticket: { isCurrent: () => true },
@@ -93,10 +94,10 @@ test('scene verification without perception evidence cannot authorize movement',
 test('masks unobserved tiles and invalidates a ticket when perception expires', () => {
   let current = true;
   const coverage = new Uint8Array(4096);
-  coverage[10 * 64 + 10] = 1;
-  coverage[11 * 64 + 10] = 1;
+  coverage[34 * 64 + 34] = 1;
+  coverage[35 * 64 + 34] = 1;
   const perception = () => ({
-    origin,
+    origin: window,
     level: 0,
     observed: coverage,
     ticket: { isCurrent: () => current },
@@ -109,11 +110,11 @@ test('masks unobserved tiles and invalidates a ticket when perception expires', 
     () => true,
     perception,
   ).capture();
-  assert.equal(scene.grid.blocked[10 * 64 + 10], 0);
-  assert.equal(scene.grid.blocked[11 * 64 + 10], 0);
-  assert.equal(scene.grid.blocked[12 * 64 + 10], 1);
-  coverage[12 * 64 + 10] = 1;
-  assert.equal(scene.grid.blocked[12 * 64 + 10], 1);
+  assert.equal(scene.grid.blocked[34 * 64 + 34], 0);
+  assert.equal(scene.grid.blocked[35 * 64 + 34], 0);
+  assert.equal(scene.grid.blocked[36 * 64 + 34], 1);
+  coverage[36 * 64 + 34] = 1;
+  assert.equal(scene.grid.blocked[36 * 64 + 34], 1);
   assert.equal(scene.ticket.isCurrent(), true);
   current = false;
   assert.equal(scene.ticket.isCurrent(), false);
@@ -121,14 +122,14 @@ test('masks unobserved tiles and invalidates a ticket when perception expires', 
 
 test('a fogged destination cannot send movement even when the static candidate is clear', async () => {
   const coverage = new Uint8Array(4096);
-  coverage[10 * 64 + 10] = 1;
+  coverage[34 * 64 + 34] = 1;
   const scene = new MovementSceneProvider(
     assets,
     new SceneFreshness(),
     () => journal,
     () => position,
     () => true,
-    () => ({ origin, level: 0, observed: coverage, ticket: { isCurrent: () => true } }),
+    () => ({ origin: window, level: 0, observed: coverage, ticket: { isCurrent: () => true } }),
   ).capture();
   let sends = 0;
   const controller = new MovementController({
@@ -180,8 +181,8 @@ test('returns a ticket for independently approved candidate and invalidates it o
   );
   const scene = provider.capture();
   assert.equal(scene.ticket.isCurrent(), true);
-  assert.equal(scene.grid.blocked[10 * 64 + 10], 0);
-  assert.equal(scene.grid.blocked[18 * 64 + 10], 0);
+  assert.equal(scene.grid.blocked[34 * 64 + 34], 0);
+  assert.equal(scene.grid.blocked[42 * 64 + 34], 0);
   freshness.onPacket('LOC_DEL');
   assert.equal(scene.ticket.isCurrent(), false);
 });

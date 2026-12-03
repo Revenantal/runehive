@@ -1,4 +1,5 @@
 import { buildCandidateScene } from './candidate-scene.ts';
+import { movementWindowOrigin } from './movement-window.ts';
 import type { CandidateSceneResult } from './candidate-scene.ts';
 import type { StaticAssets } from './client-assets.ts';
 import type { SceneJournalSnapshot } from './scene-journal.ts';
@@ -60,18 +61,21 @@ export class MovementSceneProvider {
         Math.floor(position.tile.z / 8) * 8 !== journal.centerZone.z
       )
         return null;
+      const window = movementWindowOrigin(this.assets.origin, position.tile);
+      if (!window) return null;
       const candidate = buildCandidateScene(
         this.assets,
         journal,
         this.assets.origin,
         position.tile.level,
+        window,
       );
       if (candidate.status !== 'candidate' || !this.verify(candidate, journal)) return null;
       const perception = this.perception();
       if (
         !perception ||
-        perception.origin.x !== this.assets.origin.x ||
-        perception.origin.z !== this.assets.origin.z ||
+        perception.origin.x !== window.x ||
+        perception.origin.z !== window.z ||
         perception.level !== position.tile.level ||
         !(perception.observed instanceof Uint8Array) ||
         perception.observed.length !== 4096 ||
@@ -80,8 +84,8 @@ export class MovementSceneProvider {
         return null;
       const observed = Uint8Array.from(perception.observed);
       if (observed.some((value) => value !== 0 && value !== 1)) return null;
-      const x = position.tile.x - this.assets.origin.x;
-      const z = position.tile.z - this.assets.origin.z;
+      const x = position.tile.x - window.x;
+      const z = position.tile.z - window.z;
       if (x < 0 || x >= 64 || z < 0 || z >= 64 || observed[x * 64 + z] !== 1) return null;
       const blocked = Uint8Array.from(candidate.grid.blocked);
       for (let i = 0; i < blocked.length; i++) if (observed[i] !== 1) blocked[i] = 1;
@@ -97,7 +101,7 @@ export class MovementSceneProvider {
       const ticket = this.freshness.commitCapture(token, true);
       return ticket
         ? {
-            origin: this.assets.origin,
+            origin: window,
             level: position.tile.level,
             grid: { blocked, edges: Uint8Array.from(candidate.grid.edges) },
             ticket: { isCurrent: () => ticket.isCurrent() && perception.ticket.isCurrent() },

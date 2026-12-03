@@ -1,6 +1,7 @@
 import { buildCandidateScene, buildCandidateWithoutLocation } from './candidate-scene.ts';
 import { attributableDoorRotations } from './door-edge-attribution.ts';
 import { localPerceptionRadius } from './local-perception.ts';
+import { movementWindowOrigin } from './movement-window.ts';
 import { observeLocations } from './observed-locations.ts';
 import { hasObservedRefreshEvidence } from './observed-refresh.ts';
 import { planRoute } from './transition-planner.ts';
@@ -28,11 +29,11 @@ export function planObservedDoorRoute(
   if (
     position.level !== scene.level ||
     destination.level !== scene.level ||
-    scene.origin.x !== assets.origin.x ||
-    scene.origin.z !== assets.origin.z
+    movementWindowOrigin(assets.origin, position)?.x !== scene.origin.x ||
+    movementWindowOrigin(assets.origin, position)?.z !== scene.origin.z
   )
     return unknown('unsupported-scene-or-level');
-  const candidate = buildCandidateScene(assets, journal, scene.origin, scene.level);
+  const candidate = buildCandidateScene(assets, journal, assets.origin, scene.level, scene.origin);
   if (
     candidate.status !== 'candidate' ||
     journal.status !== 'available' ||
@@ -48,7 +49,7 @@ export function planObservedDoorRoute(
       (candidate.grid.blocked[i] !== 0 && scene.grid.blocked[i] === 0)
     )
       return unknown('scene-mismatch');
-  const observed = observeLocations(assets, journal, scene.origin, scene.level);
+  const observed = observeLocations(assets, journal, assets.origin, scene.level);
   if (observed.status !== 'observed') return unknown('locations-unavailable');
   const doors: PlannerDoor[] = [];
   let candidates = 0;
@@ -67,9 +68,10 @@ export function planObservedDoorRoute(
     const removed = buildCandidateWithoutLocation(
       assets,
       journal,
-      scene.origin,
+      assets.origin,
       scene.level,
       location,
+      scene.origin,
     );
     if (removed.status !== 'candidate') return unknown('door-attribution-unavailable');
     const tile = { x: location.x - scene.origin.x, z: location.z - scene.origin.z };

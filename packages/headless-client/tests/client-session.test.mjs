@@ -136,7 +136,7 @@ test('uses replayed scene only when an internal verifier explicitly accepts it',
       () => session.position(),
       () => accepted,
       () => ({
-        origin: assets.origin,
+        origin: { x: 3216, z: 3216 },
         level: 0,
         observed: new Uint8Array(4096).fill(1),
         ticket: { isCurrent: () => true },

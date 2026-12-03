@@ -17,6 +17,7 @@ export function calculateCandidateCoverage(
   regions: readonly NeighborRegion[],
   observedZones: readonly ZoneAddress[],
   maximumFootprint: number,
+  windowOrigin: Readonly<{ x: number; z: number }> = origin,
 ): CandidateCoverage {
   if (
     !Number.isSafeInteger(origin.x) ||
@@ -27,6 +28,16 @@ export function calculateCandidateCoverage(
     origin.z + 127 > 16383 ||
     origin.x % side !== 0 ||
     origin.z % side !== 0 ||
+    !Number.isSafeInteger(windowOrigin.x) ||
+    !Number.isSafeInteger(windowOrigin.z) ||
+    windowOrigin.x < origin.x - side ||
+    windowOrigin.z < origin.z - side ||
+    windowOrigin.x + side > origin.x + 2 * side ||
+    windowOrigin.z + side > origin.z + 2 * side ||
+    windowOrigin.x < 0 ||
+    windowOrigin.z < 0 ||
+    windowOrigin.x + side - 1 > 16383 ||
+    windowOrigin.z + side - 1 > 16383 ||
     !Number.isInteger(level) ||
     level < 0 ||
     level > 3 ||
@@ -80,8 +91,8 @@ export function calculateCandidateCoverage(
   }
   for (let localX = 1; localX < side - 1; localX++) {
     for (let localZ = 1; localZ < side - 1; localZ++) {
-      const x = origin.x + localX;
-      const z = origin.z + localZ;
+      const x = windowOrigin.x + localX;
+      const z = windowOrigin.z + localZ;
       const minX = x - maximumFootprint + 1;
       const minZ = z - maximumFootprint + 1;
       let supported = true;
