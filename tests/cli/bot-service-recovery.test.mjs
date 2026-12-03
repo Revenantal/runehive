@@ -283,3 +283,133 @@ test('fresh recovery position records matching evidence without resolving the wa
   workers[1].emit('exit', 0);
   assert.equal(store.read('test').pending.length, 1);
 });
+
+test('chat records only sent metadata, never message content or delivery claims', (t) => {
+  const { root, store, workers, manager } = setup(t);
+  const host = manager();
+  const run = host.start(request()).run;
+  const worker = workers[0];
+  worker.emit('message', { type: 'connected' });
+  worker.emit('message', {
+    type: 'recovery-chat',
+    operation: 'begin',
+    requestId,
+    actionId: walkId,
+    text: 'private chat must never be persisted',
+  });
+  assert.equal(worker.message.ok, true);
+  assert.deepEqual(store.read('test').pending, [{ id: walkId, kind: 'say' }]);
+  worker.emit('message', {
+    type: 'recovery-chat',
+    operation: 'finish',
+    requestId,
+    actionId: walkId,
+    outcome: { status: 'sent', reason: 'written', requestSent: true },
+  });
+  assert.equal(worker.message.settled, true);
+  assert.deepEqual(store.read('test').recent[0].result, {
+    status: 'sent',
+    reason: 'written',
+    requestSent: true,
+  });
+  worker.emit('message', { type: 'logout', status: 'closed' });
+  worker.emit('exit', 0);
+  assert.equal(store.read('test'), null);
+  const [file] = readdirSync(path.join(root, 'recovery', 'completed'));
+  const archived = readFileSync(path.join(root, 'recovery', 'completed', file), 'utf8');
+  assert.equal(archived.includes('private chat'), false);
+  assert.equal(JSON.parse(archived).run, run);
+  assert.equal(archived.includes('delivered'), false);
+});
+
+test('uncertain chat write remains pending and blocks new tracked actions', (t) => {
+  const { store, workers, manager } = setup(t);
+  const host = manager();
+  const run = host.start(request()).run;
+  const worker = workers[0];
+  worker.emit('message', { type: 'connected' });
+  worker.emit('message', {
+    type: 'recovery-chat',
+    operation: 'begin',
+    requestId,
+    actionId: walkId,
+  });
+  worker.emit('message', {
+    type: 'recovery-chat',
+    operation: 'finish',
+    requestId,
+    actionId: walkId,
+    outcome: { status: 'unknown', reason: 'write-failed', requestSent: true },
+  });
+  assert.equal(worker.message.settled, false);
+  assert.equal(store.read('test').pending[0].kind, 'say');
+  assert.throws(() => store.beginWalk('test', run, '00000000-0000-4000-8000-000000000012', tile), {
+    message: 'ACTION_RECOVERY_REQUIRED',
+  });
+  worker.emit('message', { type: 'logout', status: 'closed' });
+  worker.emit('exit', 0);
+  assert.ok(store.read('test'));
+});
+
+test('chat refusals known to be unsent settle without claiming delivery', (t) => {
+  const { store, workers, manager } = setup(t);
+  const host = manager();
+  host.start(request());
+  const worker = workers[0];
+  worker.emit('message', { type: 'connected' });
+  worker.emit('message', {
+    type: 'recovery-chat',
+    operation: 'begin',
+    requestId,
+    actionId: walkId,
+  });
+  worker.emit('message', {
+    type: 'recovery-chat',
+    operation: 'finish',
+    requestId,
+    actionId: walkId,
+    outcome: { status: 'unknown', reason: 'rate-limited', requestSent: false },
+  });
+  assert.deepEqual(store.read('test').recent[0].result, {
+    status: 'not-sent',
+    reason: 'rate-limited',
+    requestSent: false,
+  });
+  worker.emit('message', { type: 'logout', status: 'closed' });
+  worker.emit('exit', 0);
+  assert.equal(store.read('test'), null);
+});
+
+test('version-two walking markers remain readable without inferring chat details', (t) => {
+  const { root, store, manager } = setup(t);
+  const run = manager().start(request()).run;
+  const [file] = readdirSync(path.join(root, 'recovery'));
+  const pathname = path.join(root, 'recovery', file);
+  const marker = JSON.parse(readFileSync(pathname, 'utf8'));
+  marker.schemaVersion = 2;
+  writeFileSync(pathname, JSON.stringify(marker));
+  assert.equal(store.read('test').schemaVersion, 2);
+  assert.throws(() => store.beginChat('test', run, walkId), { message: 'RECOVERY_CHANGED' });
+});
+
+test('version-two records preserve and finish their original walk evidence', (t) => {
+  const { root, store, manager } = setup(t);
+  const run = manager().start(request()).run;
+  const [file] = readdirSync(path.join(root, 'recovery'));
+  const pathname = path.join(root, 'recovery', file);
+  const marker = JSON.parse(readFileSync(pathname, 'utf8'));
+  marker.schemaVersion = 2;
+  writeFileSync(pathname, JSON.stringify(marker));
+  store.beginWalk('test', run, walkId, tile);
+  assert.equal(
+    store.finishWalk('test', run, walkId, {
+      status: 'completed',
+      reason: 'arrival-observed',
+      requestSent: true,
+    }),
+    true,
+  );
+  const result = store.read('test');
+  assert.equal(result.schemaVersion, 2);
+  assert.equal(result.recent[0].kind, 'walk');
+});

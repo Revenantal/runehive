@@ -1,6 +1,6 @@
 # 0023. Persist walking evidence and recover read-only after disconnect
 
-- **Status:** accepted
+- **Status:** superseded by [0024](0024-durable-chat-evidence.md)
 - **Date:** 2026-12-03
 - **Supersedes:** [0022](0022-durable-recovery-barriers.md)
 

@@ -13,6 +13,12 @@ const unsentReasons = new Set([
   'action-unresolved',
 ]);
 const completedReasons = new Set(['arrival-observed', 'already-observed-at-destination']);
+const unsentChatReasons = new Set([
+  'rate-limited',
+  'invalid-text',
+  'session-busy',
+  'cancelled-before-request',
+]);
 
 /** Validates a host-declared walk target without retaining arbitrary script input. */
 export function validateWalkIntent(id, target) {
@@ -31,6 +37,28 @@ export function validateWalkIntent(id, target) {
   )
     throw new Error('INVALID_RECOVERY_ACTION');
   return { id, kind: 'walk', target: { x: target.x, z: target.z, level: target.level } };
+}
+
+/** Validates a chat intent without recording its untrusted text. */
+export function validateChatIntent(id) {
+  if (typeof id !== 'string' || !uuid.test(id)) throw new Error('INVALID_RECOVERY_ACTION');
+  return { id, kind: 'say' };
+}
+
+/** Records a written chat request as sent, never as delivered or observed. */
+export function classifyChatOutcome(outcome) {
+  if (
+    !outcome ||
+    typeof outcome !== 'object' ||
+    typeof outcome.requestSent !== 'boolean' ||
+    typeof outcome.reason !== 'string'
+  )
+    return null;
+  if (outcome.status === 'sent' && outcome.reason === 'written' && outcome.requestSent)
+    return { status: 'sent', reason: 'written', requestSent: true };
+  if (outcome.status === 'unknown' && !outcome.requestSent && unsentChatReasons.has(outcome.reason))
+    return { status: 'not-sent', reason: outcome.reason, requestSent: false };
+  return null;
 }
 
 /** Classifies only the walking outcomes whose evidence supports a safe settled result. */
@@ -75,18 +103,21 @@ export function validStoredObservation(observation) {
 /** Checks a bounded persisted action record and rejects unrecognized evidence. */
 export function validStoredAction(action, settled) {
   try {
-    if (
-      !action ||
-      typeof action !== 'object' ||
-      Object.keys(action).sort().join(',') !==
-        (settled ? 'id,kind,result,target' : 'id,kind,target') ||
-      action.kind !== 'walk' ||
-      Object.keys(action.target ?? {})
-        .sort()
-        .join(',') !== 'level,x,z'
-    )
-      return false;
-    validateWalkIntent(action.id, action.target);
+    if (!action || typeof action !== 'object') return false;
+    const keys = Object.keys(action).sort().join(',');
+    if (action.kind === 'walk') {
+      if (
+        keys !== (settled ? 'id,kind,result,target' : 'id,kind,target') ||
+        Object.keys(action.target ?? {})
+          .sort()
+          .join(',') !== 'level,x,z'
+      )
+        return false;
+      validateWalkIntent(action.id, action.target);
+    } else if (action.kind === 'say') {
+      if (keys !== (settled ? 'id,kind,result' : 'id,kind')) return false;
+      validateChatIntent(action.id);
+    } else return false;
     if (!settled) return true;
     const result = action.result;
     if (!result || Object.keys(result).sort().join(',') !== 'reason,requestSent,status')
@@ -95,7 +126,9 @@ export function validStoredAction(action, settled) {
       ...result,
       status: result.status === 'not-sent' ? 'unknown' : result.status,
     };
-    return JSON.stringify(classifyWalkOutcome(original)) === JSON.stringify(result);
+    const classified =
+      action.kind === 'walk' ? classifyWalkOutcome(original) : classifyChatOutcome(original);
+    return JSON.stringify(classified) === JSON.stringify(result);
   } catch {
     return false;
   }

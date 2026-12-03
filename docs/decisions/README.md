@@ -64,4 +64,5 @@ What gets easier, what gets harder, and what we must now do.
 | [0020. Stored bot accounts live in a private, Git-ignored file](0020-private-bot-account-file.md) | Accepted |
 | [0021. Event scripts react to host-evaluated triggers, in eight slots](0021-event-scripts.md) | Accepted |
 | [0022. Preserve uncertain runs before reconnecting](0022-durable-recovery-barriers.md) | Superseded |
-| [0023. Persist walking evidence and recover read-only after disconnect](0023-durable-walk-evidence.md) | Accepted |
+| [0023. Persist walking evidence and recover read-only after disconnect](0023-durable-walk-evidence.md) | Superseded |
+| [0024. Persist chat write evidence without retaining message text](0024-durable-chat-evidence.md) | Accepted |

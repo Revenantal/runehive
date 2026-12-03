@@ -370,13 +370,15 @@ export async function runFormalClient({
               player[name] = async (...args) => {
                 if (stop.signal.aborted) throw new Error('SESSION_STOPPING');
                 if (recoveryBlocked) throw new Error('ACTION_RECOVERY_REQUIRED');
-                if (name !== 'walkTo' || !services.beforeWalk || !services.afterWalk) {
+                const walking = name === 'walkTo' && services.beforeWalk && services.afterWalk;
+                const chatting = name === 'say' && services.beforeChat && services.afterChat;
+                if (!walking && !chatting) {
                   services.onAction?.();
                   return original(...args);
                 }
                 let id;
                 try {
-                  id = await services.beforeWalk(args[0]);
+                  id = walking ? await services.beforeWalk(args[0]) : await services.beforeChat();
                 } catch (error) {
                   recoveryBlocked = true;
                   throw error;
@@ -386,11 +388,14 @@ export async function runFormalClient({
                     ? { status: 'unknown', reason: 'cancelled-before-request', requestSent: false }
                     : await original(...args);
                   if (
-                    (outcome.status !== 'completed' && outcome.requestSent !== false) ||
+                    (outcome.status === 'unknown' && outcome.requestSent !== false) ||
                     outcome.reason === 'action-unresolved'
                   )
                     recoveryBlocked = true;
-                  await services.afterWalk(id, outcome);
+                  const settled = walking
+                    ? await services.afterWalk(id, outcome)
+                    : await services.afterChat(id, outcome);
+                  if (settled === false) recoveryBlocked = true;
                   return outcome;
                 } catch (error) {
                   recoveryBlocked = true;

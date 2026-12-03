@@ -128,18 +128,25 @@ export function createBotManager({
     worker.on('message', (message) => {
       if (record.exited || !message || typeof message !== 'object') return;
       if (
-        message.type === 'recovery-walk' &&
+        ['recovery-walk', 'recovery-chat'].includes(message.type) &&
         typeof message.requestId === 'string' &&
         /^[a-f0-9-]{36}$/.test(message.requestId)
       ) {
         let ok = false;
+        let settled = false;
         try {
           if (record.recovery || !recoveryStore) throw new Error('RECOVERY_UNAVAILABLE');
           if (message.operation === 'begin' && record.state === 'running') {
-            recoveryStore.beginWalk(key, record.run, message.actionId, message.target);
+            if (message.type === 'recovery-walk')
+              recoveryStore.beginWalk(key, record.run, message.actionId, message.target);
+            else recoveryStore.beginChat(key, record.run, message.actionId);
             ok = true;
+            settled = true;
           } else if (message.operation === 'finish') {
-            recoveryStore.finishWalk(key, record.run, message.actionId, message.outcome);
+            settled =
+              message.type === 'recovery-walk'
+                ? recoveryStore.finishWalk(key, record.run, message.actionId, message.outcome)
+                : recoveryStore.finishChat(key, record.run, message.actionId, message.outcome);
             ok = true;
           }
         } catch {
@@ -147,7 +154,7 @@ export function createBotManager({
         }
         try {
           worker.send(
-            { type: 'recovery-walk-response', requestId: message.requestId, ok },
+            { type: `${message.type}-response`, requestId: message.requestId, ok, settled },
             () => {},
           );
         } catch {
@@ -199,8 +206,8 @@ export function createBotManager({
       clearTimeout(recoveryTimer);
       clearTimeout(recoveryKill);
       if (record.state !== 'failed') record.state = 'stopped';
-      // A confirmed logout alone does not establish the outcome of an action. Only a session
-      // that never attempted an action can release its marker automatically.
+      // A confirmed logout does not establish an untracked or still-pending action's outcome.
+      // The store refuses clearing any pending tracked action.
       if (!record.recovery && record.connected && record.logout === 'closed' && !record.acted) {
         try {
           recoveryStore?.clear(key, record.run);

@@ -8,7 +8,7 @@ let finished = false;
 let workerMonitor;
 const recoveryRequests = new Map();
 /** Waits for a bounded durable-write acknowledgement before continuing. */
-function recoveryRequest(message) {
+function recoveryRequest(type, message) {
   if (!process.connected || recoveryRequests.size >= 32)
     return Promise.reject(new Error('RECOVERY_UNAVAILABLE'));
   const requestId = randomUUID();
@@ -17,9 +17,9 @@ function recoveryRequest(message) {
       recoveryRequests.delete(requestId);
       reject(new Error('RECOVERY_UNAVAILABLE'));
     }, 3000);
-    recoveryRequests.set(requestId, { resolve, reject, timer });
+    recoveryRequests.set(requestId, { resolve, reject, timer, responseType: `${type}-response` });
     try {
-      process.send({ type: 'recovery-walk', requestId, ...message }, (error) => {
+      process.send({ type, requestId, ...message }, (error) => {
         if (!error) return;
         const pending = recoveryRequests.get(requestId);
         if (!pending) return;
@@ -51,12 +51,15 @@ process.on('disconnect', () => {
 
 process.on('message', async (input) => {
   if (started) {
-    if (input?.type === 'recovery-walk-response' && typeof input.requestId === 'string') {
+    if (
+      ['recovery-walk-response', 'recovery-chat-response'].includes(input?.type) &&
+      typeof input.requestId === 'string'
+    ) {
       const pending = recoveryRequests.get(input.requestId);
-      if (!pending) return;
+      if (!pending || pending.responseType !== input.type) return;
       recoveryRequests.delete(input.requestId);
       clearTimeout(pending.timer);
-      if (input.ok === true) pending.resolve();
+      if (input.ok === true && typeof input.settled === 'boolean') pending.resolve(input.settled);
       else pending.reject(new Error('RECOVERY_UNAVAILABLE'));
     } else if (input?.type === 'monitor-stop') {
       await workerMonitor?.stop();
@@ -155,7 +158,7 @@ process.on('message', async (input) => {
         },
         beforeWalk: async (target) => {
           const actionId = randomUUID();
-          await recoveryRequest({
+          await recoveryRequest('recovery-walk', {
             operation: 'begin',
             actionId,
             target: { x: target?.x, z: target?.z, level: target?.level },
@@ -163,7 +166,22 @@ process.on('message', async (input) => {
           return actionId;
         },
         afterWalk: (actionId, outcome) =>
-          recoveryRequest({
+          recoveryRequest('recovery-walk', {
+            operation: 'finish',
+            actionId,
+            outcome: {
+              status: outcome?.status,
+              reason: outcome?.reason,
+              requestSent: outcome?.requestSent,
+            },
+          }),
+        beforeChat: async () => {
+          const actionId = randomUUID();
+          await recoveryRequest('recovery-chat', { operation: 'begin', actionId });
+          return actionId;
+        },
+        afterChat: (actionId, outcome) =>
+          recoveryRequest('recovery-chat', {
             operation: 'finish',
             actionId,
             outcome: {

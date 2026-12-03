@@ -14,9 +14,11 @@ import {
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import {
+  classifyChatOutcome,
   classifyWalkOutcome,
   validStoredAction,
   validStoredObservation,
+  validateChatIntent,
   validateWalkIntent,
 } from './recovery-actions.mjs';
 
@@ -76,15 +78,21 @@ export function createRecoveryStore(directory) {
       value?.schemaVersion === 1 &&
       Object.keys(value).sort().join(',') === 'name,run,schemaVersion';
     const current =
-      value?.schemaVersion === 2 &&
+      [2, 3].includes(value?.schemaVersion) &&
       Object.keys(value).sort().join(',') ===
         'dropped,name,observations,pending,recent,run,schemaVersion' &&
       Array.isArray(value.pending) &&
       value.pending.length <= 32 &&
-      value.pending.every((item) => validStoredAction(item, false)) &&
+      value.pending.every(
+        (item) =>
+          validStoredAction(item, false) && (value.schemaVersion === 3 || item.kind === 'walk'),
+      ) &&
       Array.isArray(value.recent) &&
       value.recent.length <= 64 &&
-      value.recent.every((item) => validStoredAction(item, true)) &&
+      value.recent.every(
+        (item) =>
+          validStoredAction(item, true) && (value.schemaVersion === 3 || item.kind === 'walk'),
+      ) &&
       Array.isArray(value.observations) &&
       value.observations.length <= 64 &&
       value.observations.every(
@@ -92,6 +100,7 @@ export function createRecoveryStore(directory) {
           validStoredObservation(item) &&
           value.pending.some(
             (action) =>
+              action.kind === 'walk' &&
               action.id === item.actionId &&
               action.target.x === item.tile.x &&
               action.target.z === item.tile.z &&
@@ -150,7 +159,7 @@ export function createRecoveryStore(directory) {
       try {
         writeFileSync(
           fd,
-          `${JSON.stringify({ schemaVersion: 2, name, run, pending: [], recent: [], observations: [], dropped: 0 })}\n`,
+          `${JSON.stringify({ schemaVersion: 3, name, run, pending: [], recent: [], observations: [], dropped: 0 })}\n`,
         );
         fsyncSync(fd);
       } finally {
@@ -160,7 +169,7 @@ export function createRecoveryStore(directory) {
     },
     beginWalk(name, run, id, target) {
       const prior = read(name);
-      if (!prior || prior.run !== run || prior.schemaVersion !== 2)
+      if (!prior || prior.run !== run || ![2, 3].includes(prior.schemaVersion))
         throw new Error('RECOVERY_CHANGED');
       const action = validateWalkIntent(id, target);
       if (prior.pending.length || prior.recent.some((item) => item.id === id))
@@ -169,9 +178,9 @@ export function createRecoveryStore(directory) {
     },
     finishWalk(name, run, id, outcome) {
       const prior = read(name);
-      if (!prior || prior.run !== run || prior.schemaVersion !== 2)
+      if (!prior || prior.run !== run || ![2, 3].includes(prior.schemaVersion))
         throw new Error('RECOVERY_CHANGED');
-      const action = prior.pending.find((item) => item.id === id);
+      const action = prior.pending.find((item) => item.id === id && item.kind === 'walk');
       if (!action) throw new Error('RECOVERY_CHANGED');
       const result = classifyWalkOutcome(outcome);
       if (!result) return false;
@@ -186,11 +195,41 @@ export function createRecoveryStore(directory) {
       });
       return true;
     },
+    beginChat(name, run, id) {
+      const prior = read(name);
+      if (!prior || prior.run !== run || prior.schemaVersion !== 3)
+        throw new Error('RECOVERY_CHANGED');
+      const action = validateChatIntent(id);
+      if (prior.pending.length || prior.recent.some((item) => item.id === id))
+        throw new Error('ACTION_RECOVERY_REQUIRED');
+      replace(name, { ...prior, pending: [action] });
+    },
+    finishChat(name, run, id, outcome) {
+      const prior = read(name);
+      if (!prior || prior.run !== run || prior.schemaVersion !== 3)
+        throw new Error('RECOVERY_CHANGED');
+      const action = prior.pending.find((item) => item.id === id && item.kind === 'say');
+      if (!action) throw new Error('RECOVERY_CHANGED');
+      const result = classifyChatOutcome(outcome);
+      if (!result) return false;
+      const recent = [...prior.recent, { ...action, result }];
+      const dropped = prior.dropped + (recent.length > 64 ? 1 : 0);
+      if (recent.length > 64) recent.shift();
+      replace(name, {
+        ...prior,
+        pending: prior.pending.filter((item) => item.id !== id),
+        recent,
+        dropped,
+      });
+      return true;
+    },
     observePosition(name, recoveryRun, tile) {
       const prior = read(name);
-      if (!prior || prior.schemaVersion !== 2 || !validRun.test(recoveryRun)) return false;
+      if (!prior || ![2, 3].includes(prior.schemaVersion) || !validRun.test(recoveryRun))
+        return false;
       const target = prior.pending.find(
         (item) =>
+          item.kind === 'walk' &&
           item.target.x === tile?.x &&
           item.target.z === tile?.z &&
           item.target.level === tile?.level,
@@ -214,9 +253,13 @@ export function createRecoveryStore(directory) {
     },
     clear(name, run) {
       const prior = read(name);
-      if (!prior || prior.run !== run || (prior.schemaVersion === 2 && prior.pending.length))
+      if (
+        !prior ||
+        prior.run !== run ||
+        ([2, 3].includes(prior.schemaVersion) && prior.pending.length)
+      )
         throw new Error('RECOVERY_CHANGED');
-      if (prior.schemaVersion === 2 && (prior.recent.length || prior.dropped)) {
+      if ([2, 3].includes(prior.schemaVersion) && (prior.recent.length || prior.dropped)) {
         const completed = path.join(directory, 'completed');
         mkdirSync(completed, { recursive: true, mode: 0o700 });
         const stat = lstatSync(completed);

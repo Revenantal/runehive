@@ -454,3 +454,66 @@ test('failed durable admission never dispatches a walk or another automatic acti
   assert.equal(calls.includes('walk-sent'), false);
   assert.equal(calls.includes('unsafe-follow-on'), false);
 });
+
+test('public chat waits for durable intent and records only sent status', async () => {
+  const { services, calls } = fixture(() => {
+    throw new Error('unexpected monitor');
+  });
+  const open = services.openSession;
+  services.openSession = async (...args) => {
+    const result = await open(...args);
+    result.session.player.say = async () => {
+      calls.push('chat-write');
+      return { status: 'sent', reason: 'written', requestSent: true };
+    };
+    return result;
+  };
+  services.beforeChat = async (...args) => {
+    assert.equal(args.length, 0, 'chat text does not enter the durable intent');
+    calls.push('chat-intent');
+    return 'chat-id';
+  };
+  services.afterChat = async (id, outcome) => {
+    assert.equal(id, 'chat-id');
+    assert.equal(outcome.status, 'sent');
+    calls.push('chat-evidence');
+    return true;
+  };
+  services.runScript = async (player) => {
+    const result = await player.say('private message');
+    assert.equal(result.status, 'sent');
+    calls.push('script-observed');
+  };
+  await runFormalClient({ env: {}, services });
+  assert.ok(calls.indexOf('chat-intent') < calls.indexOf('chat-write'));
+  assert.ok(calls.indexOf('chat-write') < calls.indexOf('chat-evidence'));
+  assert.ok(calls.indexOf('chat-evidence') < calls.indexOf('script-observed'));
+});
+
+test('unknown chat write or unclassified result blocks automatic follow-on', async () => {
+  for (const outcome of [
+    { status: 'unknown', reason: 'write-failed', requestSent: true },
+    { status: 'sent', reason: 'unexpected', requestSent: true },
+  ]) {
+    const { services, calls } = fixture(() => {
+      throw new Error('unexpected monitor');
+    });
+    const open = services.openSession;
+    services.openSession = async (...args) => {
+      const result = await open(...args);
+      result.session.player.say = async () => outcome;
+      result.session.player.interact = async () => {
+        calls.push('unsafe-follow-on');
+      };
+      return result;
+    };
+    services.beforeChat = async () => 'id';
+    services.afterChat = async () => false;
+    services.runScript = async (player) => {
+      await player.say('hello');
+      await assert.rejects(player.interact({}), { message: 'ACTION_RECOVERY_REQUIRED' });
+    };
+    await runFormalClient({ env: {}, services });
+    assert.equal(calls.includes('unsafe-follow-on'), false);
+  }
+});
