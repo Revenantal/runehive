@@ -58,20 +58,20 @@ test('one listener routes replay and scripts to exactly the selected run', async
   assert.deepEqual(bEvents, [['start', 'idle.mjs']]);
 });
 
-test('passive equip requests reach only the selected run and only known passive names', async (t) => {
+test('eventScript equip requests reach only the selected run and only known eventScript names', async (t) => {
   const host = await startSharedMonitor({ gameHost: '127.0.0.1', port: 0 });
   t.after(() => host.close());
   const aRun = randomUUID();
   const bRun = randomUUID();
-  const options = { script, scriptChoices: ['idle.mjs'], passiveChoices: ['chat/reply.mjs'] };
+  const options = { script, scriptChoices: ['idle.mjs'], eventScriptChoices: ['chat/reply.mjs'] };
   const a = await host.attach({ id: 'test', run: aRun, label: 'Test', ...options });
   const b = await host.attach({ id: 'adrian', run: bRun, label: 'Adrian', ...options });
   const aCalls = [];
   const bCalls = [];
-  a.setPassiveControl(async (...args) => aCalls.push(args));
-  b.setPassiveControl(async (...args) => bCalls.push(args));
+  a.setEventScriptControl(async (...args) => aCalls.push(args));
+  b.setEventScriptControl(async (...args) => bCalls.push(args));
   const post = (route, body, headers = {}) =>
-    fetch(new URL(`${route}/passives`, host.url), {
+    fetch(new URL(`${route}/event-scripts`, host.url), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...headers },
       body: JSON.stringify(body),
@@ -92,11 +92,11 @@ test('passive equip requests reach only the selected run and only known passive 
   );
   assert.deepEqual(aCalls, [['equip', 'chat/reply.mjs']]);
   assert.deepEqual(bCalls, []);
-  a.setPassiveControl(null);
+  a.setEventScriptControl(null);
   assert.equal((await post(aPath, { action: 'equip', name: 'chat/reply.mjs' })).status, 503);
 });
 
-test('passive source is served read-only, only for catalogued names of that run', async (t) => {
+test('eventScript source is served read-only, only for catalogued names of that run', async (t) => {
   const host = await startSharedMonitor({ gameHost: '127.0.0.1', port: 0 });
   t.after(() => host.close());
   const run = randomUUID();
@@ -106,12 +106,12 @@ test('passive source is served read-only, only for catalogued names of that run'
     label: 'Test',
     script,
     scriptChoices: ['idle.mjs'],
-    passiveChoices: ['chat/reply.mjs'],
-    passiveSources: { 'chat/reply.mjs': '// code' },
+    eventScriptChoices: ['chat/reply.mjs'],
+    eventScriptSources: { 'chat/reply.mjs': '// code' },
   });
   const get = (name, init) =>
     fetch(
-      new URL(`/runs/test/${run}/passive-source?name=${encodeURIComponent(name)}`, host.url),
+      new URL(`/runs/test/${run}/event-script-source?name=${encodeURIComponent(name)}`, host.url),
       init,
     );
   const found = await get('chat/reply.mjs');

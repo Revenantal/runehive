@@ -11,22 +11,22 @@ export const actionMethods = Object.freeze([
 ]);
 
 /**
- * Orders the active script's actions and passive handlers' actions so they never overlap on the
+ * Orders the active script's actions and event handlers' actions so they never overlap on the
  * one session. A normal handler waits for the active script's in-flight action to finish; an
  * emergency handler aborts it first (its outcome then reports as unknown). While a handler
  * runs, the active script's next action waits.
  */
 export function createActionGate({ settleMs = 5000 } = {}) {
   let activeInFlight = 0;
-  let passiveRunning = false;
+  let eventScriptRunning = false;
   let preempt = new AbortController();
   let waiters = [];
   const idleWaiters = [];
 
   /** Resolves once no handler is running, or rejects if the caller's signal aborts first. */
-  function untilPassiveDone(signal) {
+  function untilEventScriptDone(signal) {
     if (signal?.aborted) return Promise.reject(new Error('ACTION_CANCELLED'));
-    if (!passiveRunning) return Promise.resolve();
+    if (!eventScriptRunning) return Promise.resolve();
     return new Promise((resolve, reject) => {
       const abort = () => {
         waiters = waiters.filter((item) => item !== entry);
@@ -77,7 +77,7 @@ export function createActionGate({ settleMs = 5000 } = {}) {
       wrapped[name] = async (...args) => {
         const last = args.at(-1);
         const caller = last instanceof AbortSignal ? last : undefined;
-        while (passiveRunning) await untilPassiveDone(caller);
+        while (eventScriptRunning) await untilEventScriptDone(caller);
         if (caller?.aborted) throw new Error('ACTION_CANCELLED');
         const signal = AbortSignal.any([...(caller ? [caller] : []), preempt.signal]);
         const next = caller ? [...args.slice(0, -1), signal] : [...args, signal];
@@ -97,8 +97,8 @@ export function createActionGate({ settleMs = 5000 } = {}) {
    * script's in-flight action first; a normal handler waits for it.
    */
   async function runExclusive({ emergency, signal }, task) {
-    if (passiveRunning) throw new Error('PASSIVE_ALREADY_RUNNING');
-    passiveRunning = true;
+    if (eventScriptRunning) throw new Error('EVENT_SCRIPT_ALREADY_RUNNING');
+    eventScriptRunning = true;
     try {
       if (emergency) {
         preempt.abort();
@@ -108,7 +108,7 @@ export function createActionGate({ settleMs = 5000 } = {}) {
       if (signal?.aborted) throw new Error('ACTION_CANCELLED');
       return await task();
     } finally {
-      passiveRunning = false;
+      eventScriptRunning = false;
       const release = waiters;
       waiters = [];
       for (const entry of release) entry.resolve();
@@ -118,6 +118,6 @@ export function createActionGate({ settleMs = 5000 } = {}) {
     wrapActive,
     runExclusive,
     /** Whether a handler currently holds the session. */
-    busy: () => passiveRunning,
+    busy: () => eventScriptRunning,
   });
 }

@@ -9,8 +9,12 @@ import { createInventoryLabels, loadClientDefinitions } from './inventory-labels
 import { loadSampleScript, scriptNames } from './script-catalogue.mjs';
 import { createScriptRunner } from './script-runner.mjs';
 import { createActionGate } from './action-gate.mjs';
-import { createPassiveRunner } from './passive-runner.mjs';
-import { loadPassiveCatalogue, loadPassive, passiveSlots } from './passive-catalogue.mjs';
+import { createEventScriptRunner } from './event-script-runner.mjs';
+import {
+  loadEventScriptCatalogue,
+  loadEventScript,
+  eventScriptSlots,
+} from './event-script-catalogue.mjs';
 import { sendDevGrant } from './dev-grant.mjs';
 
 /** Runs one trusted script against one formal host-owned ordinary-player session. */
@@ -324,29 +328,29 @@ export async function runFormalClient({
               })
             : observedPlayer;
           if (devGrants) notify('setGrantControl', (item, count) => grant('viewer', item, count));
-          // Passive scripts react to declared triggers; the gate keeps their actions and the
+          // Event scripts react to declared triggers; the gate keeps their actions and the
           // active script's from overlapping on the one session.
           const gate = createActionGate();
-          let passives = null;
+          let eventScripts = null;
           try {
-            passives = createPassiveRunner({
+            eventScripts = createEventScriptRunner({
               player,
               gate,
-              catalogue: await loadPassiveCatalogue(),
+              catalogue: await loadEventScriptCatalogue(),
               selfName: account.replaceAll('_', ' '),
               notify,
               signal: stop.signal,
-              slots: passiveSlots,
-              load: loadPassive,
+              slots: eventScriptSlots,
+              load: loadEventScript,
             });
-            passives.start();
-            notify('setPassiveControl', async (action, name) => {
-              if (action === 'equip') await passives.equip(name);
-              else if (action === 'unequip') passives.unequip(name);
-              else throw new Error('INVALID_PASSIVE_ACTION');
+            eventScripts.start();
+            notify('setEventScriptControl', async (action, name) => {
+              if (action === 'equip') await eventScripts.equip(name);
+              else if (action === 'unequip') eventScripts.unequip(name);
+              else throw new Error('INVALID_EVENT_SCRIPT_ACTION');
             });
           } catch {
-            console.error('Passive scripts unavailable; bot continues.');
+            console.error('Event scripts unavailable; bot continues.');
           }
           const runner = createScriptRunner({
             player: gate.wrapActive(player),
@@ -370,7 +374,7 @@ export async function runFormalClient({
               if (stop.signal.aborted) resolve();
               else stop.signal.addEventListener('abort', resolve, { once: true });
             });
-            passives?.stop();
+            eventScripts?.stop();
             await runner.stop('bot').catch(() => {});
           } else await done;
           clearInterval(keepalive);

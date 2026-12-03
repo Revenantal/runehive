@@ -1,4 +1,4 @@
-# 0021. Passive scripts react to host-evaluated triggers, in eight slots
+# 0021. Event scripts react to host-evaluated triggers, in eight slots
 
 - **Status:** accepted
 - **Date:** 2026-12-03
@@ -9,10 +9,10 @@ An active script does one job at a time, such as cutting trees. Things the activ
 
 ## Decision
 
-- **Passive scripts** are committed or generated scripts in `tools/headless-client/passives/<category>/`. Each exports `passive` metadata (label, description, `priority` of `normal` or `emergency`, a `trigger`, a run-time limit and an action budget) and `run(player, signal, event)`.
+- **Event scripts** are committed or generated scripts in `tools/headless-client/event-scripts/<category>/`. Each exports `eventScript` metadata (label, description, `priority` of `normal` or `emergency`, a `trigger`, a run-time limit and an action budget) and `run(player, signal, event)`.
 - **Broad host-observed triggers.** `public-chat-message` delivers each observed remote public message with sender, text, sequence and the character name. `inventory` watches a named backpack item and delivers observed `before`, `after` and `delta` counts. The script decides whether to react. Chat is untrusted data. A first inventory observation or a reading following an unknown state is a baseline, not a change. Polling snapshots can miss changes that happen between observations.
-- **One handler per trigger target.** Only one equipped passive may watch public chat, or a given item name (case-insensitively). Equipping a second is refused (`TRIGGER_TAKEN`).
-- **Eight slots per bot.** A viewer equips and unequips passive scripts from the monitor; equipping a ninth is refused. Equipped sets are not remembered across a bot restart.
+- **One handler per trigger target.** Only one equipped event script may watch public chat, or a given item name (case-insensitively). Equipping a second is refused (`TRIGGER_TAKEN`).
+- **Eight slots per bot.** A viewer equips and unequips event scripts from the monitor; equipping a ninth is refused. Equipped sets are not remembered across a bot restart.
 - **Open by design.** What a handler may do is not restricted by its trigger: a bone handler may use any action the character has. `priority` is the script's own choice, any number of `emergency` handlers may be equipped within the slots, and the host adds no rolling firing ceiling. This is deliberate, so a model can learn what works.
 - **One handler at a time**, and the host gates every action so a handler and the active script never overlap on the one session. `normal` waits for the active script's in-flight action to finish. `emergency` aborts it first, so its outcome is `unknown`. While a handler runs, the active script's next action waits.
 - **Limits and delivery.** There are no host cooldowns. A handler declares its run-time limit and action budget, with validated bounds. The per-handler queue holds at most four events; overflow is counted as suppressed and delivery is not guaranteed. Messages missed by the observation log and inventory changes between polls cannot be reconstructed. The generic name-reply sample filters messages itself and sends a reply that does not name a player.
@@ -23,4 +23,4 @@ An active script does one job at a time, such as cutting trees. Things the activ
 
 - Combat and low-health triggers need new perception and new trigger kinds first. They are planned, not built.
 - What a finished emergency handler does to the active script (stop it or resume it) is not decided; today a handler never changes the active script.
-- Generated passive scripts must run through the sealed wall once generation exists.
+- Generated event scripts must run through the sealed wall once generation exists.

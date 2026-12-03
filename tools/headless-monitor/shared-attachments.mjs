@@ -7,7 +7,7 @@ const allowedUpdates = new Set([
   'setStep',
   'setScript',
   'setDebug',
-  'setPassives',
+  'setEventScripts',
   'markDevGrant',
   'event',
 ]);

@@ -4,8 +4,8 @@ import type {
   MonitorEventLevel,
   MonitorEventSource,
   MonitorEventType,
-  MonitorPassive,
-  MonitorPassives,
+  MonitorEventScript,
+  MonitorEventScripts,
   MonitorPosition,
 } from '../src/index.ts';
 
@@ -40,7 +40,7 @@ type RunView = {
   hash: string;
   source: string;
   choices: string[];
-  passives: MonitorPassives;
+  eventScripts: MonitorEventScripts;
   events: MonitorEvent[];
 };
 
@@ -115,21 +115,21 @@ const refreshRate = element('#refresh-rate');
 const scriptName = element('#script-name');
 const scriptControls = element('#script-controls');
 const scriptChoice = document.querySelector<HTMLSelectElement>('#script-choice');
-const passiveControls = document.querySelector<HTMLElement>('#passive-controls');
-const passiveSearch = document.querySelector<HTMLInputElement>('#passive-search');
-const passivePicker = document.querySelector<HTMLElement>('#passive-picker');
-/** The passive picker's search text while it is open, or null while it is closed. */
-let passiveQuery: string | null = null;
-const passiveSlots = document.querySelector<HTMLElement>('#passive-slots');
-const passiveList = document.querySelector<HTMLElement>('#passive-list');
-const passiveStatus = document.querySelector<HTMLElement>('#passive-status');
-let passiveRequestBusy = false;
+const eventScriptControls = document.querySelector<HTMLElement>('#event-script-controls');
+const eventScriptSearch = document.querySelector<HTMLInputElement>('#event-script-search');
+const eventScriptPicker = document.querySelector<HTMLElement>('#event-script-picker');
+/** The eventScript picker's search text while it is open, or null while it is closed. */
+let eventScriptQuery: string | null = null;
+const eventScriptSlots = document.querySelector<HTMLElement>('#event-script-slots');
+const eventScriptList = document.querySelector<HTMLElement>('#event-script-list');
+const eventScriptStatus = document.querySelector<HTMLElement>('#event-script-status');
+let eventScriptRequestBusy = false;
 const tabLabel = document.querySelector<HTMLElement>('#tab-label');
-/** Whether the code pane shows a passive script instead of the active one. */
-let codeTab: 'active' | 'passive' = 'active';
-/** The passive script chosen for the code pane, and the code fetched so far for each. */
-let viewedPassive = '';
-const passiveSources = new Map<string, string>();
+/** Whether the code pane shows a event script instead of the active one. */
+let codeTab: 'active' | 'eventScript' = 'active';
+/** The event script chosen for the code pane, and the code fetched so far for each. */
+let viewedEventScript = '';
+const eventScriptSources = new Map<string, string>();
 const scriptSearch = document.querySelector<HTMLInputElement>('#script-search');
 const scriptList = document.querySelector<HTMLElement>('#script-list');
 /** The search text while the script list is open, or null while it is closed. */
@@ -288,8 +288,8 @@ function applyState(value: Record<string, unknown>): boolean {
       return false;
     const choices = Array.isArray(script.choices) ? script.choices : [];
     if (choices.length > 32 || choices.some((choice) => typeof choice !== 'string')) return false;
-    const checkedPassives = readPassives(item.passives);
-    if (!checkedPassives) return false;
+    const checkedEventScripts = readEventScripts(item.eventScripts);
+    if (!checkedEventScripts) return false;
     const key = `${item.id}#${item.run}`;
     const previous = runs.get(key);
     parsed.push({
@@ -315,7 +315,7 @@ function applyState(value: Record<string, unknown>): boolean {
       hash: script.hash,
       source: typeof script.source === 'string' ? script.source : (previous?.source ?? ''),
       choices: choices,
-      passives: checkedPassives,
+      eventScripts: checkedEventScripts,
       events: previous?.events ?? [],
     });
     seen.push(key);
@@ -326,12 +326,12 @@ function applyState(value: Record<string, unknown>): boolean {
   viewerCount.textContent = String(value.viewerCount);
   return true;
 }
-/** Validates the passives view from the stream; an absent one means none are offered. */
-function readPassives(value: unknown): MonitorPassives | null {
+/** Validates the event scripts view from the stream; an absent one means none are offered. */
+function readEventScripts(value: unknown): MonitorEventScripts | null {
   if (value === undefined) return { slots: 0, items: [] };
   if (!record(value) || !Array.isArray(value.items) || value.items.length > 32) return null;
   if (typeof value.slots !== 'number' || !Number.isSafeInteger(value.slots)) return null;
-  const items: MonitorPassive[] = [];
+  const items: MonitorEventScript[] = [];
   for (const item of value.items) {
     if (
       !record(item) ||
@@ -347,7 +347,7 @@ function readPassives(value: unknown): MonitorPassives | null {
       (item.lastFiredAt !== null && typeof item.lastFiredAt !== 'number')
     )
       return null;
-    items.push(item as unknown as MonitorPassive);
+    items.push(item as unknown as MonitorEventScript);
   }
   return { slots: value.slots, items };
 }
@@ -373,8 +373,8 @@ function selectRun(key: string): void {
   refreshRate.textContent = '—';
   clearTimeout(fpsTimeout);
   scriptStatus.textContent = '';
-  if (passiveStatus) passiveStatus.textContent = '';
-  passiveRequestBusy = false;
+  if (eventScriptStatus) eventScriptStatus.textContent = '';
+  eventScriptRequestBusy = false;
   if (grantStatus) grantStatus.textContent = '';
   if (grantDialog?.open) grantDialog.close();
 }
@@ -496,14 +496,14 @@ function renderScriptCombo(
   scriptList.replaceChildren(...rows);
 }
 
-/** The folder a passive script is filed under, e.g. `Chat` for `chat/reply.mjs`. */
-function passiveCategory(name: string): string {
+/** The folder a event script is filed under, e.g. `Chat` for `chat/reply.mjs`. */
+function eventScriptCategory(name: string): string {
   const slash = name.indexOf('/');
   return slash > 0 ? titleCase(name.slice(0, slash)) : 'Other';
 }
 
-/** What a passive script's priority means, shown as the icon's tooltip. */
-const priorityHelp: Record<MonitorPassive['priority'], { icon: string; text: string }> = {
+/** What a event script's priority means, shown as the icon's tooltip. */
+const priorityHelp: Record<MonitorEventScript['priority'], { icon: string; text: string }> = {
   normal: {
     icon: '⏱',
     text: "Normal: waits for the active script's current action to finish before it runs",
@@ -514,36 +514,43 @@ const priorityHelp: Record<MonitorPassive['priority'], { icon: string; text: str
   },
 };
 
-/** Draws the passive picker (multi-select, grouped by folder) and the equipped list. */
-function renderPassives(character: RunView | undefined, live: boolean): void {
-  if (!passiveControls || !passiveList || !passiveSlots || !passiveSearch || !passivePicker) return;
-  const passives = character?.passives;
-  const offered = Boolean(passives && passives.items.length > 0);
-  passiveControls.hidden = !offered;
-  passiveList.hidden = !offered;
-  if (!passives || !offered) return;
-  const equippedItems = passives.items.filter((item) => item.equipped);
-  passiveSlots.textContent = `${equippedItems.length} of ${passives.slots} equipped`;
-  const enabled = live && !passiveRequestBusy;
-  passiveSearch.disabled = !live;
-  if (!live) passiveQuery = null;
-  passiveSearch.value = passiveQuery ?? '';
-  passiveSearch.placeholder =
+/** Draws the event script picker (multi-select, grouped by folder) and the equipped list. */
+function renderEventScripts(character: RunView | undefined, live: boolean): void {
+  if (
+    !eventScriptControls ||
+    !eventScriptList ||
+    !eventScriptSlots ||
+    !eventScriptSearch ||
+    !eventScriptPicker
+  )
+    return;
+  const eventScripts = character?.eventScripts;
+  const offered = Boolean(eventScripts && eventScripts.items.length > 0);
+  eventScriptControls.hidden = !offered;
+  eventScriptList.hidden = !offered;
+  if (!eventScripts || !offered) return;
+  const equippedItems = eventScripts.items.filter((item) => item.equipped);
+  eventScriptSlots.textContent = `${equippedItems.length} of ${eventScripts.slots} equipped`;
+  const enabled = live && !eventScriptRequestBusy;
+  eventScriptSearch.disabled = !live;
+  if (!live) eventScriptQuery = null;
+  eventScriptSearch.value = eventScriptQuery ?? '';
+  eventScriptSearch.placeholder =
     equippedItems.length > 0
       ? `${equippedItems.length} equipped · select to change`
-      : 'Select passive scripts';
-  passiveSearch.setAttribute('aria-expanded', String(passiveQuery !== null));
-  passivePicker.hidden = passiveQuery === null;
-  if (passiveQuery !== null) {
-    const words = passiveQuery.toLowerCase().split(/\s+/).filter(Boolean);
-    const shown = passives.items.filter((item) => {
-      const text = `${passiveCategory(item.name)} ${item.label}`.toLowerCase();
+      : 'Select event scripts';
+  eventScriptSearch.setAttribute('aria-expanded', String(eventScriptQuery !== null));
+  eventScriptPicker.hidden = eventScriptQuery === null;
+  if (eventScriptQuery !== null) {
+    const words = eventScriptQuery.toLowerCase().split(/\s+/).filter(Boolean);
+    const shown = eventScripts.items.filter((item) => {
+      const text = `${eventScriptCategory(item.name)} ${item.label}`.toLowerCase();
       return words.every((word) => text.includes(word));
     });
     const rows: HTMLElement[] = [];
     let lastCategory = '';
     for (const item of shown) {
-      const category = passiveCategory(item.name);
+      const category = eventScriptCategory(item.name);
       if (category !== lastCategory) {
         lastCategory = category;
         const heading = document.createElement('li');
@@ -553,12 +560,12 @@ function renderPassives(character: RunView | undefined, live: boolean): void {
         rows.push(heading);
       }
       const row = document.createElement('li');
-      const full = !item.equipped && equippedItems.length >= passives.slots;
+      const full = !item.equipped && equippedItems.length >= eventScripts.slots;
       row.className = `combo-option${item.equipped ? ' checked' : ''}${full || !enabled ? ' disabled' : ''}`;
       row.dataset.name = item.name;
       row.setAttribute('role', 'option');
       row.setAttribute('aria-selected', String(item.equipped));
-      row.title = full ? 'All passive slots are in use' : item.description;
+      row.title = full ? 'All event script slots are in use' : item.description;
       const box = document.createElement('input');
       box.type = 'checkbox';
       box.checked = item.equipped;
@@ -572,21 +579,21 @@ function renderPassives(character: RunView | undefined, live: boolean): void {
     if (rows.length === 0) {
       const none = document.createElement('li');
       none.className = 'combo-empty';
-      none.textContent = 'No matching passive script';
+      none.textContent = 'No matching event script';
       rows.push(none);
     }
-    passivePicker.replaceChildren(...rows);
+    eventScriptPicker.replaceChildren(...rows);
   }
   const lines: HTMLElement[] = equippedItems.map((item) => {
     const row = document.createElement('li');
-    row.className = `passive${item.name === viewedPassive && codeTab === 'passive' ? ' viewed' : ''}`;
+    row.className = `event-script${item.name === viewedEventScript && codeTab === 'eventScript' ? ' viewed' : ''}`;
     row.dataset.state = item.state;
     const name = document.createElement('span');
-    name.className = 'passive-name';
+    name.className = 'event-script-name';
     name.textContent = item.label;
     name.title = `${item.description} Watches for: ${item.when}. Fired ${item.fires} time${item.fires === 1 ? '' : 's'}.`;
     const activity = document.createElement('span');
-    activity.className = 'passive-activity';
+    activity.className = 'event-script-activity';
     activity.textContent =
       item.state === 'running'
         ? 'Running'
@@ -598,81 +605,83 @@ function renderPassives(character: RunView | undefined, live: boolean): void {
     activity.title = `${item.fires} trigger${item.fires === 1 ? '' : 's'} started or waiting; ${item.suppressed} suppressed`;
     const help = priorityHelp[item.priority];
     const icon = document.createElement('span');
-    icon.className = `passive-icon ${item.priority}`;
+    icon.className = `event-script-icon ${item.priority}`;
     icon.textContent = help.icon;
     icon.title = help.text;
     icon.setAttribute('role', 'img');
     icon.setAttribute('aria-label', help.text);
     const eye = document.createElement('button');
     eye.type = 'button';
-    eye.className = 'passive-eye';
+    eye.className = 'event-script-eye';
     eye.textContent = '👁';
     eye.title = `View ${item.label} code`;
     eye.setAttribute('aria-label', `View ${item.label} code`);
-    eye.addEventListener('click', () => void viewPassive(item.name));
+    eye.addEventListener('click', () => void viewEventScript(item.name));
     row.append(name, activity, icon, eye);
     return row;
   });
   if (lines.length === 0) {
     const none = document.createElement('li');
-    none.className = 'passive-none';
-    none.textContent = 'No equipped passive scripts';
+    none.className = 'event-script-none';
+    none.textContent = 'No equipped event scripts';
     lines.push(none);
   }
-  passiveList.replaceChildren(...lines);
+  eventScriptList.replaceChildren(...lines);
 }
 
-/** Shows one passive script's code in the code pane, fetching it the first time. */
-async function viewPassive(name: string): Promise<void> {
-  // Pressing the eye of the passive script already shown returns the pane to the active script.
-  if (codeTab === 'passive' && viewedPassive === name) {
+/** Shows one event script's code in the code pane, fetching it the first time. */
+async function viewEventScript(name: string): Promise<void> {
+  // Pressing the eye of the event script already shown returns the pane to the active script.
+  if (codeTab === 'eventScript' && viewedEventScript === name) {
     codeTab = 'active';
     render();
     return;
   }
-  viewedPassive = name;
-  codeTab = 'passive';
+  viewedEventScript = name;
+  codeTab = 'eventScript';
   render();
-  if (passiveSources.has(name)) return;
+  if (eventScriptSources.has(name)) return;
   const character = runs.get(selected);
   if (!character) return;
   const epoch = selectionEpoch;
   try {
     const response = await fetch(
-      `${routePrefix(character)}/passive-source?name=${encodeURIComponent(name)}`,
+      `${routePrefix(character)}/event-script-source?name=${encodeURIComponent(name)}`,
     );
     const body: unknown = response.ok ? await response.json() : null;
     if (record(body) && typeof body.source === 'string' && body.source.length <= 65536)
-      passiveSources.set(name, body.source);
-    else passiveSources.set(name, "// This passive script's code is not available.");
+      eventScriptSources.set(name, body.source);
+    else eventScriptSources.set(name, "// This event script's code is not available.");
   } catch {
     if (epoch !== selectionEpoch) return;
-    passiveSources.set(name, "// This passive script's code could not be loaded.");
+    eventScriptSources.set(name, "// This event script's code could not be loaded.");
   }
   if (epoch === selectionEpoch) render();
 }
 
-/** Asks the host to equip or unequip one passive script; the stream shows the result. */
-async function requestPassive(action: 'equip' | 'unequip', name: string): Promise<void> {
+/** Asks the host to equip or unequip one event script; the stream shows the result. */
+async function requestEventScript(action: 'equip' | 'unequip', name: string): Promise<void> {
   const character = runs.get(selected);
-  if (!character || character.stopped || character.session !== 'active' || !passiveStatus) return;
+  if (!character || character.stopped || character.session !== 'active' || !eventScriptStatus)
+    return;
   const epoch = selectionEpoch;
-  passiveRequestBusy = true;
-  passiveStatus.textContent = action === 'equip' ? 'Equipping…' : 'Unequipping…';
+  eventScriptRequestBusy = true;
+  eventScriptStatus.textContent = action === 'equip' ? 'Equipping…' : 'Unequipping…';
   render();
   try {
-    const response = await fetch(`${routePrefix(character)}/passives`, {
+    const response = await fetch(`${routePrefix(character)}/event-scripts`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ action, name }),
     });
     if (epoch === selectionEpoch)
-      passiveStatus.textContent = response.ok ? '' : 'The passive scripts did not change';
+      eventScriptStatus.textContent = response.ok ? '' : 'The event scripts did not change';
   } catch {
-    if (epoch === selectionEpoch) passiveStatus.textContent = 'The passive scripts did not change';
+    if (epoch === selectionEpoch)
+      eventScriptStatus.textContent = 'The event scripts did not change';
   } finally {
     if (epoch === selectionEpoch) {
-      passiveRequestBusy = false;
+      eventScriptRequestBusy = false;
       render();
     }
   }
@@ -714,7 +723,7 @@ function renderScriptControls(character: RunView | undefined): void {
     character.session === 'active';
   scriptChoice.disabled = !live || scriptRequestBusy;
   renderScriptCombo(choices, character?.scriptName, live && !scriptRequestBusy);
-  renderPassives(character, live);
+  renderEventScripts(character, live);
   const running = Boolean(character?.scriptName);
   const runState = !live ? 'unavailable' : running ? 'running' : 'stopped';
   scriptState.dataset.run = runState;
@@ -820,43 +829,43 @@ scriptToggle?.addEventListener('click', () => {
   if (runs.get(selected)?.scriptName) void requestScript({ action: 'stop' });
   else if (scriptChoice?.value) void requestScript({ action: 'start', script: scriptChoice.value });
 });
-passiveSearch?.addEventListener('focus', () => {
-  if (passiveQuery !== null || passiveSearch.disabled) return;
-  passiveQuery = '';
+eventScriptSearch?.addEventListener('focus', () => {
+  if (eventScriptQuery !== null || eventScriptSearch.disabled) return;
+  eventScriptQuery = '';
   render();
 });
-passiveSearch?.addEventListener('click', () => {
-  if (passiveQuery !== null || passiveSearch.disabled) return;
-  passiveQuery = '';
+eventScriptSearch?.addEventListener('click', () => {
+  if (eventScriptQuery !== null || eventScriptSearch.disabled) return;
+  eventScriptQuery = '';
   render();
 });
-passiveSearch?.addEventListener('input', () => {
-  passiveQuery = passiveSearch.value;
+eventScriptSearch?.addEventListener('input', () => {
+  eventScriptQuery = eventScriptSearch.value;
   render();
 });
-passiveSearch?.addEventListener('blur', () => {
-  if (passiveQuery === null) return;
-  passiveQuery = null;
+eventScriptSearch?.addEventListener('blur', () => {
+  if (eventScriptQuery === null) return;
+  eventScriptQuery = null;
   render();
 });
-passiveSearch?.addEventListener('keydown', (event) => {
+eventScriptSearch?.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
-    passiveQuery = null;
+    eventScriptQuery = null;
     render();
   }
 });
 // Toggling on mousedown keeps the search box focused, so the list stays open for more changes.
-passivePicker?.addEventListener('mousedown', (event) => {
+eventScriptPicker?.addEventListener('mousedown', (event) => {
   event.preventDefault();
   const row = (event.target as HTMLElement | null)?.closest?.('[data-name]') as HTMLElement | null;
   const character = runs.get(selected);
-  const item = character?.passives.items.find((entry) => entry.name === row?.dataset.name);
-  if (!character || !item || passiveRequestBusy) return;
-  const equippedCount = character.passives.items.filter((entry) => entry.equipped).length;
+  const item = character?.eventScripts.items.find((entry) => entry.name === row?.dataset.name);
+  if (!character || !item || eventScriptRequestBusy) return;
+  const equippedCount = character.eventScripts.items.filter((entry) => entry.equipped).length;
   const live = !character.stopped && character.session === 'active' && reviewAt === null;
   // Rows the picker shows as disabled do nothing: no free slot, or no live session.
-  if (!live || (!item.equipped && equippedCount >= character.passives.slots)) return;
-  void requestPassive(item.equipped ? 'unequip' : 'equip', item.name);
+  if (!live || (!item.equipped && equippedCount >= character.eventScripts.slots)) return;
+  void requestEventScript(item.equipped ? 'unequip' : 'equip', item.name);
 });
 grantOpen?.addEventListener('click', () => grantDialog?.showModal());
 grantCancel?.addEventListener('click', () => grantDialog?.close());
@@ -1322,21 +1331,21 @@ function render(): void {
     }
   }
   followedLine = followKey;
-  const showingPassive = codeTab === 'passive';
-  const viewedItem = character?.passives.items.find((item) => item.name === viewedPassive);
+  const showingEventScript = codeTab === 'eventScript';
+  const viewedItem = character?.eventScripts.items.find((item) => item.name === viewedEventScript);
   if (tabLabel)
-    tabLabel.textContent = showingPassive
+    tabLabel.textContent = showingEventScript
       ? viewedItem
-        ? `Passive · ${viewedItem.label} · press its eye again to return`
+        ? `Event script · ${viewedItem.label} · press its eye again to return`
         : ''
       : (character?.scriptName ?? '');
-  const sourceText = showingPassive
-    ? viewedPassive
-      ? (passiveSources.get(viewedPassive) ?? 'Loading…')
-      : 'Choose a passive script and press View to read its code'
+  const sourceText = showingEventScript
+    ? viewedEventScript
+      ? (eventScriptSources.get(viewedEventScript) ?? 'Loading…')
+      : 'Choose an event script and press View to read its code'
     : character?.source || 'No script running';
-  const sourceKey = showingPassive
-    ? `passive:${viewedPassive}:${sourceText.length}`
+  const sourceKey = showingEventScript
+    ? `eventScript:${viewedEventScript}:${sourceText.length}`
     : `${selected}:${character?.hash}:${sourceText.length}`;
   if (renderedSource !== sourceKey) {
     renderedSource = sourceKey;

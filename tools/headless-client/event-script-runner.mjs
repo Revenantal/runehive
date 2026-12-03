@@ -1,15 +1,15 @@
 import { actionMethods } from './action-gate.mjs';
-import { describeTrigger, loadPassive, triggerKey } from './passive-catalogue.mjs';
+import { describeTrigger, loadEventScript, triggerKey } from './event-script-catalogue.mjs';
 
 const tickMs = 250;
 const maxQueued = 4;
 
 /**
- * Runs equipped passive scripts: the host reads each one's declared trigger against what the
+ * Runs equipped event scripts: the host reads each one's declared trigger against what the
  * character perceives, and only a fired trigger starts its handler. At most `slots` can be
  * equipped and one handler runs at a time.
  */
-export function createPassiveRunner({
+export function createEventScriptRunner({
   player,
   gate,
   catalogue,
@@ -17,7 +17,7 @@ export function createPassiveRunner({
   notify,
   signal,
   slots = 8,
-  load = loadPassive,
+  load = loadEventScript,
   now = Date.now,
   interval = tickMs,
 }) {
@@ -63,16 +63,16 @@ export function createPassiveRunner({
     const next = JSON.stringify(view());
     if (next === lastView) return;
     lastView = next;
-    notify('setPassives', JSON.parse(next));
+    notify('setEventScripts', JSON.parse(next));
   }
-  /** Records one passive event for the monitor. */
+  /** Records one event-script event for the monitor. */
   function record(name, def, level = 'info', details = {}) {
     notify('event', {
       type: 'script',
       source: 'script',
       name,
       level,
-      details: { passive: def.name, ...details },
+      details: { eventScript: def.name, ...details },
     });
   }
   /** Wraps the player so a handler cannot exceed its declared action budget. */
@@ -84,7 +84,7 @@ export function createPassiveRunner({
       if (typeof original !== 'function') continue;
       limited[method] = async (...args) => {
         if (++used > def.maxActions)
-          return { status: 'unknown', reason: 'passive-action-budget', requestSent: false };
+          return { status: 'unknown', reason: 'event-script-action-budget', requestSent: false };
         return original(...args);
       };
     }
@@ -98,7 +98,7 @@ export function createPassiveRunner({
     entry.fires++;
     entry.lastFiredAt = now();
     publish();
-    record('passive-fired', def, 'info', { key: event.key });
+    record('event-script-fired', def, 'info', { key: event.key });
     const controller = new AbortController();
     const forward = () => controller.abort();
     signal.addEventListener('abort', forward, { once: true });
@@ -113,10 +113,11 @@ export function createPassiveRunner({
           return entry.run(budgeted(def), controller.signal, Object.freeze({ ...event }));
         },
       );
-      record('passive-ended', def, 'success', { key: event.key });
+      record('event-script-ended', def, 'success', { key: event.key });
     } catch {
-      if (!controller.signal.aborted) record('passive-failed', def, 'error', { key: event.key });
-      else record('passive-stopped', def, 'warning', { key: event.key });
+      if (!controller.signal.aborted)
+        record('event-script-failed', def, 'error', { key: event.key });
+      else record('event-script-stopped', def, 'warning', { key: event.key });
     } finally {
       clearTimeout(limit);
       signal.removeEventListener('abort', forward);
@@ -212,11 +213,11 @@ export function createPassiveRunner({
   }
   return Object.freeze({
     view,
-    /** Equips one catalogued passive into a free slot. */
+    /** Equips one catalogued event script into a free slot. */
     async equip(name) {
       const def = defs.get(name);
       if (!def) throw new Error('UNKNOWN_PASSIVE');
-      if (equipped.has(name)) throw new Error('PASSIVE_ALREADY_EQUIPPED');
+      if (equipped.has(name)) throw new Error('EVENT_SCRIPT_ALREADY_EQUIPPED');
       if (equipped.size >= slots) throw new Error('NO_FREE_SLOT');
       const taken = triggerKey(def.trigger);
       if ([...equipped.values()].some((entry) => triggerKey(entry.def.trigger) === taken))
@@ -236,10 +237,10 @@ export function createPassiveRunner({
       });
       publish();
     },
-    /** Removes one passive, stopping its handler if it is running. */
+    /** Removes one event script, stopping its handler if it is running. */
     unequip(name) {
       const entry = equipped.get(name);
-      if (!entry) throw new Error('PASSIVE_NOT_EQUIPPED');
+      if (!entry) throw new Error('EVENT_SCRIPT_NOT_EQUIPPED');
       entry.controller?.abort();
       equipped.delete(name);
       publish();

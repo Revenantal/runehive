@@ -68,22 +68,25 @@ test('a send that reports backpressure does not disable the monitor', () => {
   );
 });
 
-test('passive equip commands reach only a registered control and are validated', async () => {
+test('eventScript equip commands reach only a registered control and are validated', async () => {
   const calls = [];
   const monitor = createWorkerMonitor({
     send: (message, callback) => callback(null),
     createMirror: () => ({ transport: {}, subscribe: () => () => {} }),
   });
-  await assert.rejects(monitor.command({ type: 'passive', action: 'equip', name: 'chat/a.mjs' }), {
-    message: 'INVALID_MONITOR_COMMAND',
-  });
-  monitor.setPassiveControl(async (...args) => calls.push(args));
-  await monitor.command({ type: 'passive', action: 'equip', name: 'chat/a.mjs' });
-  await monitor.command({ type: 'passive', action: 'unequip', name: 'chat/a.mjs' });
+  await assert.rejects(
+    monitor.command({ type: 'eventScript', action: 'equip', name: 'chat/a.mjs' }),
+    {
+      message: 'INVALID_MONITOR_COMMAND',
+    },
+  );
+  monitor.setEventScriptControl(async (...args) => calls.push(args));
+  await monitor.command({ type: 'eventScript', action: 'equip', name: 'chat/a.mjs' });
+  await monitor.command({ type: 'eventScript', action: 'unequip', name: 'chat/a.mjs' });
   for (const bad of [
-    { type: 'passive', action: 'delete', name: 'chat/a.mjs' },
-    { type: 'passive', action: 'equip', name: 5 },
-    { type: 'passive', action: 'equip', name: 'x'.repeat(101) },
+    { type: 'eventScript', action: 'delete', name: 'chat/a.mjs' },
+    { type: 'eventScript', action: 'equip', name: 5 },
+    { type: 'eventScript', action: 'equip', name: 'x'.repeat(101) },
   ])
     await assert.rejects(monitor.command(bad), { message: 'INVALID_MONITOR_COMMAND' });
   assert.deepEqual(calls, [

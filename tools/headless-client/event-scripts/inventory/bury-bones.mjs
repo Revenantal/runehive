@@ -1,5 +1,5 @@
 /** Declared data the host reads; the script never evaluates its own trigger. */
-export const passive = {
+export const eventScript = {
   label: 'Bury bones',
   description: 'When bones enter the backpack, bury them.',
   priority: 'normal',

@@ -541,7 +541,7 @@ test('script picker groups category folders and labels their scripts', async () 
   monitor.close();
 });
 
-test('passive scripts list their state and equip through the selected run only', async () => {
+test('event scripts list their state and equip through the selected run only', async () => {
   const monitor = createHeadlessMonitor({ now: () => 1700000000000 });
   const response = new Response();
   const script = new Response();
@@ -569,7 +569,7 @@ test('passive scripts list their state and equip through the selected run only',
     clearTimeout: () => {},
     window: { addEventListener() {}, location: { origin: 'http://localhost' } },
     fetch: async (url, init) => {
-      if (String(url).includes('/passive-source')) {
+      if (String(url).includes('/event-script-source')) {
         fetched.push(url);
         return { ok: true, json: async () => ({ source: '// reply code' }) };
       }
@@ -622,24 +622,24 @@ test('passive scripts list their state and equip through the selected run only',
     suppressed: 0,
     lastFiredAt: null,
   });
-  assert.equal(nodes.get('#passive-controls').hidden, true, 'nothing offered yet');
-  publisher.setPassives({
+  assert.equal(nodes.get('#event-script-controls').hidden, true, 'nothing offered yet');
+  publisher.setEventScripts({
     slots: 1,
     items: [item('chat/reply.mjs', false), item('combat/flee.mjs', false)],
   });
   update();
-  assert.equal(nodes.get('#passive-controls').hidden, false);
-  const list = nodes.get('#passive-list');
+  assert.equal(nodes.get('#event-script-controls').hidden, false);
+  const list = nodes.get('#event-script-list');
   assert.deepEqual(
     list.children.map((row) => row.textContent),
-    ['No equipped passive scripts'],
+    ['No equipped event scripts'],
   );
-  publisher.setPassives({
+  publisher.setEventScripts({
     slots: 1,
     items: [item('chat/reply.mjs', true), item('combat/flee.mjs', false)],
   });
   update();
-  assert.equal(nodes.get('#passive-slots').textContent, '1 of 1 equipped');
+  assert.equal(nodes.get('#event-script-slots').textContent, '1 of 1 equipped');
   assert.equal(list.children.length, 1, 'only equipped scripts are listed');
   const [name, activity, icon, eye] = list.children[0].children;
   assert.equal(activity.textContent, '×3');
@@ -652,21 +652,21 @@ test('passive scripts list their state and equip through the selected run only',
     ['queued', 'Queued'],
     ['running', 'Running'],
   ]) {
-    publisher.setPassives({
+    publisher.setEventScripts({
       slots: 1,
       items: [{ ...item('chat/reply.mjs', true), state }, item('combat/flee.mjs', false)],
     });
     update();
     assert.equal(list.children[0].children[1].textContent, label);
   }
-  publisher.setPassives({
+  publisher.setEventScripts({
     slots: 1,
     items: [item('chat/reply.mjs', true), item('combat/flee.mjs', false)],
   });
   update();
   // The picker is a multi-select grouped by folder, with a checkbox per script.
-  const search = nodes.get('#passive-search');
-  const picker = nodes.get('#passive-picker');
+  const search = nodes.get('#event-script-search');
+  const picker = nodes.get('#event-script-picker');
   assert.equal(picker.hidden, true);
   search.handlers.focus();
   assert.equal(picker.hidden, false);
@@ -689,19 +689,19 @@ test('passive scripts list their state and equip through the selected run only',
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(posts, [
     [
-      '/runs/bot/11111111-1111-4111-8111-111111111111/passives',
+      '/runs/bot/11111111-1111-4111-8111-111111111111/event-scripts',
       { action: 'unequip', name: 'chat/reply.mjs' },
     ],
   ]);
-  // The eye shows that passive script's code in the one code pane; pressing it again goes back.
+  // The eye shows that event script's code in the one code pane; pressing it again goes back.
   assert.equal(nodes.get('#source').textContent, 'idle');
   eye.handlers.click();
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(fetched, [
-    '/runs/bot/11111111-1111-4111-8111-111111111111/passive-source?name=chat%2Freply.mjs',
+    '/runs/bot/11111111-1111-4111-8111-111111111111/event-script-source?name=chat%2Freply.mjs',
   ]);
   assert.equal(nodes.get('#source').textContent, '// reply code');
-  assert.match(nodes.get('#tab-label').textContent, /^Passive · reply\.mjs/);
+  assert.match(nodes.get('#tab-label').textContent, /^Event script · reply\.mjs/);
   list.children[0].children[3].handlers.click();
   assert.equal(nodes.get('#source').textContent, 'idle');
   list.children[0].children[3].handlers.click();

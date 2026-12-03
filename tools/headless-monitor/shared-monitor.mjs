@@ -133,21 +133,23 @@ export async function startSharedMonitor({
       return reply(503, { error: 'grant unavailable' });
     }
   }
-  /** Returns the read-only source of one catalogued passive script, for the viewer's code pane. */
-  function handlePassiveSource(request, response, url, entry) {
+  /** Returns the read-only source of one catalogued event script, for the viewer's code pane. */
+  function handleEventScriptSource(request, response, url, entry) {
     response.setHeader('Cache-Control', 'no-store');
     const name = new URL(url, 'http://monitor.invalid').searchParams.get('name');
     const source =
-      request.method === 'GET' && typeof name === 'string' && entry.passiveChoices.includes(name)
-        ? entry.passiveSources[name]
+      request.method === 'GET' &&
+      typeof name === 'string' &&
+      entry.eventScriptChoices.includes(name)
+        ? entry.eventScriptSources[name]
         : undefined;
     response.writeHead(typeof source === 'string' ? 200 : 404, {
       'Content-Type': 'application/json',
     });
     response.end(JSON.stringify(typeof source === 'string' ? { source } : { error: 'unknown' }));
   }
-  /** Equips or unequips one catalogued passive script for exactly this run. */
-  async function handlePassives(request, response, prefix, entry) {
+  /** Equips or unequips one catalogued event script for exactly this run. */
+  async function handleEventScripts(request, response, prefix, entry) {
     response.setHeader('Cache-Control', 'no-store');
     const reply = (status, body) => {
       response.writeHead(status, { 'Content-Type': 'application/json' });
@@ -168,21 +170,21 @@ export async function startSharedMonitor({
         chunks.push(chunk);
       }
       const message = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      if (routes.get(prefix) !== entry || !entry.passiveControl)
+      if (routes.get(prefix) !== entry || !entry.eventScriptControl)
         return reply(503, { error: 'no session to control' });
       if (
         !message ||
         typeof message !== 'object' ||
         !(
           (message.action === 'equip' || message.action === 'unequip') &&
-          entry.passiveChoices.includes(message.name)
+          entry.eventScriptChoices.includes(message.name)
         )
       )
-        return reply(400, { error: 'unknown action or passive script' });
-      await entry.passiveControl(message.action, message.name);
+        return reply(400, { error: 'unknown action or event script' });
+      await entry.eventScriptControl(message.action, message.name);
       return reply(200, { ok: true });
     } catch {
-      return reply(500, { error: 'the passive scripts did not change' });
+      return reply(500, { error: 'the event scripts did not change' });
     }
   }
   const server = createServer((request, response) => {
@@ -198,10 +200,10 @@ export async function startSharedMonitor({
       }
       if (match[2] === '/dev-grant') {
         void handleGrant(request, response, match[1], entry).catch(() => response.destroy());
-      } else if (match[2] === '/passive-source') {
-        handlePassiveSource(request, response, url, entry);
-      } else if (match[2] === '/passives') {
-        void handlePassives(request, response, match[1], entry).catch(() => response.destroy());
+      } else if (match[2] === '/event-script-source') {
+        handleEventScriptSource(request, response, url, entry);
+      } else if (match[2] === '/event-scripts') {
+        void handleEventScripts(request, response, match[1], entry).catch(() => response.destroy());
       } else if (match[2] === '/script') {
         void handleScript(request, response, match[1], entry).catch(() => response.destroy());
       } else if (entry.resources.accepts(url)) {
@@ -279,9 +281,9 @@ export async function startSharedMonitor({
         control,
         scriptChoices: options.scriptChoices ?? [],
         scriptControl: null,
-        passiveChoices: options.passiveChoices ?? [],
-        passiveSources: options.passiveSources ?? {},
-        passiveControl: null,
+        eventScriptChoices: options.eventScriptChoices ?? [],
+        eventScriptSources: options.eventScriptSources ?? {},
+        eventScriptControl: null,
         grantControl: null,
         devGrantsEnabled: options.devGrantsEnabled === true,
       };
@@ -291,7 +293,7 @@ export async function startSharedMonitor({
         unavailable() {
           control.setForward(null);
           entry.scriptControl = null;
-          entry.passiveControl = null;
+          entry.eventScriptControl = null;
           entry.grantControl = null;
           attachment.unavailable();
         },
@@ -301,8 +303,8 @@ export async function startSharedMonitor({
         setGrantControl(handler) {
           entry.grantControl = typeof handler === 'function' ? handler : null;
         },
-        setPassiveControl(handler) {
-          entry.passiveControl = typeof handler === 'function' ? handler : null;
+        setEventScriptControl(handler) {
+          entry.eventScriptControl = typeof handler === 'function' ? handler : null;
         },
         setScriptControl(handler) {
           entry.scriptControl = typeof handler === 'function' ? handler : null;

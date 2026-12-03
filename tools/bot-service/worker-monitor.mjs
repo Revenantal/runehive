@@ -7,7 +7,7 @@ const updates = new Set([
   'setStep',
   'setScript',
   'setDebug',
-  'setPassives',
+  'setEventScripts',
   'setSession',
   'event',
 ]);
@@ -18,7 +18,7 @@ export function createWorkerMonitor({ send, createMirror = createMirrorTransport
   let active = true;
   let control = null;
   let scriptControl = null;
-  let passiveControl = null;
+  let eventScriptControl = null;
   let grantControl = null;
   let replay;
   let mirror;
@@ -30,7 +30,7 @@ export function createWorkerMonitor({ send, createMirror = createMirrorTransport
     active = false;
     control = null;
     scriptControl = null;
-    passiveControl = null;
+    eventScriptControl = null;
     grantControl = null;
     replay?.close();
     try {
@@ -76,7 +76,7 @@ export function createWorkerMonitor({ send, createMirror = createMirrorTransport
     setStep: (value) => emit({ type: 'monitor-update', method: 'setStep', value }),
     setScript: (value) => emit({ type: 'monitor-update', method: 'setScript', value }),
     setDebug: (value) => emit({ type: 'monitor-update', method: 'setDebug', value }),
-    setPassives: (value) => emit({ type: 'monitor-update', method: 'setPassives', value }),
+    setEventScripts: (value) => emit({ type: 'monitor-update', method: 'setEventScripts', value }),
     setSession: (value) => emit({ type: 'monitor-update', method: 'setSession', value }),
     event: (value) => emit({ type: 'monitor-update', method: 'event', value }),
     /** Shows the bot's own sent message to viewers; a failure only means it is not shown. */
@@ -91,8 +91,8 @@ export function createWorkerMonitor({ send, createMirror = createMirrorTransport
     setControl(writer) {
       control = typeof writer === 'function' ? writer : null;
     },
-    setPassiveControl(writer) {
-      passiveControl = typeof writer === 'function' ? writer : null;
+    setEventScriptControl(writer) {
+      eventScriptControl = typeof writer === 'function' ? writer : null;
     },
     setScriptControl(writer) {
       scriptControl = typeof writer === 'function' ? writer : null;
@@ -140,13 +140,13 @@ export function createWorkerMonitor({ send, createMirror = createMirrorTransport
       )
         return scriptControl(message.action, message.name);
       if (
-        message.type === 'passive' &&
-        passiveControl &&
+        message.type === 'eventScript' &&
+        eventScriptControl &&
         (message.action === 'equip' || message.action === 'unequip') &&
         typeof message.name === 'string' &&
         message.name.length <= 100
       )
-        return passiveControl(message.action, message.name);
+        return eventScriptControl(message.action, message.name);
       if (
         message.type === 'grant' &&
         grantControl &&
@@ -166,7 +166,7 @@ export function createWorkerMonitor({ send, createMirror = createMirrorTransport
       replay?.close();
       control = null;
       scriptControl = null;
-      passiveControl = null;
+      eventScriptControl = null;
       grantControl = null;
     },
   };

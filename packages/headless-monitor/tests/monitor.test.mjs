@@ -455,7 +455,7 @@ test('debug snapshots are opt-in, bounded and cleared when the script changes', 
   monitor.close();
 });
 
-test('passive scripts are validated, bounded and shown per character', async () => {
+test('event scripts are validated, bounded and shown per character', async () => {
   const monitor = create();
   const viewer = request(monitor, '/events');
   const first = start(monitor, character('one'));
@@ -472,15 +472,15 @@ test('passive scripts are validated, bounded and shown per character', async () 
     suppressed: 1,
     lastFiredAt: 5,
   };
-  assert.deepEqual(frame(viewer).characters[0].passives, { slots: 0, items: [] });
-  second.publisher.setPassives({ slots: 8, items: [item] });
+  assert.deepEqual(frame(viewer).characters[0].eventScripts, { slots: 0, items: [] });
+  second.publisher.setEventScripts({ slots: 8, items: [item] });
   const characters = frame(viewer).characters;
   assert.deepEqual(
-    characters[0].passives,
+    characters[0].eventScripts,
     { slots: 0, items: [] },
     'another character is untouched',
   );
-  assert.deepEqual(characters[1].passives, { slots: 8, items: [item] });
+  assert.deepEqual(characters[1].eventScripts, { slots: 8, items: [item] });
   for (const bad of [
     { slots: 99, items: [] },
     { slots: 8, items: [{ ...item, priority: 'urgent' }] },
@@ -488,7 +488,9 @@ test('passive scripts are validated, bounded and shown per character', async () 
     { slots: 8, items: [{ ...item, fires: -1 }] },
     { slots: 8, items: Array.from({ length: 33 }, () => item) },
   ])
-    assert.throws(() => second.publisher.setPassives(bad), { message: 'INVALID_MONITOR_PASSIVES' });
+    assert.throws(() => second.publisher.setEventScripts(bad), {
+      message: 'INVALID_MONITOR_EVENT_SCRIPTS',
+    });
   first.finish();
   second.finish();
   await Promise.all([first.task, second.task]);

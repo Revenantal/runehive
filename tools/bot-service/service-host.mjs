@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createBotManager } from './bot-manager.mjs';
 import { startControlServer } from './control-server.mjs';
 import { scriptNames } from '../headless-client/script-catalogue.mjs';
-import { passiveNames } from '../headless-client/passive-catalogue.mjs';
+import { eventScriptNames } from '../headless-client/event-script-catalogue.mjs';
 
 const safeErrors = new Set([
   'UNSUPPORTED_ACCOUNT_NAME',
@@ -35,7 +35,7 @@ export async function startBotServiceHost({
   let monitor;
   let monitorUnavailable = false;
   let source;
-  const passiveSources = {};
+  const eventScriptSources = {};
   let manager = suppliedManager;
   const runs = new Map();
   /** Disables a failed monitor without stopping any ordinary-player worker. */
@@ -56,9 +56,9 @@ export async function startBotServiceHost({
         new URL('../headless-client/scripts/general/idle.mjs', import.meta.url),
         'utf8',
       );
-      for (const name of passiveNames)
-        passiveSources[name] = await readFile(
-          new URL(`../headless-client/passives/${name}`, import.meta.url),
+      for (const name of eventScriptNames)
+        eventScriptSources[name] = await readFile(
+          new URL(`../headless-client/event-scripts/${name}`, import.meta.url),
           'utf8',
         );
       monitor = await startSharedMonitor({
@@ -127,8 +127,8 @@ export async function startBotServiceHost({
       label: request.name,
       script: { name: 'general/idle.mjs', source },
       scriptChoices: scriptNames,
-      passiveChoices: passiveNames,
-      passiveSources,
+      eventScriptChoices: eventScriptNames,
+      eventScriptSources,
       devGrantsEnabled: devGrants,
     });
     if (monitor !== currentMonitor) {
@@ -146,8 +146,8 @@ export async function startBotServiceHost({
       attachment.setGrantControl((item, count) =>
         manager.monitorCommand(request.name, run, { type: 'grant', item, count }),
       );
-    attachment.setPassiveControl((action, name) =>
-      manager.monitorCommand(request.name, run, { type: 'passive', action, name }),
+    attachment.setEventScriptControl((action, name) =>
+      manager.monitorCommand(request.name, run, { type: 'eventScript', action, name }),
     );
     attachment.setScriptControl((action, name) =>
       manager.monitorCommand(request.name, run, { type: 'script', action, name }),

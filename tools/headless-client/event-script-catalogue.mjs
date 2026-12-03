@@ -1,11 +1,11 @@
-/** The only passive scripts that can be equipped; each exports `passive` metadata and `run`. */
-export const passiveNames = Object.freeze([
+/** The only event scripts that can be equipped; each exports `eventScript` metadata and `run`. */
+export const eventScriptNames = Object.freeze([
   'chat/reply-when-named.mjs',
   'inventory/bury-bones.mjs',
 ]);
 
-/** How many passive scripts one bot can have equipped at once. */
-export const passiveSlots = 8;
+/** How many event scripts one bot can have equipped at once. */
+export const eventScriptSlots = 8;
 
 /** Trigger kinds the host can evaluate. A script declares one as data and never evaluates it. */
 export const triggerKinds = Object.freeze(['public-chat-message', 'inventory']);
@@ -22,7 +22,7 @@ function checkTrigger(trigger) {
 }
 
 /**
- * What a trigger watches. Only one equipped passive may watch each target, so two handlers can
+ * What a trigger watches. Only one equipped event script may watch each target, so two handlers can
  * never fight over the same event.
  */
 export function triggerKey(trigger) {
@@ -40,7 +40,7 @@ export function describeTrigger(trigger) {
 const priorities = new Set(['normal', 'emergency']);
 
 /** Checks a script's declared metadata and returns a frozen, bounded copy. */
-export function validatePassive(name, meta) {
+export function validateEventScript(name, meta) {
   const bounded = (value, min, max, fallback) =>
     value === undefined
       ? fallback
@@ -72,16 +72,17 @@ export function validatePassive(name, meta) {
   });
 }
 
-/** Loads one passive script's code, source and validated metadata, or refuses an unknown name. */
-export async function loadPassive(name) {
-  if (typeof name !== 'string' || !passiveNames.includes(name)) throw new Error('UNKNOWN_PASSIVE');
-  const url = new URL(`./passives/${name}`, import.meta.url);
+/** Loads one event script's code, source and validated metadata, or refuses an unknown name. */
+export async function loadEventScript(name) {
+  if (typeof name !== 'string' || !eventScriptNames.includes(name))
+    throw new Error('UNKNOWN_PASSIVE');
+  const url = new URL(`./event-scripts/${name}`, import.meta.url);
   const module = await import(url.href);
   if (typeof module.run !== 'function') throw new Error('INVALID_PASSIVE');
-  return { ...validatePassive(name, module.passive), run: module.run };
+  return { ...validateEventScript(name, module.eventScript), run: module.run };
 }
 
-/** Loads every catalogued passive's metadata. */
-export async function loadPassiveCatalogue() {
-  return Promise.all(passiveNames.map((name) => loadPassive(name)));
+/** Loads every catalogued event script's metadata. */
+export async function loadEventScriptCatalogue() {
+  return Promise.all(eventScriptNames.map((name) => loadEventScript(name)));
 }

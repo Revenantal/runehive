@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createActionGate } from '../../tools/headless-client/action-gate.mjs';
-import { createPassiveRunner } from '../../tools/headless-client/passive-runner.mjs';
+import { createEventScriptRunner } from '../../tools/headless-client/event-script-runner.mjs';
 import {
-  loadPassiveCatalogue,
-  passiveNames,
-  passiveSlots,
-  validatePassive,
-} from '../../tools/headless-client/passive-catalogue.mjs';
+  loadEventScriptCatalogue,
+  eventScriptNames,
+  eventScriptSlots,
+  validateEventScript,
+} from '../../tools/headless-client/event-script-catalogue.mjs';
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -40,8 +40,8 @@ async function setup(options = {}) {
   const published = [];
   let clock = 1000000;
   const controller = new AbortController();
-  const catalogue = options.catalogue ?? (await loadPassiveCatalogue());
-  const runner = createPassiveRunner({
+  const catalogue = options.catalogue ?? (await loadEventScriptCatalogue());
+  const runner = createEventScriptRunner({
     player: f.player,
     gate,
     catalogue,
@@ -65,11 +65,11 @@ async function setup(options = {}) {
 }
 
 test('the catalogue validates declared metadata and bounds it', async () => {
-  assert.equal(passiveSlots, 8);
-  const all = await loadPassiveCatalogue();
+  assert.equal(eventScriptSlots, 8);
+  const all = await loadEventScriptCatalogue();
   assert.deepEqual(
     all.map((item) => item.name),
-    [...passiveNames],
+    [...eventScriptNames],
   );
   const base = {
     label: 'x',
@@ -77,11 +77,11 @@ test('the catalogue validates declared metadata and bounds it', async () => {
     priority: 'normal',
     trigger: { kind: 'public-chat-message' },
   };
-  assert.equal(validatePassive('a', base).maxActions, 10);
+  assert.equal(validateEventScript('a', base).maxActions, 10);
   const item = { ...base, trigger: { kind: 'inventory', item: 'Bones' } };
-  assert.deepEqual(validatePassive('a', item).trigger, { kind: 'inventory', item: 'Bones' });
+  assert.deepEqual(validateEventScript('a', item).trigger, { kind: 'inventory', item: 'Bones' });
   for (const bad of [{ kind: 'inventory' }, { kind: 'inventory', item: '<b>' }])
-    assert.throws(() => validatePassive('a', { ...base, trigger: bad }), {
+    assert.throws(() => validateEventScript('a', { ...base, trigger: bad }), {
       message: 'INVALID_PASSIVE',
     });
   for (const bad of [
@@ -91,7 +91,7 @@ test('the catalogue validates declared metadata and bounds it', async () => {
     { ...base, label: '' },
     undefined,
   ])
-    assert.throws(() => validatePassive('a', bad), { message: 'INVALID_PASSIVE' });
+    assert.throws(() => validateEventScript('a', bad), { message: 'INVALID_PASSIVE' });
 });
 
 test('naming the character fires the reply, ignoring old and own lines', async (t) => {
@@ -134,11 +134,11 @@ test('eight slots at most, unknown and duplicate equips are refused, unequip fre
   const f = await setup({ catalogue, load: async () => ({ run: async () => {} }) });
   for (let i = 0; i < 8; i++) await f.runner.equip(`chat/p${i}.mjs`);
   await assert.rejects(f.runner.equip('chat/p8.mjs'), { message: 'NO_FREE_SLOT' });
-  await assert.rejects(f.runner.equip('chat/p0.mjs'), { message: 'PASSIVE_ALREADY_EQUIPPED' });
+  await assert.rejects(f.runner.equip('chat/p0.mjs'), { message: 'EVENT_SCRIPT_ALREADY_EQUIPPED' });
   await assert.rejects(f.runner.equip('chat/missing.mjs'), { message: 'UNKNOWN_PASSIVE' });
   f.runner.unequip('chat/p0.mjs');
   await f.runner.equip('chat/p8.mjs');
-  assert.throws(() => f.runner.unequip('chat/p0.mjs'), { message: 'PASSIVE_NOT_EQUIPPED' });
+  assert.throws(() => f.runner.unequip('chat/p0.mjs'), { message: 'EVENT_SCRIPT_NOT_EQUIPPED' });
   assert.equal(f.runner.view().items.filter((item) => item.equipped).length, 8);
 });
 
@@ -167,7 +167,7 @@ test('a handler is limited to its action budget and its run time', async (t) => 
       run: async (player, signal) => {
         const results = [];
         for (let i = 0; i < 5; i++) results.push(await player.say(`m${i}`, signal));
-        assert.equal(results[2].reason, 'passive-action-budget');
+        assert.equal(results[2].reason, 'event-script-action-budget');
       },
     }),
   });
@@ -178,7 +178,7 @@ test('a handler is limited to its action budget and its run time', async (t) => 
   f.runner.tick();
   await sleep(60);
   assert.deepEqual(calls, ['m0', 'm1']);
-  assert.ok(f.names().includes('passive-ended'));
+  assert.ok(f.names().includes('event-script-ended'));
 });
 
 test('a normal handler waits for the active action; an emergency preempts it', async () => {
@@ -231,7 +231,7 @@ test('a normal handler waits for the active action; an emergency preempts it', a
   assert.deepEqual(order, ['handler-start', 'handler-end', 'active-say']);
 });
 
-test('only one equipped passive may watch the same trigger target', async () => {
+test('only one equipped eventScript may watch the same trigger target', async () => {
   const mk = (name, trigger) => ({
     name,
     label: name,
@@ -305,7 +305,7 @@ test('a gained item fires its handler once, after a baseline, and not for items 
   assert.deepEqual(handled.at(-1), { item: 'Bones', delta: -2 }, 'losses are delivered too');
 });
 
-test('normal passive never overlaps an action that misses the settle deadline', async () => {
+test('normal eventScript never overlaps an action that misses the settle deadline', async () => {
   const gate = createActionGate({ settleMs: 20 });
   let release;
   const player = gate.wrapActive({

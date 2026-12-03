@@ -138,7 +138,7 @@ main:has(.debug-variables:not([hidden])) {
   min-width: 0;
 }
 .script,
-.passive-panel {
+.event-script-panel {
   display: flex;
   flex-direction: column;
   height: 503px;
@@ -842,7 +842,7 @@ pre {
       'events';
   }
   .script,
-  .passive-panel {
+  .event-script-panel {
     height: 420px;
   }
 }
@@ -884,17 +884,17 @@ pre {
   background: #111111;
   color: #666666;
 }
-.passive-panel .section-head {
+.event-script-panel .section-head {
   margin-bottom: 10px;
 }
-.passive-controls {
+.event-script-controls {
   flex-wrap: wrap;
 }
-.passive-panel .combo.dropdown {
+.event-script-panel .combo.dropdown {
   min-width: 0;
   flex-basis: 100%;
 }
-.passive-slots {
+.event-script-slots {
   color: #8a8a8a;
   font-size: 0.72rem;
 }
@@ -956,8 +956,8 @@ pre {
 .combo-option.checked {
   color: #7ee08f;
 }
-/* Equipped passive scripts: name, a priority icon with a tooltip, and an eye to read the code. */
-.passive-list {
+/* Equipped event scripts: name, a priority icon with a tooltip, and an eye to read the code. */
+.event-script-list {
   list-style: none;
   margin: 0 0 8px;
   padding: 4px 8px;
@@ -965,30 +965,30 @@ pre {
   border-radius: 3px;
   background: #141414;
 }
-.passive-list[hidden] {
+.event-script-list[hidden] {
   display: none;
 }
-.passive {
+.event-script {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 3px 0;
   font-size: 0.8rem;
 }
-.passive.viewed {
+.event-script.viewed {
   background: #1b2736;
 }
-.passive[data-state='running'] .passive-name {
+.event-script[data-state='running'] .event-script-name {
   color: #ffd166;
 }
-.passive-name {
+.event-script-name {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.passive-icon {
+.event-script-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -998,8 +998,8 @@ pre {
   cursor: help;
   font-size: 0;
 }
-.passive-icon::before,
-.passive-eye::before {
+.event-script-icon::before,
+.event-script-eye::before {
   content: '';
   display: block;
   width: 18px;
@@ -1007,11 +1007,11 @@ pre {
   background-color: #eeeeee;
   mask: url('/icons/timer.svg') center / contain no-repeat;
 }
-.passive-icon.emergency::before {
+.event-script-icon.emergency::before {
   background-color: #ffbd96;
   mask-image: url('/icons/zap.svg');
 }
-.passive-eye {
+.event-script-eye {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1025,30 +1025,30 @@ pre {
   font-size: 0;
   cursor: pointer;
 }
-.passive-eye::before {
+.event-script-eye::before {
   background-color: #ffffff;
   mask-image: url('/icons/eye.svg');
 }
-.passive-activity {
+.event-script-activity {
   color: #d7d7d7;
   font-size: 0.7rem;
   white-space: nowrap;
 }
-.passive[data-state='running'] .passive-activity {
+.event-script[data-state='running'] .event-script-activity {
   color: #ffe39b;
 }
-.passive[data-state='queued'] .passive-activity {
+.event-script[data-state='queued'] .event-script-activity {
   color: #9ecbff;
 }
-.passive-eye:hover,
-.passive-eye:focus-visible {
+.event-script-eye:hover,
+.event-script-eye:focus-visible {
   border-color: #ffffff;
   background-color: #303030;
 }
-.passive.viewed .passive-eye {
+.event-script.viewed .event-script-eye {
   border-color: #6aa7ff;
 }
-.passive-none {
+.event-script-none {
   color: #8a8a8a;
   font-size: 0.78rem;
 }

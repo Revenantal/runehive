@@ -1,5 +1,5 @@
 /** Declared data the host reads; the script never evaluates its own trigger. */
-export const passive = {
+export const eventScript = {
   label: 'Reply when named',
   description:
     "When another player says this character's name in public chat, answer with a generic greeting.",

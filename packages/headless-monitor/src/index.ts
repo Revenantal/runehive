@@ -80,11 +80,11 @@ export type MonitorCharacter = Readonly<{
     /** Script names a person may choose from; empty when the host offers no choice. */
     choices: readonly string[];
   }>;
-  passives: MonitorPassives;
+  eventScripts: MonitorEventScripts;
   events: readonly MonitorEvent[];
 }>;
-/** One passive script the host offers, and whether this character has it equipped. */
-export type MonitorPassive = Readonly<{
+/** One event script the host offers, and whether this character has it equipped. */
+export type MonitorEventScript = Readonly<{
   name: string;
   label: string;
   description: string;
@@ -97,8 +97,8 @@ export type MonitorPassive = Readonly<{
   suppressed: number;
   lastFiredAt: number | null;
 }>;
-/** The passive scripts on offer and how many may be equipped at once. */
-export type MonitorPassives = Readonly<{ slots: number; items: readonly MonitorPassive[] }>;
+/** The event scripts on offer and how many may be equipped at once. */
+export type MonitorEventScripts = Readonly<{ slots: number; items: readonly MonitorEventScript[] }>;
 /** Coalesced debugging observations, not proof of a currently executing line. */
 export type MonitorDebug = Readonly<{
   enabled: boolean;
@@ -124,8 +124,8 @@ export type CharacterPublisher = Readonly<{
   setDebug: (
     value: Readonly<{ status: 'active' | 'unavailable'; line: number | null; variables: string }>,
   ) => void;
-  /** Shows the passive scripts on offer and which are equipped. */
-  setPassives: (value: MonitorPassives) => void;
+  /** Shows the event scripts on offer and which are equipped. */
+  setEventScripts: (value: MonitorEventScripts) => void;
   event: (input: MonitorEventInput) => void;
   record: (text: string, level?: MonitorEventLevel) => void;
 }>;
@@ -261,7 +261,7 @@ type RunState = {
   devGrantsEnabled: boolean;
   devGrantUsed: boolean;
   debug: MonitorDebug;
-  passives: MonitorPassives;
+  eventScripts: MonitorEventScripts;
 };
 /** What a viewer has already received, so only changes are sent. */
 type Listener = {
@@ -271,13 +271,13 @@ type Listener = {
   sequences: Map<string, number>;
 };
 
-const passiveStates = new Set(['unequipped', 'idle', 'queued', 'running']);
-/** Copies a passives view so consumers cannot change host state. */
-function copyPassives(value: MonitorPassives): MonitorPassives {
+const eventScriptStates = new Set(['unequipped', 'idle', 'queued', 'running']);
+/** Copies an event scripts view so consumers cannot change host state. */
+function copyEventScripts(value: MonitorEventScripts): MonitorEventScripts {
   return { slots: value.slots, items: value.items.map((item) => ({ ...item })) };
 }
-/** Validates and bounds a host-supplied passives view. */
-function checkPassives(value: MonitorPassives): MonitorPassives {
+/** Validates and bounds a host-supplied eventScripts view. */
+function checkEventScripts(value: MonitorEventScripts): MonitorEventScripts {
   const count = (input: unknown): input is number =>
     Number.isSafeInteger(input) && (input as number) >= 0 && (input as number) <= 1e12;
   if (
@@ -288,19 +288,19 @@ function checkPassives(value: MonitorPassives): MonitorPassives {
     !Array.isArray(value.items) ||
     value.items.length > 32
   )
-    throw new Error('INVALID_MONITOR_PASSIVES');
+    throw new Error('INVALID_MONITOR_EVENT_SCRIPTS');
   const items = value.items.map((item) => {
     if (
       !item ||
       (item.priority !== 'normal' && item.priority !== 'emergency') ||
       typeof item.when !== 'string' ||
       typeof item.equipped !== 'boolean' ||
-      !passiveStates.has(item.state) ||
+      !eventScriptStates.has(item.state) ||
       !count(item.fires) ||
       !count(item.suppressed) ||
       (item.lastFiredAt !== null && !count(item.lastFiredAt))
     )
-      throw new Error('INVALID_MONITOR_PASSIVES');
+      throw new Error('INVALID_MONITOR_EVENT_SCRIPTS');
     return {
       name: bounded(item.name, 200),
       label: bounded(item.label, 60),
@@ -358,7 +358,7 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
         step: state.step,
         choices: [...state.choices],
       },
-      passives: copyPassives(state.passives),
+      eventScripts: copyEventScripts(state.eventScripts),
       events: state.events.map((event) => ({ ...event, details: { ...event.details } })),
     };
   }
@@ -447,7 +447,7 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
         devGrantUsed: state.devGrantUsed,
         debug: state.debug,
         script,
-        passives: state.passives,
+        eventScripts: state.eventScripts,
       };
     });
     let ok = write(response, {
@@ -605,7 +605,7 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
       nextSequence: 1,
       devGrantsEnabled: character.devGrantsEnabled === true,
       devGrantUsed: false,
-      passives: { slots: 0, items: [] },
+      eventScripts: { slots: 0, items: [] },
       debug: {
         enabled: character.debugEnabled === true,
         status: character.debugEnabled ? 'idle' : 'off',
@@ -680,9 +680,9 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
         };
         publish();
       },
-      setPassives(value: MonitorPassives) {
+      setEventScripts(value: MonitorEventScripts) {
         requireActive();
-        state.passives = checkPassives(value);
+        state.eventScripts = checkEventScripts(value);
         publish();
       },
       setDebug(value) {
