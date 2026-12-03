@@ -52,6 +52,7 @@ process.on('message', async (input) => {
       input.type !== 'start' ||
       typeof input.monitor !== 'boolean' ||
       typeof input.debug !== 'boolean' ||
+      typeof input.recovery !== 'boolean' ||
       (input.debug && !input.monitor) ||
       (input.dev !== null &&
         input.dev !== undefined &&
@@ -64,7 +65,12 @@ process.on('message', async (input) => {
     request = parseControlRequest(input.request);
     monitorEnabled = input.monitor;
     debugEnabled = input.debug;
-    if (request.command !== 'bot-start') throw new Error('INVALID_WORKER_REQUEST');
+    if (
+      (input.recovery && request.command !== 'bot-recover') ||
+      (!input.recovery && request.command !== 'bot-start') ||
+      (input.recovery && (!input.monitor || input.debug || dev))
+    )
+      throw new Error('INVALID_WORKER_REQUEST');
   } catch {
     report({ type: 'failed' });
     process.disconnect();
@@ -79,6 +85,7 @@ process.on('message', async (input) => {
     await runFormalClient({
       monitorEnabled,
       debugEnabled,
+      recovery: input.recovery,
       devGrants: Boolean(dev),
       env: {
         ...process.env,
@@ -95,6 +102,10 @@ process.on('message', async (input) => {
             .digest()
             .readUInt32BE() & 0x7fffffff,
         onConnected: () => report({ type: 'connected' }),
+        onAction: () => {
+          if (!process.connected) throw new Error('SUPERVISOR_UNAVAILABLE');
+          report({ type: 'action-attempted' });
+        },
         onLogout: (status) => report({ type: 'logout', status }),
       },
     });

@@ -11,10 +11,11 @@ export function parseControlRequest(value) {
     if (keys.join(',') !== 'command,version') throw new Error('INVALID_CONTROL_REQUEST');
     return { version: 1, command: value.command };
   }
-  if (value.command !== 'bot-start' && value.command !== 'bot-stop')
+  if (!['bot-start', 'bot-recover', 'bot-stop', 'bot-acknowledge'].includes(value.command))
     throw new Error('INVALID_CONTROL_REQUEST');
-  const expected =
-    value.command === 'bot-start' ? 'command,name,password,version' : 'command,name,version';
+  const expected = ['bot-start', 'bot-recover'].includes(value.command)
+    ? 'command,name,password,version'
+    : 'command,name,version';
   if (keys.join(',') !== expected) throw new Error('INVALID_CONTROL_REQUEST');
   if (
     typeof value.name !== 'string' ||
@@ -23,7 +24,8 @@ export function parseControlRequest(value) {
     value.name.length === 0
   )
     throw new Error('INVALID_CONTROL_REQUEST');
-  if (value.command === 'bot-stop') return { version: 1, command: value.command, name: value.name };
+  if (!['bot-start', 'bot-recover'].includes(value.command))
+    return { version: 1, command: value.command, name: value.name };
   if (typeof value.password !== 'string' || !/^[\x20-\x7e]{1,20}$/.test(value.password))
     throw new Error('INVALID_CONTROL_REQUEST');
   return { version: 1, command: value.command, name: value.name, password: value.password };

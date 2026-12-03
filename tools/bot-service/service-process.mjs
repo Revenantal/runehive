@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { startBotServiceHost } from './service-host.mjs';
 
 let host;
@@ -7,6 +8,8 @@ process.once('message', async (message) => {
     started ||
     !message ||
     typeof message.stateDirectory !== 'string' ||
+    typeof message.root !== 'string' ||
+    !path.isAbsolute(message.root) ||
     typeof message.monitor !== 'boolean' ||
     typeof message.debug !== 'boolean' ||
     (message.debug && !message.monitor) ||
@@ -26,6 +29,7 @@ process.once('message', async (message) => {
       throw new Error('INVALID_MONITOR_PORT');
     host = await startBotServiceHost({
       stateDirectory: message.stateDirectory,
+      recoveryDirectory: path.join(message.root, '.runehive', 'recovery'),
       monitorEnabled: message.monitor,
       debugEnabled: message.debug,
       devGrants: message.devGrants,

@@ -8,7 +8,7 @@ import { createWorldObserver } from './world-observer.mjs';
 import { createInventoryLabels, loadClientDefinitions } from './inventory-labels.mjs';
 import { loadSampleScript, scriptNames } from './script-catalogue.mjs';
 import { createScriptRunner } from './script-runner.mjs';
-import { createActionGate } from './action-gate.mjs';
+import { actionMethods, createActionGate } from './action-gate.mjs';
 import { createEventScriptRunner } from './event-script-runner.mjs';
 import {
   loadEventScriptCatalogue,
@@ -22,17 +22,20 @@ export async function runFormalClient({
   monitorEnabled = false,
   debugEnabled = false,
   devGrants = false,
+  recovery = false,
   script = 'general/idle.mjs',
   env = process.env,
   services = {},
 } = {}) {
   if (debugEnabled && !monitorEnabled) throw new Error('DEBUG_REQUIRES_MONITOR');
+  if (recovery && (!monitorEnabled || debugEnabled || devGrants))
+    throw new Error('INVALID_RECOVERY_MODE');
   const fetcher = services.fetcher ?? fetch;
   const connect = services.connect ?? net.createConnection;
   const makeTransport = services.makeTransport ?? createHostTransport;
   const openSession = services.openSession ?? openHostSession;
   const scriptFile = script;
-  const sealedSetting = env.RUNEHIVE_SEALED_SAMPLES || '0';
+  const sealedSetting = recovery ? '0' : env.RUNEHIVE_SEALED_SAMPLES || '0';
   if (!['0', '1'].includes(sealedSetting)) throw new Error('INVALID_SEALED_SAMPLES_SETTING');
   const sealedSamples = sealedSetting === '1';
   let sealedLoader;
@@ -175,11 +178,22 @@ export async function runFormalClient({
             console.error('Bot lifecycle observer failed; session continues.');
           }
           notify('connected');
+          const recoveryDeadline = recovery
+            ? AbortSignal.timeout(services.recoveryWindowMs ?? 60000)
+            : null;
           // Viewers of the monitor act through this same session; the host validates their input.
-          notify('setControl', (packets) =>
-            session.sendHumanInput(packets, AbortSignal.timeout(2000)),
-          );
-          if (capable) await prepareWalking(session, stop.signal, notify);
+          if (!recovery)
+            notify('setControl', (packets) => {
+              if (stop.signal.aborted) throw new Error('SESSION_STOPPING');
+              services.onAction?.();
+              return session.sendHumanInput(packets, AbortSignal.timeout(2000));
+            });
+          if (capable)
+            await prepareWalking(
+              session,
+              recoveryDeadline ? AbortSignal.any([stop.signal, recoveryDeadline]) : stop.signal,
+              notify,
+            );
           keepalive = setInterval(() => {
             void session.keepAlive(AbortSignal.timeout(2000)).catch(() => {
               if (!running) return;
@@ -271,129 +285,148 @@ export async function runFormalClient({
               world.observe();
             }, 250);
           }
-          const delayMs = Number(env.RUNEHIVE_SCRIPT_START_DELAY_MS || 0);
-          if (Number.isInteger(delayMs) && delayMs > 0 && delayMs <= 300000) {
-            notify('setStep', `Waiting ${Math.round(delayMs / 1000)}s so the view can be opened`);
-            await new Promise((resolve) => {
-              const timer = setTimeout(resolve, delayMs);
-              stop.signal.addEventListener('abort', () => (clearTimeout(timer), resolve()), {
-                once: true,
+          if (recovery) {
+            notify(
+              'setStep',
+              'Read-only recovery: observe fresh state; previous actions remain unknown',
+            );
+            const until = AbortSignal.any([stop.signal, recoveryDeadline]);
+            if (!until.aborted)
+              await new Promise((resolve) =>
+                until.addEventListener('abort', resolve, { once: true }),
+              );
+          } else {
+            const delayMs = Number(env.RUNEHIVE_SCRIPT_START_DELAY_MS || 0);
+            if (Number.isInteger(delayMs) && delayMs > 0 && delayMs <= 300000) {
+              notify('setStep', `Waiting ${Math.round(delayMs / 1000)}s so the view can be opened`);
+              await new Promise((resolve) => {
+                const timer = setTimeout(resolve, delayMs);
+                stop.signal.addEventListener('abort', () => (clearTimeout(timer), resolve()), {
+                  once: true,
+                });
               });
-            });
-          }
-          const monitored = monitor ? monitorPlayer(session.player, notify) : session.player;
-          const observedPlayer = labelledPlayer(monitored, labels);
-          let grantBusy = false;
-          /** Runs one dev grant at a time and never attributes observed inventory to the request. */
-          async function grant(source, item, count) {
-            if (
-              !devGrants ||
-              grantBusy ||
-              stop.signal.aborted ||
-              typeof item !== 'string' ||
-              !/^[a-z0-9_]{1,80}$/.test(item) ||
-              !Number.isSafeInteger(count) ||
-              count < 1 ||
-              count > 2147483647
-            )
-              throw new Error('DEV_GRANT_UNAVAILABLE');
-            grantBusy = true;
-            notify('markDevGrant');
-            notify('event', {
-              type: 'script',
-              source,
-              name: 'dev-grant',
-              level: 'warning',
-              details: { item, count, status: 'attempted', cleanEvidence: false },
-            });
-            try {
-              const result = await (services.sendDevGrant ?? sendDevGrant)({
-                host: gameHost,
-                account: devAccount,
-                password: devPassword,
-                target: account,
-                item,
-                count,
-                checksums,
-                signal: AbortSignal.any([stop.signal, AbortSignal.timeout(15000)]),
-              });
+            }
+            const monitored = monitor ? monitorPlayer(session.player, notify) : session.player;
+            const observedPlayer = labelledPlayer(monitored, labels);
+            let grantBusy = false;
+            /** Runs one dev grant at a time and never attributes observed inventory to the request. */
+            async function grant(source, item, count) {
+              if (
+                !devGrants ||
+                grantBusy ||
+                stop.signal.aborted ||
+                typeof item !== 'string' ||
+                !/^[a-z0-9_]{1,80}$/.test(item) ||
+                !Number.isSafeInteger(count) ||
+                count < 1 ||
+                count > 2147483647
+              )
+                throw new Error('DEV_GRANT_UNAVAILABLE');
+              services.onAction?.();
+              grantBusy = true;
+              notify('markDevGrant');
               notify('event', {
                 type: 'script',
                 source,
-                name: 'dev-grant-outcome',
+                name: 'dev-grant',
                 level: 'warning',
-                details: {
+                details: { item, count, status: 'attempted', cleanEvidence: false },
+              });
+              try {
+                const result = await (services.sendDevGrant ?? sendDevGrant)({
+                  host: gameHost,
+                  account: devAccount,
+                  password: devPassword,
+                  target: account,
                   item,
                   count,
-                  status: result.status,
-                  ...(result.stage ? { stage: result.stage } : {}),
-                },
-              });
-              return result;
-            } finally {
-              grantBusy = false;
+                  checksums,
+                  signal: AbortSignal.any([stop.signal, AbortSignal.timeout(15000)]),
+                });
+                notify('event', {
+                  type: 'script',
+                  source,
+                  name: 'dev-grant-outcome',
+                  level: 'warning',
+                  details: {
+                    item,
+                    count,
+                    status: result.status,
+                    ...(result.stage ? { stage: result.stage } : {}),
+                  },
+                });
+                return result;
+              } finally {
+                grantBusy = false;
+              }
             }
-          }
-          const player = devGrants
-            ? Object.freeze({
-                ...observedPlayer,
-                devGive: (item, count) => grant('script', item, count),
-              })
-            : observedPlayer;
-          if (devGrants) notify('setGrantControl', (item, count) => grant('viewer', item, count));
-          // Event scripts react to declared triggers; the gate keeps their actions and the
-          // active script's from overlapping on the one session.
-          const gate = createActionGate();
-          let eventScripts = null;
-          try {
-            eventScripts = createEventScriptRunner({
-              player,
-              gate,
-              catalogue: await loadEventScriptCatalogue(),
-              selfName: account.replaceAll('_', ' '),
+            const player = { ...observedPlayer };
+            for (const name of actionMethods) {
+              if (typeof player[name] !== 'function') continue;
+              const original = player[name];
+              player[name] = (...args) => {
+                if (stop.signal.aborted) throw new Error('SESSION_STOPPING');
+                services.onAction?.();
+                return original(...args);
+              };
+            }
+            if (devGrants) player.devGive = (item, count) => grant('script', item, count);
+            Object.freeze(player);
+            if (devGrants) notify('setGrantControl', (item, count) => grant('viewer', item, count));
+            // Event scripts react to declared triggers; the gate keeps their actions and the
+            // active script's from overlapping on the one session.
+            const gate = createActionGate();
+            let eventScripts = null;
+            try {
+              eventScripts = createEventScriptRunner({
+                player,
+                gate,
+                catalogue: await loadEventScriptCatalogue(),
+                selfName: account.replaceAll('_', ' '),
+                notify,
+                signal: stop.signal,
+                slots: eventScriptSlots,
+                load: loadEventScript,
+              });
+              eventScripts.start();
+              notify('setEventScriptControl', async (action, name) => {
+                if (action === 'equip') await eventScripts.equip(name);
+                else if (action === 'unequip') eventScripts.unequip(name);
+                else throw new Error('INVALID_EVENT_SCRIPT_ACTION');
+              });
+            } catch {
+              console.error('Event scripts unavailable; bot continues.');
+            }
+            const runner = createScriptRunner({
+              player: gate.wrapActive(player),
+              load: loadScript,
               notify,
               signal: stop.signal,
-              slots: eventScriptSlots,
-              load: loadEventScript,
+              debug: debugEnabled
+                ? sealedSamples
+                  ? async () => {
+                      throw new Error('SEALED_DEBUG_UNAVAILABLE');
+                    }
+                  : (services.createDebugger ??
+                    (await import('./script-debugger.mjs')).createScriptDebugger)
+                : undefined,
             });
-            eventScripts.start();
-            notify('setEventScriptControl', async (action, name) => {
-              if (action === 'equip') await eventScripts.equip(name);
-              else if (action === 'unequip') eventScripts.unequip(name);
-              else throw new Error('INVALID_EVENT_SCRIPT_ACTION');
+            // Viewers choose among the fixed sample scripts; stopping leaves the bot logged in.
+            notify('setScriptControl', async (action, name) => {
+              if (action === 'start') await runner.start(name, 'viewer');
+              else await runner.stop('viewer');
             });
-          } catch {
-            console.error('Event scripts unavailable; bot continues.');
+            const { done } = await runner.start(scriptFile, 'bot');
+            if (monitor) {
+              // The bot stays logged in, idle if need be, until the host stops it.
+              await new Promise((resolve) => {
+                if (stop.signal.aborted) resolve();
+                else stop.signal.addEventListener('abort', resolve, { once: true });
+              });
+              eventScripts?.stop();
+              await runner.stop('bot').catch(() => {});
+            } else await done;
           }
-          const runner = createScriptRunner({
-            player: gate.wrapActive(player),
-            load: loadScript,
-            notify,
-            signal: stop.signal,
-            debug: debugEnabled
-              ? sealedSamples
-                ? async () => {
-                    throw new Error('SEALED_DEBUG_UNAVAILABLE');
-                  }
-                : (services.createDebugger ??
-                  (await import('./script-debugger.mjs')).createScriptDebugger)
-              : undefined,
-          });
-          // Viewers choose among the fixed sample scripts; stopping leaves the bot logged in.
-          notify('setScriptControl', async (action, name) => {
-            if (action === 'start') await runner.start(name, 'viewer');
-            else await runner.stop('viewer');
-          });
-          const { done } = await runner.start(scriptFile, 'bot');
-          if (monitor) {
-            // The bot stays logged in, idle if need be, until the host stops it.
-            await new Promise((resolve) => {
-              if (stop.signal.aborted) resolve();
-              else stop.signal.addEventListener('abort', resolve, { once: true });
-            });
-            eventScripts?.stop();
-            await runner.stop('bot').catch(() => {});
-          } else await done;
           clearInterval(keepalive);
           const logout = await session.requestLogout(AbortSignal.timeout(5000));
           notify('event', { type: 'session', name: 'logout', details: { status: logout.status } });

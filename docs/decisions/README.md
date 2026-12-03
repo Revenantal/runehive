@@ -63,3 +63,4 @@ What gets easier, what gets harder, and what we must now do.
 | [0019. A bot service supervises bots and optionally starts one shared monitor](0019-bot-service-and-shared-monitor.md) | Accepted |
 | [0020. Stored bot accounts live in a private, Git-ignored file](0020-private-bot-account-file.md) | Accepted |
 | [0021. Event scripts react to host-evaluated triggers, in eight slots](0021-event-scripts.md) | Accepted |
+| [0022. Preserve uncertain runs before reconnecting](0022-durable-recovery-barriers.md) | Accepted |

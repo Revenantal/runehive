@@ -11,12 +11,13 @@ import { listAccounts, removeAccount, saveAccount, storedPassword } from './acco
 const servicePath = fileURLToPath(new URL('./service-process.mjs', import.meta.url));
 const usage = `Usage: runehive bot-service start [--monitor | --dev] [--debug] [--dev-grants] | stop | status
        runehive bot-service bot start <name> | stop <name> | restart <name> | list
+       runehive bot-service bot recover <name> | acknowledge <name> --confirm-uncertain
        runehive bot-service account add <name> | remove <name> | list`;
 
 /** Starts the background service and waits for its private endpoint. */
 async function spawnService(
   stateDirectory,
-  { monitor, debug, devGrants, devAccount, devPassword },
+  { monitor, debug, devGrants, devAccount, devPassword, root },
 ) {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(
@@ -47,9 +48,12 @@ async function spawnService(
     child.once('error', () => finish(false));
     child.once('exit', () => finish(false));
     child.once('message', (message) => finish(message?.ok === true));
-    child.send({ stateDirectory, monitor, debug, devGrants, devAccount, devPassword }, (error) => {
-      if (error) finish(false);
-    });
+    child.send(
+      { stateDirectory, monitor, debug, devGrants, devAccount, devPassword, root },
+      (error) => {
+        if (error) finish(false);
+      },
+    );
   });
 }
 
@@ -102,6 +106,7 @@ export async function runBotServiceCommand(
       // The dev credentials reach the service only over its private start message, never its environment.
       await spawnService(stateDirectory, {
         monitor,
+        root: path.resolve(root),
         debug: flags.includes('--debug'),
         devGrants,
         devAccount: devGrants ? devAccount : undefined,
@@ -134,6 +139,54 @@ export async function runBotServiceCommand(
       }
       errors.write(`${usage}\n`);
       return 2;
+    }
+    if (args.length === 3 && args[0] === 'bot' && args[1] === 'recover') {
+      const password = storedPassword(root, args[2]);
+      if (password === undefined) {
+        errors.write('Recovery needs a stored account; add one with account add.\n');
+        return 1;
+      }
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      for (let attempt = 0; attempt < 3; attempt++) {
+        if (attempt) await sleep(15000);
+        const started = await sendControlRequest(socketPath, {
+          version: 1,
+          command: 'bot-recover',
+          name: args[2],
+          password,
+        });
+        if (!started?.ok) {
+          errors.write(
+            `Recovery refused: ${typeof started?.error === 'string' && /^[A-Z_]+$/.test(started.error) ? started.error : 'UNKNOWN'}.\n`,
+          );
+          return 1;
+        }
+        for (let poll = 0; poll < 35; poll++) {
+          await sleep(1000);
+          const list = await sendControlRequest(socketPath, { version: 1, command: 'list' });
+          const bot = list?.bots?.find((item) => item.run === started.bot.run);
+          if (bot?.state === 'running') {
+            output.write(
+              'Read-only recovery connected for up to 60 seconds. Inspect the monitor; prior action outcomes remain unknown.\n',
+            );
+            return 0;
+          }
+          if (
+            bot?.state === 'failed' ||
+            bot?.state === 'recovery-required' ||
+            bot?.state === 'stopped'
+          )
+            break;
+          if (poll === 34) {
+            errors.write(
+              'Recovery is still starting; no additional attempt was made. Check bot list.\n',
+            );
+            return 1;
+          }
+        }
+      }
+      errors.write('Recovery attempts exhausted. The original uncertainty remains.\n');
+      return 1;
     }
     if (args.length === 3 && args[0] === 'bot' && args[1] === 'restart') {
       const password = storedPassword(root, args[2]);
@@ -202,6 +255,13 @@ export async function runBotServiceCommand(
       request = { version: 1, command: 'list' };
     else if (args.length === 3 && args[0] === 'bot' && args[1] === 'stop')
       request = { version: 1, command: 'bot-stop', name: args[2] };
+    else if (
+      args.length === 4 &&
+      args[0] === 'bot' &&
+      args[1] === 'acknowledge' &&
+      args[3] === '--confirm-uncertain'
+    )
+      request = { version: 1, command: 'bot-acknowledge', name: args[2] };
     else if (args.length === 3 && args[0] === 'bot' && args[1] === 'start') {
       const status = await sendControlRequest(socketPath, { version: 1, command: 'status' });
       if (!status?.ok || status.state !== 'running') throw new Error('SERVICE_UNAVAILABLE');
@@ -218,6 +278,12 @@ export async function runBotServiceCommand(
         `Bot service request failed: ${typeof result?.error === 'string' && /^[A-Z_]+$/.test(result.error) ? result.error : 'UNKNOWN'}.\n`,
       );
       return 1;
+    }
+    if (request.command === 'bot-acknowledge') {
+      output.write(
+        `${result.bot.name}: uncertainty acknowledged and archived; the previous action and logout outcomes remain unknown.\n`,
+      );
+      return 0;
     }
     if (result.bots)
       for (const bot of result.bots)

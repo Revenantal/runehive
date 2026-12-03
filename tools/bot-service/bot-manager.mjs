@@ -38,10 +38,12 @@ export function createBotManager({
   launch = launchWorker,
   now = Date.now,
   stopTimeoutMs = 8000,
+  recoveryTimeoutMs = 90000,
   monitorEnabled = false,
   debugEnabled = false,
   devCredentials = null,
   onMonitorMessage = () => {},
+  recoveryStore = null,
 } = {}) {
   const records = new Map();
   const attempts = [];
@@ -66,14 +68,21 @@ export function createBotManager({
     )
       throw new Error('INVALID_WORKER_OPTIONS');
     const request = parseControlRequest(input);
-    if (request.command !== 'bot-start') throw new Error('INVALID_CONTROL_REQUEST');
+    if (!['bot-start', 'bot-recover'].includes(request.command))
+      throw new Error('INVALID_CONTROL_REQUEST');
+    const recovery = request.command === 'bot-recover';
+    if (recovery && !monitor) throw new Error('RECOVERY_MONITOR_REQUIRED');
     if (shuttingDown) throw new Error('SERVICE_STOPPING');
     const key = canonicalName(request.name);
     const prior = records.get(key);
     if (prior && !prior.exited) throw new Error('BOT_ALREADY_ACTIVE');
     // A new worker cannot inherit the prior session's unresolved action gate. Do not silently
     // start gameplay after a connected worker lost its session without confirmed logout.
-    if (prior?.connected && prior.logout !== 'closed') throw new Error('RECOVERY_REQUIRED');
+    if (!recovery && prior?.connected && prior.logout !== 'closed')
+      throw new Error('RECOVERY_REQUIRED');
+    const marker = recoveryStore?.read(key);
+    if (recovery && !marker) throw new Error('RECOVERY_NOT_FOUND');
+    if (!recovery && marker) throw new Error('RECOVERY_REQUIRED');
     if ([...records.values()].filter((entry) => !entry.exited).length >= 8)
       throw new Error('BOT_LIMIT_REACHED');
     if (!prior && records.size >= 16) {
@@ -88,6 +97,7 @@ export function createBotManager({
     if (attempts.length >= 29 || (attempts.length && time - attempts.at(-1) < 2000))
       throw new Error('LOGIN_RATE_LIMITED');
     attempts.push(time);
+    if (!recovery) recoveryStore?.reserve(key, run);
     const worker = launch();
     const record = {
       name: request.name,
@@ -96,10 +106,22 @@ export function createBotManager({
       logout: 'unknown',
       exited: false,
       connected: false,
+      acted: false,
+      recovery,
       monitor,
       worker,
     };
     records.set(key, record);
+    // Bound total recovery lifetime even if login or scene preparation fails to settle.
+    let recoveryKill;
+    const recoveryTimer = recovery
+      ? setTimeout(() => {
+          worker.kill('SIGTERM');
+          recoveryKill = setTimeout(() => worker.kill('SIGKILL'), stopTimeoutMs);
+          recoveryKill.unref?.();
+        }, recoveryTimeoutMs)
+      : null;
+    recoveryTimer?.unref?.();
     record.pending = new Map();
     worker.on('message', (message) => {
       if (record.exited || !message || typeof message !== 'object') return;
@@ -124,6 +146,7 @@ export function createBotManager({
           /* Monitoring cannot stop a bot. */
         }
       }
+      if (message.type === 'action-attempted') record.acted = true;
       if (message.type === 'connected') {
         record.connected = true;
         if (record.state === 'starting') record.state = 'running';
@@ -137,7 +160,18 @@ export function createBotManager({
     });
     worker.once('exit', () => {
       record.exited = true;
+      clearTimeout(recoveryTimer);
+      clearTimeout(recoveryKill);
       if (record.state !== 'failed') record.state = 'stopped';
+      // A confirmed logout alone does not establish the outcome of an action. Only a session
+      // that never attempted an action can release its marker automatically.
+      if (!record.recovery && record.connected && record.logout === 'closed' && !record.acted) {
+        try {
+          recoveryStore?.clear(key, record.run);
+        } catch {
+          /* Preserve the barrier on failure. */
+        }
+      }
       for (const pending of record.pending.values()) {
         clearTimeout(pending.timer);
         pending.reject(new Error('MONITOR_COMMAND_UNKNOWN'));
@@ -151,7 +185,14 @@ export function createBotManager({
     });
     try {
       worker.send(
-        { type: 'start', request, monitor, debug, dev: monitor ? devCredentials : null },
+        {
+          type: 'start',
+          request,
+          monitor,
+          debug: recovery ? false : debug,
+          recovery,
+          dev: monitor && !recovery ? devCredentials : null,
+        },
         (error) => {
           if (error && !record.exited) {
             record.state = 'failed';
@@ -198,6 +239,17 @@ export function createBotManager({
   return {
     start,
     stop,
+    /** Archives a human acknowledgement; this never claims the old action succeeded. */
+    acknowledge(name) {
+      const key = canonicalName(name);
+      const record = records.get(key);
+      if (record && !record.exited) throw new Error('BOT_ALREADY_ACTIVE');
+      const marker = recoveryStore?.read(key);
+      if (!marker) throw new Error('RECOVERY_NOT_FOUND');
+      recoveryStore.acknowledge(key, marker.run);
+      records.delete(key);
+      return { name: key, run: marker.run, state: 'acknowledged', logout: 'unknown' };
+    },
     /** Sends a bounded command only to the exact still-active worker run. */
     monitorCommand(name, run, command) {
       const record = records.get(canonicalName(name));
@@ -243,8 +295,25 @@ export function createBotManager({
         /* The worker remains independent. */
       }
     },
-    /** Lists only credential-free worker status. */
-    list: () => [...records.values()].map(snapshot),
+    /** Lists credential-free workers and durable unresolved sessions. */
+    list() {
+      const visible = [...records.entries()].map(([key, record]) => {
+        const view = snapshot(record);
+        if (record.exited && recoveryStore?.read(key))
+          return { ...view, state: 'recovery-required', logout: 'unknown' };
+        return view;
+      });
+      for (const marker of recoveryStore?.list() ?? []) {
+        if (!records.has(marker.name))
+          visible.push({
+            name: marker.name,
+            run: marker.run,
+            state: 'recovery-required',
+            logout: 'unknown',
+          });
+      }
+      return visible;
+    },
     /** Prevents further starts and requests every worker to stop. */
     async stopAll() {
       shuttingDown = true;

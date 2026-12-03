@@ -314,3 +314,52 @@ test('sealed sample mode uses the wall after its self-check, not the worker scri
   assert.equal(calls.includes('script'), false, 'never falls back to an in-worker sample');
   assert.ok(calls.includes('logout'));
 });
+
+test('recovery sessions reconstruct fresh observations without installing action controls or running scripts', async () => {
+  const controls = [];
+  const steps = [];
+  const { services, calls } = fixture(({ wrapped }) => ({
+    wrapTransport: () => wrapped,
+    connected: () => {},
+    setPosition: () => {},
+    setStep: (value) => steps.push(value),
+    record: () => {},
+    event: () => {},
+    setSession: () => {},
+    setControl: (value) => controls.push(value),
+    setScriptControl: (value) => controls.push(value),
+    setEventScriptControl: (value) => controls.push(value),
+    stop: async () => {},
+  }));
+  services.recoveryWindowMs = 20;
+  await runFormalClient({ recovery: true, monitorEnabled: true, env: {}, services });
+  assert.ok(calls.includes('open-wrapped'));
+  assert.ok(calls.includes('logout'));
+  assert.equal(calls.includes('script'), false);
+  assert.equal(
+    controls.some((control) => typeof control === 'function'),
+    false,
+  );
+  assert.ok(steps.some((step) => step.includes('Read-only recovery')));
+});
+
+test('script gameplay attempts are reported before the host sends them', async () => {
+  const { services, calls } = fixture(() => {
+    throw new Error('unexpected monitor');
+  });
+  const open = services.openSession;
+  services.openSession = async (...args) => {
+    const result = await open(...args);
+    result.session.player.say = async () => {
+      calls.push('sent');
+      return { status: 'sent' };
+    };
+    return result;
+  };
+  services.onAction = () => calls.push('action-attempted');
+  services.runScript = async (player) => {
+    await player.say('hello');
+  };
+  await runFormalClient({ env: {}, services });
+  assert.ok(calls.indexOf('action-attempted') < calls.indexOf('sent'));
+});

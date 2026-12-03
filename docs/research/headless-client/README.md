@@ -95,3 +95,4 @@ Run from the repository root so `.runehive/` is Git-ignored. Logs are local diag
 - `tools/headless-experiment/demos/cancel-probe.mjs` (does a plain walk cancel a chop), `demos/leg-probe.mjs` (how long one walk may be, the waypoint limit and region crossing) and `demos/walk-legs.mjs` (straight or planned walks to a list of tiles) are described in [21](21-cancelling-and-legs.md).
 - [46 · NPC actions and the dialogue view](46-npc-and-dialogue-api.md) — talking to an NPC, reading the open page, continuing and choosing, with an observed Hans loop
 - [47 · Random events](47-random-events.md) — what each random event looked like, kept apart from what the bot observed, and how the monitor now records them
+- [48 · Read-only recovery](48-read-only-recovery.md) — a fresh observation after an unknown logout, with the durable uncertainty marker retained
