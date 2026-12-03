@@ -181,7 +181,7 @@ test('returns a ticket for independently approved candidate and invalidates it o
   const scene = provider.capture();
   assert.equal(scene.ticket.isCurrent(), true);
   assert.equal(scene.grid.blocked[10 * 64 + 10], 0);
-  assert.equal(scene.grid.blocked[18 * 64 + 10], 1);
+  assert.equal(scene.grid.blocked[18 * 64 + 10], 0);
   freshness.onPacket('LOC_DEL');
   assert.equal(scene.ticket.isCurrent(), false);
 });

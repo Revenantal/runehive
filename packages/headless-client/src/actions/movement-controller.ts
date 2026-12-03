@@ -1,4 +1,5 @@
 import { findRoute } from '../navigation/route.ts';
+import { zoneBoundedGrid } from '../navigation/zone-bounded-grid.ts';
 import type { CollisionGrid } from '../navigation/route.ts';
 import type { SceneTicket } from '../navigation/scene-freshness.ts';
 import { compressRoute } from '../protocol/walk.ts';
@@ -62,7 +63,9 @@ export class MovementController {
     const localTarget = { x: destination.x - origin.x, z: destination.z - origin.z };
     let route;
     try {
-      route = findRoute(scene.grid, localStart, localTarget);
+      const bounded = zoneBoundedGrid(scene.grid, origin, start, destination);
+      if (!bounded) return { status: 'unknown', reason: 'no-route-in-scene' };
+      route = findRoute(bounded, localStart, localTarget);
     } catch {
       return { status: 'unknown', reason: 'unsupported-scene-or-destination' };
     }

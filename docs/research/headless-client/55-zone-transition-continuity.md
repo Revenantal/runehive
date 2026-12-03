@@ -4,7 +4,7 @@
 
 ## Current implementation
 
-This is an incremental investigation, not a completed cross-zone implementation. `buildCandidateScene` still masks every tile outside the current 8×8 zone, in addition to the coverage and perception masks. The journal now records an adjacent same-level zone shift, invalidates previously issued scene tickets, and requires newly entered zones to reset and a later player-update boundary before its refresh verifier accepts the new window. Larger jumps, level changes and lost continuity still invalidate the journal. Synthetic tests cover these rules; the shifted-window handling has not yet been verified live. The current trusted `navigateTo` therefore still cannot cross an ordinary zone boundary. A missing route in that model is unknown, not evidence of a world wall.
+This is an incremental investigation, not a live-verified cross-zone implementation. Candidate scenes can include refreshed neighboring zones, but the independently ticketed local-perception mask still limits the movement scene. The journal records an adjacent same-level zone shift, invalidates previously issued scene tickets, and requires newly entered zones to reset and a later player-update boundary before its refresh verifier accepts the new window. Larger jumps, level changes and lost continuity still invalidate the journal. Individual walks stay inside one zone, except for one adjacent crossing step, and the journey planner segments routes at boundaries. Synthetic tests cover these rules; crossing behavior and shifted-window handling have not yet been verified live. A missing route in this model is unknown, not evidence of a world wall.
 
 ## Source observations, not live proof
 

@@ -109,16 +109,7 @@ function buildCandidate(
     for (let x = 0; x < 64; x++)
       for (let z = 0; z < 64; z++) {
         const at = x * 64 + z;
-        const absoluteX = origin.x + x;
-        const absoluteZ = origin.z + z;
-        if (
-          coverage.unavailable[at] ||
-          absoluteX < journal.centerZone.x ||
-          absoluteX >= journal.centerZone.x + 8 ||
-          absoluteZ < journal.centerZone.z ||
-          absoluteZ >= journal.centerZone.z + 8
-        )
-          grid.blocked[at] = 1;
+        if (coverage.unavailable[at]) grid.blocked[at] = 1;
       }
     return { status: 'candidate', grid, zones: zones.length };
   } catch {

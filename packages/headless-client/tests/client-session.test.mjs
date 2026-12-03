@@ -212,13 +212,14 @@ test('a player-zone change invalidates an active scene, then allows a freshly ch
   );
   assert.deepEqual(await movement, { status: 'unknown', reason: 'observation-invalidated' });
   const stop = new AbortController();
-  const next = opened.session.moveTo(destination, stop.signal);
+  const nextDestination = { x: 3257, z: 3248, level: 0 };
+  const next = opened.session.moveTo(nextDestination, stop.signal);
   await Promise.resolve();
   assert.equal(transport.writes.length, 4, 'a new walk was planned from fresh evidence and sent');
   stop.abort();
   assert.equal((await next).status, 'unknown');
   assert.equal(
-    (await opened.session.moveTo(destination, signal)).reason,
+    (await opened.session.moveTo(nextDestination, signal)).reason,
     'action-unresolved',
     'a cancelled walk stays gated',
   );

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildCandidateScene } from '../src/navigation/candidate-scene.ts';
 import { planObservedDoorRoute } from '../src/navigation/observed-door-route.ts';
+import { zoneBoundedGrid } from '../src/navigation/zone-bounded-grid.ts';
 
 function fixture() {
   const origin = { x: 3200, z: 3200 };
@@ -40,7 +41,12 @@ function fixture() {
   const candidate = buildCandidateScene(assets, journal, origin, 0);
   assert.equal(candidate.status, 'candidate');
   let current = true;
-  const scene = { origin, level: 0, grid: candidate.grid, ticket: { isCurrent: () => current } };
+  const scene = {
+    origin,
+    level: 0,
+    grid: zoneBoundedGrid(candidate.grid, origin, start, start),
+    ticket: { isCurrent: () => current },
+  };
   return {
     assets,
     journal,
@@ -66,12 +72,22 @@ test('plans through an observed openable wall and returns the offered option', (
 test('overlapping wall, missing option and unobserved destination are not bypassed', () => {
   const { assets, journal, scene, region } = fixture();
   region.placements.push({ id: 3, x: 27, z: 28, level: 0, shape: 0, rotation: 3 });
-  scene.grid = buildCandidateScene(assets, journal, assets.origin, 0).grid;
+  scene.grid = zoneBoundedGrid(
+    buildCandidateScene(assets, journal, assets.origin, 0).grid,
+    assets.origin,
+    start,
+    start,
+  );
   let result = planObservedDoorRoute(assets, journal, scene, start, target);
   assert.equal(result.status, 'planned');
   assert.equal(result.route.status, 'none');
   region.placements.pop();
-  scene.grid = buildCandidateScene(assets, journal, assets.origin, 0).grid;
+  scene.grid = zoneBoundedGrid(
+    buildCandidateScene(assets, journal, assets.origin, 0).grid,
+    assets.origin,
+    start,
+    start,
+  );
   assets.labels.clear();
   result = planObservedDoorRoute(assets, journal, scene, start, target);
   assert.equal(result.route.status, 'none');
@@ -136,7 +152,12 @@ test('local journey performs guarded legs and replans after observed door remova
     interact: async (door, option) => {
       sent.push(['open', door.id, option]);
       region.placements = region.placements.filter((item) => item.id !== 2);
-      scene.grid = buildCandidateScene(assets, journal, assets.origin, 0).grid;
+      scene.grid = zoneBoundedGrid(
+        buildCandidateScene(assets, journal, assets.origin, 0).grid,
+        assets.origin,
+        start,
+        start,
+      );
       return { status: 'completed', reason: 'location-changed', requestSent: true, evidence: [] };
     },
   };
@@ -196,4 +217,49 @@ test('changed door options and uncertain actions never trigger follow-on movemen
   });
   assert.equal((await ops.execute(step, new AbortController().signal)).status, 'unknown');
   assert.equal(sent, 1);
+});
+
+test('local journey stops at a boundary, then requests one adjacent crossing step', async () => {
+  const { createLocalJourneyOperations } = await import('../src/navigation/local-journey.ts');
+  const { assets, journal, scene } = fixture();
+  scene.grid = buildCandidateScene(assets, journal, assets.origin, 0).grid;
+  let here = { x: 3229, z: 3224, level: 0 };
+  const destination = { x: 3234, z: 3224, level: 0 };
+  const ops = createLocalJourneyOperations({
+    position: () => ({ status: 'known', tile: here }),
+    assets: () => assets,
+    journal: () => journal,
+    scene: () => scene,
+  });
+  const approach = ops.plan(destination);
+  assert.equal(approach.kind, 'walk');
+  assert.deepEqual(approach.target, { x: 3231, z: 3224, level: 0 });
+  here = approach.target;
+  const cross = ops.plan(destination);
+  assert.equal(cross.kind, 'walk');
+  assert.deepEqual(cross.target, { x: 3232, z: 3224, level: 0 });
+});
+
+test('a door on the boundary is opened before its crossing step', async () => {
+  const { createLocalJourneyOperations } = await import('../src/navigation/local-journey.ts');
+  const { assets, journal, scene, region } = fixture();
+  region.placements.push({ id: 4, x: 32, z: 24, level: 0, shape: 0, rotation: 0 });
+  assets.definitions.set(4, { width: 1, length: 1, blockwalk: true });
+  assets.labels.set(4, { name: 'Door', options: ['Open'] });
+  scene.grid = buildCandidateScene(assets, journal, assets.origin, 0).grid;
+  for (let x = 0; x < 64; x++)
+    for (let z = 0; z < 64; z++) {
+      if (z !== 24 || x < 29 || x > 34) scene.grid.blocked[x * 64 + z] = 1;
+    }
+  const here = { x: 3231, z: 3224, level: 0 };
+  const ops = createLocalJourneyOperations({
+    position: () => ({ status: 'known', tile: here }),
+    assets: () => assets,
+    journal: () => journal,
+    scene: () => scene,
+  });
+  const step = ops.plan({ x: 3234, z: 3224, level: 0 });
+  assert.equal(step.kind, 'transition');
+  assert.equal(step.id, 4);
+  assert.deepEqual(step.target, { x: 3232, z: 3224, level: 0 });
 });

@@ -59,6 +59,26 @@ export function createLocalJourneyOperations(ports: LocalJourneyPorts): JourneyO
       return { kind: 'unavailable', reason: 'no-route-in-observed-scene' };
     if (sameTile(position.tile, destination)) return { kind: 'arrived', position: position.tile };
     const first = result.route.crossings[0];
+    const boundaryIndex = result.route.path.findIndex(
+      (tile) =>
+        Math.floor((scene.origin.x + tile.x) / 8) !== Math.floor(position.tile.x / 8) ||
+        Math.floor((scene.origin.z + tile.z) / 8) !== Math.floor(position.tile.z / 8),
+    );
+    const doorIndex = first
+      ? result.route.path.findIndex((tile) => tile.x === first.to.x && tile.z === first.to.z)
+      : -1;
+    if (first && doorIndex < 0) return { kind: 'unavailable', reason: 'inconsistent-door-route' };
+    if (boundaryIndex >= 0 && (!first || boundaryIndex < doorIndex)) {
+      const before = boundaryIndex === 0 ? null : result.route.path[boundaryIndex - 1];
+      const crossing = result.route.path[boundaryIndex];
+      if (!crossing) return { kind: 'unavailable', reason: 'inconsistent-zone-route' };
+      const step = before ?? crossing;
+      return {
+        kind: 'walk',
+        position: position.tile,
+        target: { x: scene.origin.x + step.x, z: scene.origin.z + step.z, level: scene.level },
+      };
+    }
     if (!first) return { kind: 'walk', position: position.tile, target: destination };
     const crossingStart = {
       x: scene.origin.x + first.from.x,

@@ -46,7 +46,7 @@ test('overlays observed removal and masks unobserved zones without attesting mov
   assert.equal(result.status, 'candidate');
   assert.equal(result.grid.blocked[10 * 64 + 10], 0);
   assert.equal(result.grid.blocked[50 * 64 + 50], 1);
-  assert.equal(result.grid.blocked[18 * 64 + 10], 1);
+  assert.equal(result.grid.blocked[18 * 64 + 10], 0);
 });
 
 test('fails closed on incomplete journal, absent boundary, unknown definitions or wrong level', () => {

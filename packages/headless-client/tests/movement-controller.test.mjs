@@ -91,6 +91,24 @@ test('unavailable scene, changed state and no route do not send requests', async
   assert.equal(three.sent.length, 0);
 });
 
+test('cross-zone movement permits only an adjacent observed step', async () => {
+  const f = fixture();
+  const boundary = { x: 3207, z: 3201, level: 0 };
+  f.setPosition({ status: 'known', tile: boundary });
+  assert.equal(
+    (await f.controller.moveTo({ x: 3209, z: 3201, level: 0 }, new AbortController().signal))
+      .reason,
+    'no-route-in-scene',
+  );
+  assert.equal(f.sent.length, 0);
+  const target = { x: 3208, z: 3201, level: 0 };
+  const action = f.controller.moveTo(target, new AbortController().signal);
+  await Promise.resolve();
+  assert.equal(f.sent.length, 1);
+  f.controller.update({ status: 'known', tile: target });
+  assert.deepEqual(await action, { status: 'completed', reason: 'arrival-observed' });
+});
+
 test('failed send leaves action unresolved rather than retrying', async () => {
   const f = fixture();
   const controller = new MovementController({
