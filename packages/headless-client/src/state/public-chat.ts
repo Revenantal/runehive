@@ -71,6 +71,11 @@ export class PublicChatTracker {
   private readonly names = new Map<number, string>();
   private broken = false;
 
+  /** How many other players the last complete update left in view, or null if tracking was lost. */
+  get visibleCount(): number | null {
+    return this.broken ? null : this.visible.length;
+  }
+
   /** Decodes a complete player update atomically; a lost slot history cannot be resumed. */
   apply(payload: Uint8Array): readonly PackedPublicChat[] | null {
     if (this.broken) return null;

@@ -110,7 +110,22 @@
           <span id="script-state" class="script-state" role="status" data-run="unavailable"
             >Unavailable</span
           >
-          <select id="script-choice" aria-label="Sample script"></select>
+          <div class="combo">
+            <input
+              id="script-search"
+              type="text"
+              role="combobox"
+              aria-label="Sample script"
+              aria-controls="script-list"
+              aria-autocomplete="list"
+              aria-expanded="false"
+              placeholder="Search scripts…"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <ul id="script-list" role="listbox" hidden></ul>
+          </div>
+          <select id="script-choice" aria-hidden="true" tabindex="-1" hidden></select>
           <button id="script-start" type="button">Start</button>
           <button id="script-stop" type="button">Stop</button>
           <span id="script-status" role="status"></span>

@@ -88,7 +88,7 @@ export async function runFormalClient({
         /** Isolates optional observer failures from the bot session. */
         function notify(method, ...args) {
           try {
-            monitor?.[method](...args);
+            if (typeof monitor?.[method] === 'function') monitor[method](...args);
           } catch {
             console.error('Character Monitor update failed; bot continues.');
           }

@@ -238,3 +238,42 @@ test('timestamped replay snapshots are bounded prefixes, copied and invalidated 
   assert.equal(mirror.range(), null);
   assert.equal(mirror.snapshot(1000), null);
 });
+
+test('the bot own public message is added to the viewer replay as a local chat update', async () => {
+  const { PublicChatTracker } =
+    await import('../../packages/headless-client/src/state/public-chat.ts');
+  const { packWord, unpackWord } =
+    await import('../../packages/headless-client/src/protocol/word-pack.ts');
+  const source = fake();
+  const mirror = createMirrorTransport(source, client);
+  await begin(mirror);
+  const cipher = sourceCipher();
+  // One real update: no local update, then two other players enter view.
+  const entered = [
+    '0',
+    '00000000',
+    '00000000010' + '00001' + '00001' + '0' + '0',
+    '00000000011' + '00001' + '00001' + '0' + '0',
+    '11111111111',
+  ].join('');
+  const padded = entered.padEnd(Math.ceil(entered.length / 8) * 8, '0');
+  const real = Buffer.from(padded.match(/.{8}/g).map((byte) => parseInt(byte, 2)));
+  source.receive(encode(cipher, 167, real));
+  assert.equal(mirror.echoLocalChat(packWord('Hello there!')), true);
+  const frames = [];
+  mirror.subscribe((event) => event.type === 'frame' && frames.push(event.bytes));
+  assert.equal(frames.length, 2);
+  const viewer = new PacketStream(new Isaac([50, 50, 50, 50]), SERVER_PACKETS, 65535);
+  const packets = viewer.push(Uint8Array.from(frames.flatMap((frame) => [...frame])));
+  assert.deepEqual(
+    packets.map((packet) => packet.opcode),
+    [167, 167],
+  );
+  // The viewer's own decoder, which already knows the two players, reads the echo as local chat.
+  const tracker = new PublicChatTracker();
+  assert.deepEqual(tracker.apply(packets[0].payload), []);
+  const echoed = tracker.apply(packets[1].payload);
+  assert.equal(echoed.length, 1);
+  assert.equal(echoed[0].source, 'local');
+  assert.equal(unpackWord(echoed[0].packed).trimEnd(), 'Hello there!');
+});

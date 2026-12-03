@@ -1,4 +1,5 @@
 import { createMirrorTransport } from '../headless-monitor/mirror-stream.mjs';
+import { packWord } from '../../packages/headless-client/src/protocol/word-pack.ts';
 import { startReplayForwarder } from '../headless-monitor/replay-forwarder.mjs';
 
 const updates = new Set(['setPosition', 'setStep', 'setScript', 'setDebug', 'setSession', 'event']);
@@ -10,6 +11,7 @@ export function createWorkerMonitor({ send, createMirror = createMirrorTransport
   let control = null;
   let scriptControl = null;
   let replay;
+  let mirror;
   let pending = 0;
   let pendingBytes = 0;
   /** Invalidates monitoring without closing the bot's game transport. */
@@ -50,7 +52,7 @@ export function createWorkerMonitor({ send, createMirror = createMirrorTransport
   const attachment = {
     /** Mirrors only incoming packets and returns the original host-owned transport wrapper. */
     wrapTransport(transport, seed) {
-      const mirror = createMirror(transport, seed, undefined, { omitLastLogin: true });
+      mirror = createMirror(transport, seed, undefined, { omitLastLogin: true });
       replay = startReplayForwarder({
         mirror,
         send: (message, callback) => send({ type: 'monitor-replay', replay: message }, callback),
@@ -64,6 +66,14 @@ export function createWorkerMonitor({ send, createMirror = createMirrorTransport
     setDebug: (value) => emit({ type: 'monitor-update', method: 'setDebug', value }),
     setSession: (value) => emit({ type: 'monitor-update', method: 'setSession', value }),
     event: (value) => emit({ type: 'monitor-update', method: 'event', value }),
+    /** Shows the bot's own sent message to viewers; a failure only means it is not shown. */
+    echoChat(text) {
+      try {
+        mirror?.echoLocalChat?.(packWord(text));
+      } catch {
+        // The message was still sent; only the viewer's local echo is missing.
+      }
+    },
     connected: () => emit({ type: 'monitor-connected' }),
     setControl(writer) {
       control = typeof writer === 'function' ? writer : null;

@@ -80,8 +80,15 @@ test('public chat reading and saying pass through, and a say is published as an 
   assert.equal(observed.publicChat(0), chat);
   assert.equal(await observed.say('Hello', undefined), outcome);
   assert.deepEqual(
-    events.map(([, event]) => [event.type, event.name, event.details.text]),
+    events
+      .filter(([method]) => method === 'event')
+      .map(([, event]) => [event.type, event.name, event.details.text]),
     [['message', 'say', 'Hello']],
+  );
+  // A sent message is also shown to viewers, whose client only echoes what a person types.
+  assert.deepEqual(
+    events.filter(([method]) => method === 'echoChat'),
+    [['echoChat', 'Hello']],
   );
   assert.equal(monitorPlayer({}, () => {}).say, undefined);
 });

@@ -113,6 +113,12 @@ const refreshRate = element('#refresh-rate');
 const scriptName = element('#script-name');
 const scriptControls = element('#script-controls');
 const scriptChoice = document.querySelector<HTMLSelectElement>('#script-choice');
+const scriptSearch = document.querySelector<HTMLInputElement>('#script-search');
+const scriptList = document.querySelector<HTMLElement>('#script-list');
+/** The search text while the script list is open, or null while it is closed. */
+let comboQuery: string | null = null;
+/** The highlighted choice while the list is open. */
+let comboActive = '';
 const scriptStart = document.querySelector<HTMLButtonElement>('#script-start');
 const scriptStop = document.querySelector<HTMLButtonElement>('#script-stop');
 const scriptStatus = element('#script-status');
@@ -364,6 +370,81 @@ function scriptOptions(choices: readonly string[]): HTMLElement[] {
   return result;
 }
 
+/** Splits `category/file.mjs` into display strings, e.g. `Navigation` and `Walk Loop`. */
+function scriptLabel(choice: string): { category: string; label: string } {
+  const slash = choice.indexOf('/');
+  if (slash <= 0) return { category: '', label: choice };
+  return {
+    category: titleCase(choice.slice(0, slash)),
+    label: titleCase(choice.slice(slash + 1).replace(/\.mjs$/, '')),
+  };
+}
+
+/** Choices whose category or name contains every word typed, in their original order. */
+function scriptMatches(choices: readonly string[], query: string): string[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return choices.filter((choice) => {
+    const { category, label } = scriptLabel(choice);
+    const text = `${category} ${label}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+}
+
+/** Chooses one script in the picker and closes the list. */
+function chooseScript(value: string): void {
+  if (!scriptChoice) return;
+  scriptChoice.value = value;
+  comboQuery = null;
+  render();
+}
+
+/** Draws the searchable, grouped script list over the hidden native select. */
+function renderScriptCombo(
+  choices: readonly string[],
+  running: string | undefined,
+  enabled: boolean,
+): void {
+  if (!scriptSearch || !scriptList || !scriptChoice) return;
+  scriptSearch.disabled = !enabled;
+  if (!enabled) comboQuery = null;
+  const selectedChoice = scriptChoice.value;
+  scriptSearch.value = comboQuery ?? (selectedChoice ? scriptLabel(selectedChoice).label : '');
+  scriptSearch.setAttribute('aria-expanded', String(comboQuery !== null));
+  scriptList.hidden = comboQuery === null;
+  if (comboQuery === null) return;
+  const matches = scriptMatches(choices, comboQuery);
+  if (!matches.includes(comboActive)) comboActive = matches[0] ?? '';
+  const rows: HTMLElement[] = [];
+  let lastCategory: string | null = null;
+  for (const choice of matches) {
+    const { category, label } = scriptLabel(choice);
+    if (category !== lastCategory) {
+      lastCategory = category;
+      if (category) {
+        const heading = document.createElement('li');
+        heading.className = 'combo-group';
+        heading.textContent = category;
+        heading.setAttribute('role', 'presentation');
+        rows.push(heading);
+      }
+    }
+    const row = document.createElement('li');
+    row.className = `combo-option${choice === comboActive ? ' active' : ''}${choice === running ? ' running' : ''}`;
+    row.textContent = choice === running ? `${label} · running` : label;
+    row.dataset.value = choice;
+    row.setAttribute('role', 'option');
+    row.setAttribute('aria-selected', String(choice === selectedChoice));
+    rows.push(row);
+  }
+  if (rows.length === 0) {
+    const none = document.createElement('li');
+    none.className = 'combo-empty';
+    none.textContent = 'No matching script';
+    rows.push(none);
+  }
+  scriptList.replaceChildren(...rows);
+}
+
 /** Shows the sample-script picker, enabled only while the selected run's session is active. */
 function renderScriptControls(character: RunView | undefined): void {
   if (devTools) devTools.hidden = !character?.devGrantsEnabled;
@@ -399,6 +480,7 @@ function renderScriptControls(character: RunView | undefined): void {
     !character.stopped &&
     character.session === 'active';
   scriptChoice.disabled = !live || scriptRequestBusy;
+  renderScriptCombo(choices, character?.scriptName, live && !scriptRequestBusy);
   const running = Boolean(character?.scriptName);
   const switching = running && scriptChoice.value !== character?.scriptName;
   const runState = !live ? 'unavailable' : running ? 'running' : 'stopped';
@@ -446,6 +528,58 @@ async function requestScript(body: { action: 'start'; script: string } | { actio
   }
 }
 scriptChoice?.addEventListener('change', () => render());
+scriptSearch?.addEventListener('focus', () => {
+  if (comboQuery !== null || scriptSearch.disabled) return;
+  comboQuery = '';
+  scriptSearch.select?.();
+  render();
+});
+scriptSearch?.addEventListener('click', () => {
+  if (comboQuery !== null || scriptSearch.disabled) return;
+  comboQuery = '';
+  scriptSearch.select?.();
+  render();
+});
+scriptSearch?.addEventListener('input', () => {
+  comboQuery = scriptSearch.value;
+  comboActive = '';
+  render();
+});
+scriptSearch?.addEventListener('blur', () => {
+  if (comboQuery === null) return;
+  comboQuery = null;
+  render();
+});
+scriptSearch?.addEventListener('keydown', (event) => {
+  const choices = runs.get(selected)?.choices ?? [];
+  if (event.key === 'Escape') {
+    comboQuery = null;
+    render();
+    return;
+  }
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp' && event.key !== 'Enter') return;
+  event.preventDefault();
+  if (comboQuery === null) {
+    comboQuery = '';
+    render();
+    return;
+  }
+  const matches = scriptMatches(choices, comboQuery);
+  if (event.key === 'Enter') {
+    if (comboActive && matches.includes(comboActive)) chooseScript(comboActive);
+    return;
+  }
+  const at = matches.indexOf(comboActive);
+  const next = event.key === 'ArrowDown' ? at + 1 : at - 1;
+  comboActive = matches[(next + matches.length) % matches.length] ?? '';
+  render();
+});
+// Choosing on mousedown keeps the input from blurring first, which would close the list.
+scriptList?.addEventListener('mousedown', (event) => {
+  event.preventDefault();
+  const row = (event.target as HTMLElement | null)?.closest?.('[data-value]') as HTMLElement | null;
+  if (row?.dataset.value) chooseScript(row.dataset.value);
+});
 scriptStart?.addEventListener('click', () => {
   if (scriptChoice?.value) void requestScript({ action: 'start', script: scriptChoice.value });
 });

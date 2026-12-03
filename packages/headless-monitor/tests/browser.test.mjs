@@ -483,6 +483,46 @@ test('script picker groups category folders and labels their scripts', async () 
   assert.equal(chat.label, 'Random Events');
   assert.equal(chat.children[0].textContent, 'Strange Box');
   assert.equal(nodes.get('#script-choice').children.length, 3);
+  // The searchable list opens grouped, filters by words in the category or name, and picks with the keyboard.
+  const search = nodes.get('#script-search');
+  const list = nodes.get('#script-list');
+  assert.equal(list.hidden, true);
+  assert.equal(search.value, 'Idle', 'closed, it shows the selected script');
+  search.handlers.focus();
+  assert.equal(list.hidden, false);
+  assert.deepEqual(
+    list.children.map((row) => row.textContent),
+    [
+      'General',
+      'Idle · running',
+      'Navigation',
+      'Walk',
+      'Walk Loop',
+      'Random Events',
+      'Strange Box',
+    ],
+  );
+  search.value = 'nav loop';
+  search.handlers.input();
+  assert.deepEqual(
+    list.children.map((row) => row.textContent),
+    ['Navigation', 'Walk Loop'],
+  );
+  const key = (name) => search.handlers.keydown({ key: name, preventDefault() {} });
+  key('Enter');
+  assert.equal(nodes.get('#script-choice').value, 'navigation/walk-loop.mjs');
+  assert.equal(list.hidden, true);
+  assert.equal(search.value, 'Walk Loop');
+  search.handlers.focus();
+  search.value = 'zzz';
+  search.handlers.input();
+  assert.deepEqual(
+    list.children.map((row) => row.textContent),
+    ['No matching script'],
+  );
+  key('Escape');
+  assert.equal(list.hidden, true);
+  assert.equal(search.value, 'Walk Loop');
   finish();
   await task;
   monitor.close();

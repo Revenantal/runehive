@@ -58,6 +58,8 @@ export function monitorPlayer(player, notify) {
     ...(player.say && {
       say: async (text, signal) => {
         const outcome = await player.say(text, signal);
+        // The viewer's graphical client shows a person's own message locally; a bot's must be shown for it.
+        if (outcome.status === 'sent') notify('echoChat', text);
         notify('event', {
           type: 'message',
           source: 'script',
