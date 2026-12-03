@@ -556,11 +556,16 @@ test('passive scripts list their state and equip through the selected run only',
     clearTimeout: () => {},
     window: { addEventListener() {}, location: { origin: 'http://localhost' } },
     fetch: async (url, init) => {
+      if (String(url).includes('/passive-source')) {
+        fetched.push(url);
+        return { ok: true, json: async () => ({ source: '// reply code' }) };
+      }
       posts.push([url, JSON.parse(init.body)]);
       return { ok: true };
     },
   });
   const posts = [];
+  const fetched = [];
   let publisher;
   let finish;
   const task = monitor.runCharacter(
@@ -617,13 +622,28 @@ test('passive scripts list their state and equip through the selected run only',
   const [head] = rows[0].children;
   assert.deepEqual(
     head.children.map((cell) => cell.textContent),
-    ['reply.mjs', 'normal', 'idle · fired 3', 'Unequip'],
+    ['reply.mjs', 'normal', 'idle · fired 3', 'View', 'Unequip'],
   );
   const flee = rows[1].children[0].children;
   assert.equal(flee[1].className, 'passive-badge emergency');
-  assert.equal(flee[3].textContent, 'Equip');
-  assert.equal(flee[3].disabled, true, 'no free slot left');
+  assert.equal(flee[4].textContent, 'Equip');
+  assert.equal(flee[4].disabled, true, 'no free slot left');
+  // The code pane shows the active script until a passive one is chosen, and only one at a time.
+  assert.equal(nodes.get('#source').textContent, 'idle');
   head.children[3].handlers.click();
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.deepEqual(fetched, [
+    '/runs/bot/11111111-1111-4111-8111-111111111111/passive-source?name=chat%2Freply.mjs',
+  ]);
+  assert.equal(nodes.get('#source').textContent, '// reply code');
+  assert.equal(nodes.get('#tab-passive')['attr:aria-selected'], 'true');
+  assert.equal(nodes.get('#tab-active')['attr:aria-selected'], 'false');
+  nodes.get('#tab-active').handlers.click();
+  assert.equal(nodes.get('#source').textContent, 'idle');
+  nodes.get('#tab-passive').handlers.click();
+  assert.equal(nodes.get('#source').textContent, '// reply code', 'cached, not fetched again');
+  assert.equal(fetched.length, 1);
+  head.children[4].handlers.click();
   await new Promise((resolve) => setTimeout(resolve, 0));
   assert.deepEqual(posts, [
     [

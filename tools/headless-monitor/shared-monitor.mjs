@@ -88,6 +88,19 @@ export async function startSharedMonitor({
       return reply(500, { error: 'the script did not change' });
     }
   }
+  /** Returns the read-only source of one catalogued passive script, for the viewer's code pane. */
+  function handlePassiveSource(request, response, url, entry) {
+    response.setHeader('Cache-Control', 'no-store');
+    const name = new URL(url, 'http://monitor.invalid').searchParams.get('name');
+    const source =
+      request.method === 'GET' && typeof name === 'string' && entry.passiveChoices.includes(name)
+        ? entry.passiveSources[name]
+        : undefined;
+    response.writeHead(typeof source === 'string' ? 200 : 404, {
+      'Content-Type': 'application/json',
+    });
+    response.end(JSON.stringify(typeof source === 'string' ? { source } : { error: 'unknown' }));
+  }
   /** Equips or unequips one catalogued passive script for exactly this run. */
   async function handlePassives(request, response, prefix, entry) {
     response.setHeader('Cache-Control', 'no-store');
@@ -138,7 +151,9 @@ export async function startSharedMonitor({
         response.end();
         return;
       }
-      if (match[2] === '/passives') {
+      if (match[2] === '/passive-source') {
+        handlePassiveSource(request, response, url, entry);
+      } else if (match[2] === '/passives') {
         void handlePassives(request, response, match[1], entry).catch(() => response.destroy());
       } else if (match[2] === '/script') {
         void handleScript(request, response, match[1], entry).catch(() => response.destroy());
@@ -218,6 +233,7 @@ export async function startSharedMonitor({
         scriptChoices: options.scriptChoices ?? [],
         scriptControl: null,
         passiveChoices: options.passiveChoices ?? [],
+        passiveSources: options.passiveSources ?? {},
         passiveControl: null,
       };
       routes.set(prefix, entry);

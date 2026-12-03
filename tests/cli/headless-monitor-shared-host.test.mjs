@@ -95,3 +95,29 @@ test('passive equip requests reach only the selected run and only known passive 
   a.setPassiveControl(null);
   assert.equal((await post(aPath, { action: 'equip', name: 'chat/reply.mjs' })).status, 503);
 });
+
+test('passive source is served read-only, only for catalogued names of that run', async (t) => {
+  const host = await startSharedMonitor({ gameHost: '127.0.0.1', port: 0 });
+  t.after(() => host.close());
+  const run = randomUUID();
+  await host.attach({
+    id: 'test',
+    run,
+    label: 'Test',
+    script,
+    scriptChoices: ['idle.mjs'],
+    passiveChoices: ['chat/reply.mjs'],
+    passiveSources: { 'chat/reply.mjs': '// code' },
+  });
+  const get = (name, init) =>
+    fetch(
+      new URL(`/runs/test/${run}/passive-source?name=${encodeURIComponent(name)}`, host.url),
+      init,
+    );
+  const found = await get('chat/reply.mjs');
+  assert.equal(found.status, 200);
+  assert.deepEqual(await found.json(), { source: '// code' });
+  assert.equal((await get('chat/other.mjs')).status, 404);
+  assert.equal((await get('__proto__')).status, 404);
+  assert.equal((await get('chat/reply.mjs', { method: 'POST' })).status, 404);
+});

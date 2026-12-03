@@ -121,6 +121,14 @@ const passiveSlots = document.querySelector<HTMLElement>('#passive-slots');
 const passiveList = document.querySelector<HTMLElement>('#passive-list');
 const passiveStatus = document.querySelector<HTMLElement>('#passive-status');
 let passiveRequestBusy = false;
+const tabActive = document.querySelector<HTMLElement>('#tab-active');
+const tabPassive = document.querySelector<HTMLElement>('#tab-passive');
+const tabLabel = document.querySelector<HTMLElement>('#tab-label');
+/** Which script the code pane shows: the running active script, or one passive script's code. */
+let codeTab: 'active' | 'passive' = 'active';
+/** The passive script chosen for the code pane, and the code fetched so far for each. */
+let viewedPassive = '';
+const passiveSources = new Map<string, string>();
 const scriptSearch = document.querySelector<HTMLInputElement>('#script-search');
 const scriptList = document.querySelector<HTMLElement>('#script-list');
 /** The search text while the script list is open, or null while it is closed. */
@@ -519,7 +527,13 @@ function renderPassives(character: RunView | undefined, live: boolean): void {
       'click',
       () => void requestPassive(item.equipped ? 'unequip' : 'equip', item.name),
     );
-    head.append(name, badge, state, button);
+    const view = document.createElement('button');
+    view.type = 'button';
+    view.textContent = 'View';
+    view.title = "Show this passive script's code";
+    view.addEventListener('click', () => void viewPassive(item.name));
+    if (item.name === viewedPassive && codeTab === 'passive') row.className += ' viewed';
+    head.append(name, badge, state, view, button);
     const detail = document.createElement('div');
     detail.className = 'passive-detail';
     detail.textContent = `${item.description} Watches for: ${item.when}.`;
@@ -527,6 +541,30 @@ function renderPassives(character: RunView | undefined, live: boolean): void {
     return row;
   });
   passiveList.replaceChildren(...rows);
+}
+
+/** Shows one passive script's code in the code pane, fetching it the first time. */
+async function viewPassive(name: string): Promise<void> {
+  viewedPassive = name;
+  codeTab = 'passive';
+  render();
+  if (passiveSources.has(name)) return;
+  const character = runs.get(selected);
+  if (!character) return;
+  const epoch = selectionEpoch;
+  try {
+    const response = await fetch(
+      `${routePrefix(character)}/passive-source?name=${encodeURIComponent(name)}`,
+    );
+    const body: unknown = response.ok ? await response.json() : null;
+    if (record(body) && typeof body.source === 'string' && body.source.length <= 65536)
+      passiveSources.set(name, body.source);
+    else passiveSources.set(name, "// This passive script's code is not available.");
+  } catch {
+    if (epoch !== selectionEpoch) return;
+    passiveSources.set(name, "// This passive script's code could not be loaded.");
+  }
+  if (epoch === selectionEpoch) render();
 }
 
 /** Asks the host to equip or unequip one passive script; the stream shows the result. */
@@ -695,6 +733,14 @@ scriptStart?.addEventListener('click', () => {
   if (scriptChoice?.value) void requestScript({ action: 'start', script: scriptChoice.value });
 });
 scriptStop?.addEventListener('click', () => void requestScript({ action: 'stop' }));
+tabActive?.addEventListener('click', () => {
+  codeTab = 'active';
+  render();
+});
+tabPassive?.addEventListener('click', () => {
+  codeTab = 'passive';
+  render();
+});
 grantOpen?.addEventListener('click', () => grantDialog?.showModal());
 grantCancel?.addEventListener('click', () => grantDialog?.close());
 grantForm?.addEventListener('submit', (event) => {
@@ -1137,7 +1183,10 @@ function render(): void {
   scriptName.textContent = character?.scriptName || '—';
   renderScriptControls(character);
   renderTimeline();
-  const debugLine = connected && character?.debug.status === 'active' ? character.debug.line : null;
+  const debugLine =
+    connected && codeTab === 'active' && character?.debug.status === 'active'
+      ? character.debug.line
+      : null;
   source.dataset.debug = debugLine === null ? 'off' : 'observed';
   source.style.setProperty('--debug-line', String(debugLine === null ? 0 : debugLine - 1));
   const followKey = `${selected}:${character?.hash}:${debugLine}`;
@@ -1154,9 +1203,26 @@ function render(): void {
     }
   }
   followedLine = followKey;
-  const sourceText = character?.source || 'No script running';
-  if (renderedSource !== `${selected}:${character?.hash}:${sourceText.length}`) {
-    renderedSource = `${selected}:${character?.hash}:${sourceText.length}`;
+  const showingPassive = codeTab === 'passive';
+  tabActive?.setAttribute('aria-selected', String(!showingPassive));
+  tabPassive?.setAttribute('aria-selected', String(showingPassive));
+  const viewedItem = character?.passives.items.find((item) => item.name === viewedPassive);
+  if (tabLabel)
+    tabLabel.textContent = showingPassive
+      ? viewedItem
+        ? `${viewedItem.label} · ${viewedItem.equipped ? 'equipped' : 'not equipped'}`
+        : ''
+      : (character?.scriptName ?? '');
+  const sourceText = showingPassive
+    ? viewedPassive
+      ? (passiveSources.get(viewedPassive) ?? 'Loading…')
+      : 'Choose a passive script and press View to read its code'
+    : character?.source || 'No script running';
+  const sourceKey = showingPassive
+    ? `passive:${viewedPassive}:${sourceText.length}`
+    : `${selected}:${character?.hash}:${sourceText.length}`;
+  if (renderedSource !== sourceKey) {
+    renderedSource = sourceKey;
     source.textContent = sourceText;
     lineNumbers.textContent = sourceText
       .split('\n')

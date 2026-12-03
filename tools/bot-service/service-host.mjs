@@ -31,6 +31,7 @@ export async function startBotServiceHost({
   let monitor;
   let monitorUnavailable = false;
   let source;
+  const passiveSources = {};
   let manager = suppliedManager;
   const runs = new Map();
   /** Disables a failed monitor without stopping any ordinary-player worker. */
@@ -51,6 +52,11 @@ export async function startBotServiceHost({
         new URL('../headless-client/scripts/general/idle.mjs', import.meta.url),
         'utf8',
       );
+      for (const name of passiveNames)
+        passiveSources[name] = await readFile(
+          new URL(`../headless-client/passives/${name}`, import.meta.url),
+          'utf8',
+        );
       monitor = await startSharedMonitor({
         gameHost,
         bind: monitorBind,
@@ -115,6 +121,7 @@ export async function startBotServiceHost({
       script: { name: 'general/idle.mjs', source },
       scriptChoices: scriptNames,
       passiveChoices: passiveNames,
+      passiveSources,
     });
     if (monitor !== currentMonitor) {
       await attachment.detach();
