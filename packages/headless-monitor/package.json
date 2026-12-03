@@ -6,6 +6,7 @@
   "type": "module",
   "exports": "./src/index.ts",
   "dependencies": {
+    "lucide-static": "1.86.0",
     "prismjs": "1.30.0"
   }
 }

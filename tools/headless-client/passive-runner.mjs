@@ -45,7 +45,9 @@ export function createPassiveRunner({
           state: !entry
             ? 'unequipped'
             : running === entry
-              ? 'running'
+              ? entry.started
+                ? 'running'
+                : 'queued'
               : entry.queue.length
                 ? 'queued'
                 : 'idle',
@@ -92,6 +94,7 @@ export function createPassiveRunner({
   async function execute(entry, event) {
     const { def } = entry;
     running = entry;
+    entry.started = false;
     entry.fires++;
     entry.lastFiredAt = now();
     publish();
@@ -104,7 +107,11 @@ export function createPassiveRunner({
     try {
       await gate.runExclusive(
         { emergency: def.priority === 'emergency', signal: controller.signal },
-        () => entry.run(budgeted(def), controller.signal, Object.freeze({ ...event })),
+        () => {
+          entry.started = true;
+          publish();
+          return entry.run(budgeted(def), controller.signal, Object.freeze({ ...event }));
+        },
       );
       record('passive-ended', def, 'success', { key: event.key });
     } catch {

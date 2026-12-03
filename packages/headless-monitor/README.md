@@ -22,3 +22,9 @@ Open <http://127.0.0.1:4310/>. Each bot starts idle; stop or switch scripts via 
 | `bot-service bot start <name>` / `stop <name>` / `list` | Manage independent bots |
 
 See the [CLI guide](docs/cli.md) for every flag, configuration, examples and troubleshooting. The game view uses a bounded in-memory replay and can become unavailable during a long session; it is not a durable recording.
+
+### Icon attribution
+
+Monitor icons use [Lucide](https://lucide.dev/), copyright 2026 Lucide Icons and
+Contributors, under the ISC license. See [LUCIDE-LICENSE](LUCIDE-LICENSE),
+including attribution for icons derived from Feather.

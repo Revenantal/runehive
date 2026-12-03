@@ -641,11 +641,29 @@ test('passive scripts list their state and equip through the selected run only',
   update();
   assert.equal(nodes.get('#passive-slots').textContent, '1 of 1 equipped');
   assert.equal(list.children.length, 1, 'only equipped scripts are listed');
-  const [name, icon, eye] = list.children[0].children;
+  const [name, activity, icon, eye] = list.children[0].children;
+  assert.equal(activity.textContent, '×3');
+  assert.match(activity.title, /3 triggers started or waiting/);
   assert.equal(name.textContent, 'reply.mjs');
   assert.match(icon.title, /^Normal: waits/);
   assert.equal(icon.textContent, '⏱');
   assert.equal(eye.title, 'View reply.mjs code');
+  for (const [state, label] of [
+    ['queued', 'Queued'],
+    ['running', 'Running'],
+  ]) {
+    publisher.setPassives({
+      slots: 1,
+      items: [{ ...item('chat/reply.mjs', true), state }, item('combat/flee.mjs', false)],
+    });
+    update();
+    assert.equal(list.children[0].children[1].textContent, label);
+  }
+  publisher.setPassives({
+    slots: 1,
+    items: [item('chat/reply.mjs', true), item('combat/flee.mjs', false)],
+  });
+  update();
   // The picker is a multi-select grouped by folder, with a checkbox per script.
   const search = nodes.get('#passive-search');
   const picker = nodes.get('#passive-picker');
@@ -684,9 +702,9 @@ test('passive scripts list their state and equip through the selected run only',
   ]);
   assert.equal(nodes.get('#source').textContent, '// reply code');
   assert.match(nodes.get('#tab-label').textContent, /^Passive · reply\.mjs/);
-  list.children[0].children[2].handlers.click();
+  list.children[0].children[3].handlers.click();
   assert.equal(nodes.get('#source').textContent, 'idle');
-  list.children[0].children[2].handlers.click();
+  list.children[0].children[3].handlers.click();
   assert.equal(nodes.get('#source').textContent, '// reply code', 'cached, not fetched again');
   assert.equal(fetched.length, 1);
   finish();

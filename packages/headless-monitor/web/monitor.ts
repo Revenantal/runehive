@@ -585,6 +585,17 @@ function renderPassives(character: RunView | undefined, live: boolean): void {
     name.className = 'passive-name';
     name.textContent = item.label;
     name.title = `${item.description} Watches for: ${item.when}. Fired ${item.fires} time${item.fires === 1 ? '' : 's'}.`;
+    const activity = document.createElement('span');
+    activity.className = 'passive-activity';
+    activity.textContent =
+      item.state === 'running'
+        ? 'Running'
+        : item.state === 'queued'
+          ? 'Queued'
+          : item.fires
+            ? `×${item.fires}`
+            : '';
+    activity.title = `${item.fires} trigger${item.fires === 1 ? '' : 's'} started or waiting; ${item.suppressed} suppressed`;
     const help = priorityHelp[item.priority];
     const icon = document.createElement('span');
     icon.className = `passive-icon ${item.priority}`;
@@ -599,7 +610,7 @@ function renderPassives(character: RunView | undefined, live: boolean): void {
     eye.title = `View ${item.label} code`;
     eye.setAttribute('aria-label', `View ${item.label} code`);
     eye.addEventListener('click', () => void viewPassive(item.name));
-    row.append(name, icon, eye);
+    row.append(name, activity, icon, eye);
     return row;
   });
   if (lines.length === 0) {

@@ -157,6 +157,13 @@ const javascript = Buffer.from(
   stripTypeScriptTypes(readFileSync(new URL('../web/monitor.ts', import.meta.url), 'utf8')),
 );
 const css = readFileSync(new URL('../web/monitor.css', import.meta.url));
+// Fixed Lucide assets; never resolve paths supplied by a request.
+const icons = new Map(
+  ['check', 'x', 'eye', 'timer', 'zap'].map((name) => [
+    `/icons/${name}.svg`,
+    readFileSync(require.resolve(`lucide-static/icons/${name}.svg`)),
+  ]),
+);
 const eventTypes = new Set<MonitorEventType>([
   'session',
   'position',
@@ -526,8 +533,10 @@ export function createHeadlessMonitor(options: HeadlessMonitorOptions): Headless
       publish();
       return;
     }
-    const asset: readonly [Buffer, string] | null =
-      request.url === '/'
+    const icon = icons.get(request.url ?? '');
+    const asset: readonly [Buffer, string] | null = icon
+      ? [icon, 'image/svg+xml']
+      : request.url === '/'
         ? [html, 'text/html; charset=utf-8']
         : request.url === '/prism.js'
           ? [prism, 'text/javascript; charset=utf-8']

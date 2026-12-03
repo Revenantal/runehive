@@ -349,6 +349,13 @@ test('allows only static read-only routes and renders script source as text', as
   assert.match(page, /<summary>Filters<\/summary>/);
   assert.doesNotMatch(css, /\.scene img \{[^}]*(object-fit|width: 100%)/);
   assert.match(html.headers['Content-Security-Policy'], /default-src 'self'/);
+  for (const name of ['check', 'x', 'eye', 'timer', 'zap']) {
+    const icon = request(monitor, `/icons/${name}.svg`);
+    assert.equal(icon.status, 200);
+    assert.match(icon.headers['Content-Type'], /image\/svg\+xml/);
+    assert.match(icon.chunks[0].toString(), /<svg/);
+  }
+  assert.equal(request(monitor, '/icons/not-allowed.svg').status, 404);
   const prism = request(monitor, '/prism.js');
   assert.equal(prism.status, 200);
   assert.match(prism.chunks[0].toString(), /Prism/);

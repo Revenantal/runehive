@@ -996,13 +996,20 @@ pre {
   width: 22px;
   height: 24px;
   cursor: help;
-  color: transparent;
   font-size: 0;
-  background: center / 18px 18px no-repeat
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23eeeeee' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='13' r='8'/%3E%3Cpath d='M12 9v4l3 2M9 2h6M12 2v3'/%3E%3C/svg%3E");
 }
-.passive-icon.emergency {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23ffbd96' stroke='%23ffbd96' stroke-linejoin='round'%3E%3Cpath d='M13 2 4 14h7l-1 8 10-12h-7z'/%3E%3C/svg%3E");
+.passive-icon::before,
+.passive-eye::before {
+  content: '';
+  display: block;
+  width: 18px;
+  height: 18px;
+  background-color: #eeeeee;
+  mask: url('/icons/timer.svg') center / contain no-repeat;
+}
+.passive-icon.emergency::before {
+  background-color: #ffbd96;
+  mask-image: url('/icons/zap.svg');
 }
 .passive-eye {
   display: inline-flex;
@@ -1015,11 +1022,23 @@ pre {
   border: 1px solid #888888;
   border-radius: 3px;
   background: #202020;
-  color: transparent;
   font-size: 0;
-  background: #202020 center / 18px 18px no-repeat
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E");
   cursor: pointer;
+}
+.passive-eye::before {
+  background-color: #ffffff;
+  mask-image: url('/icons/eye.svg');
+}
+.passive-activity {
+  color: #d7d7d7;
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+.passive[data-state='running'] .passive-activity {
+  color: #ffe39b;
+}
+.passive[data-state='queued'] .passive-activity {
+  color: #9ecbff;
 }
 .passive-eye:hover,
 .passive-eye:focus-visible {
@@ -1083,11 +1102,11 @@ pre {
 }
 .mode-status[data-state='enabled']::before {
   content: '';
-  background: center / 16px 16px no-repeat
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23baffc8' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12 5 5L20 6'/%3E%3C/svg%3E");
+  background: #a8ffb8;
+  mask: url('/icons/check.svg') center / contain no-repeat;
 }
 .mode-status[data-state='disabled']::before {
   content: '';
-  background: center / 15px 15px no-repeat
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffc0c0' stroke-width='3' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6 6 18'/%3E%3C/svg%3E");
+  background: #ffc0c0;
+  mask: url('/icons/x.svg') center / contain no-repeat;
 }
