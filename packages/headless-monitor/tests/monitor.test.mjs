@@ -336,7 +336,7 @@ test('allows only static read-only routes and renders script source as text', as
   for (const id of ['character', 'session', 'position', 'refresh-rate'])
     assert.match(topBar, new RegExp(`id="${id}"`));
   assert.equal((topBar.match(/<code class="status"/g) ?? []).length, 4);
-  assert.match(topBar, /<code id="connection" class="status"/);
+  assert.match(topBar, /data-label="state"[\s\S]*?id="session"[\s\S]*?id="connection"/);
   assert.doesNotMatch(page, /Current step|id="step"|id="last-known"/);
   assert.match(page, /width="765"\s+height="503"/);
   for (const id of ['event-filter', 'type-chips', 'level-chips', 'events-scroll'])

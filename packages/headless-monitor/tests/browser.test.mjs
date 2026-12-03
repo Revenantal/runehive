@@ -190,9 +190,8 @@ test('browser applies incremental updates, filters events and keeps stopped runs
   assert.equal(nodes.get('#position').dataset.state, 'known');
   assert.equal(nodes.get('#session').dataset.state, 'active');
   assert.equal(nodes.get('#mode-dev').textContent, 'enabled');
-  assert.equal(nodes.get('#mode-debug').textContent, 'off');
-  assert.equal(nodes.get('#mode-grants').textContent, 'off');
-  assert.equal(nodes.get('#script-debug').textContent, 'debug off');
+  assert.equal(nodes.get('#mode-debug').textContent, 'disabled');
+  assert.equal(nodes.get('#mode-grants').textContent, 'disabled');
   assert.equal(nodes.get('#source').textContent, '<script>unsafe()</script>');
   assert.equal(nodes.get('#line-numbers').textContent, '1');
   nodes.get('#source-scroll').scrollTop = 17;
@@ -765,7 +764,6 @@ test('timeline seeks a read-only historical viewer and returns to live', async (
   const position = nodes.get('#timeline-position');
   assert.equal(nodes.get('#mode-grants').textContent, 'enabled');
   assert.equal(nodes.get('#mode-debug').textContent, 'enabled');
-  assert.equal(nodes.get('#script-debug').textContent, 'debug enabled');
   assert.equal(nodes.get('#source').dataset.debug, 'observed');
   assert.equal(nodes.get('#source').style['--debug-line'], '0');
   const variableTokens = nodes.get('#debug-values').children;

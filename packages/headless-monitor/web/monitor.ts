@@ -90,7 +90,6 @@ const connection = element('#connection');
 const modeDev = element('#mode-dev');
 const modeDebug = element('#mode-debug');
 const modeGrants = element('#mode-grants');
-const scriptDebug = element('#script-debug');
 const debugVariables = element('#debug-variables');
 const debugValues = element('#debug-values');
 const viewerCount = element('#viewer-count');
@@ -1227,6 +1226,7 @@ function render(): void {
   selector.value = selected;
   const character = runs.get(selected);
   modeDev.textContent = connected ? 'enabled' : 'unknown';
+  modeDev.dataset.state = modeDev.textContent;
   const debugStatus =
     !connected || !character
       ? 'unknown'
@@ -1234,9 +1234,9 @@ function render(): void {
         ? 'unavailable'
         : character.debug.enabled
           ? 'enabled'
-          : 'off';
+          : 'disabled';
   modeDebug.textContent = debugStatus;
-  scriptDebug.textContent = `debug ${debugStatus}`;
+  modeDebug.dataset.state = debugStatus;
   debugVariables.hidden =
     !connected || !character?.debug.enabled || character.debug.status !== 'active';
   renderVariables(character?.debug.variables || 'No supported variables observed yet');
@@ -1247,10 +1247,11 @@ function render(): void {
           character.stopped ||
           character.session === 'closed' ||
           character.session === 'error'
-        ? 'off'
+        ? 'disabled'
         : character.session === 'active'
           ? 'enabled'
           : 'pending';
+  modeGrants.dataset.state = modeGrants.textContent;
   const available = character?.renderer === 'available';
   if (available && !character.stopped && viewerRun !== selected) {
     viewerRun = selected;
@@ -1384,7 +1385,7 @@ stream.onerror = () => {
   modeDev.textContent = 'unknown';
   modeDebug.textContent = 'unknown';
   modeGrants.textContent = 'unknown';
-  scriptDebug.textContent = 'debug unknown';
+  for (const mode of [modeDev, modeDebug, modeGrants]) mode.dataset.state = 'unknown';
   source.dataset.debug = 'off';
   debugVariables.hidden = true;
   connection.dataset.state = 'disconnected';

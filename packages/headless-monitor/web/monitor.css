@@ -317,9 +317,6 @@ h2 {
   align-items: center;
   gap: 12px;
 }
-#script-debug {
-  color: #858585;
-}
 .scene {
   position: relative;
   width: 765px;
@@ -1018,4 +1015,29 @@ pre {
   color: #8a8a8a;
   font-size: 0.75rem;
   min-height: 1em;
+}
+
+/* Original inline status icons; labels remain visible for clarity and accessibility. */
+.status-icon {
+  width: 14px;
+  height: 14px;
+  vertical-align: -3px;
+  fill: none;
+  stroke: #a0a0a0;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.mode-status::before {
+  content: '?';
+  margin-right: 4px;
+  color: #a0a0a0;
+}
+.mode-status[data-state='enabled']::before {
+  content: '✓';
+  color: #7ee08f;
+}
+.mode-status[data-state='disabled']::before {
+  content: '✕';
+  color: #ff8f8f;
 }
