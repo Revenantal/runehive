@@ -3,13 +3,13 @@ import { test } from 'node:test';
 import { SessionObservations } from '../src/session/observations.ts';
 
 /** Packs a local teleport into the player update bit section. */
-function teleport() {
+function teleport(x = 50, z = 40) {
   const bits = [
     [1, 1],
     [3, 2],
     [0, 2],
-    [50, 7],
-    [40, 7],
+    [x, 7],
+    [z, 7],
     [0, 2],
   ]
     .map(([n, size]) => n.toString(2).padStart(size, '0'))
@@ -36,6 +36,20 @@ test('decodes fragmented region and player packets and invalidates on disconnect
   assert.deepEqual(session.snapshot(), { status: 'stale' });
   assert.deepEqual(session.journal.snapshot(), { status: 'stale' });
   assert.equal(session.error, 'DISCONNECTED');
+});
+
+test('crossing a zone invalidates previously issued scene tickets', () => {
+  const session = new SessionObservations({ nextInt: 0 });
+  const update = (payload) => Uint8Array.from([167, 0, payload.length, ...payload]);
+  session.receive(Uint8Array.from([231, 1, 150, 1, 151]));
+  session.receive(update(teleport()));
+  const ticket = session.scene.commitCapture(session.scene.beginCapture(), true);
+  assert.equal(ticket.isCurrent(), true);
+  session.receive(update(teleport(51)));
+  assert.equal(ticket.isCurrent(), true);
+  session.receive(update(teleport(56)));
+  assert.equal(ticket.isCurrent(), false);
+  assert.equal(session.journal.snapshot().status, 'available');
 });
 
 test('unknown framing and malformed player updates fail closed', () => {

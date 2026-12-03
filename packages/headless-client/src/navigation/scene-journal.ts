@@ -1,3 +1,4 @@
+import { activeZoneWindow } from './active-zone-window.ts';
 import { ZoneDecoder } from '../protocol/zone-decoder.ts';
 import type { ZoneEvent } from '../protocol/zone-decoder.ts';
 import type { ServerPacket } from '../protocol/packet-stream.ts';
@@ -70,13 +71,26 @@ export class SceneJournal {
         x: Math.floor(position.tile.x / 8) * 8,
         z: Math.floor(position.tile.z / 8) * 8,
       };
-      if (
-        (this.level !== null && this.level !== position.tile.level) ||
-        (this.centerZone !== null &&
-          (this.centerZone.x !== centerZone.x || this.centerZone.z !== centerZone.z))
-      ) {
+      if (this.level !== null && this.level !== position.tile.level) {
         this.invalidate();
         return;
+      }
+      if (
+        this.centerZone !== null &&
+        (this.centerZone.x !== centerZone.x || this.centerZone.z !== centerZone.z)
+      ) {
+        try {
+          if (
+            Math.abs(this.centerZone.x - centerZone.x) > 8 ||
+            Math.abs(this.centerZone.z - centerZone.z) > 8
+          )
+            throw new Error('ZONE_SHIFT_TOO_LARGE');
+          activeZoneWindow(this.origin, centerZone, position.tile.level);
+          this.append({ kind: 'zone-window-shift', from: this.centerZone, to: centerZone });
+        } catch {
+          this.invalidate();
+          return;
+        }
       }
       this.centerZone = centerZone;
       if (!this.decoder) {

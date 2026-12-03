@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SceneJournal } from '../src/navigation/scene-journal.ts';
+import { activeZoneWindow } from '../src/navigation/active-zone-window.ts';
+import { hasObservedRefreshEvidence } from '../src/navigation/observed-refresh.ts';
 
 const packet = (name, data = []) => ({ opcode: 0, name, payload: Uint8Array.from(data) });
 const known = { status: 'known', tile: { x: 3250, z: 3248, level: 0 } };
@@ -50,12 +52,55 @@ test('losing initial events, timed changes, level changes and overflow invalidat
   assert.equal(small.snapshot().status, 'stale');
 });
 
-test('crossing a zone invalidates old update coverage even on the same level', () => {
+test('adjacent zone crossings are recorded, while skipped zones fail closed', () => {
   const journal = new SceneJournal();
   journal.accept(rebuild, unknown);
   journal.accept(packet('PLAYER_INFO'), known);
   journal.accept(packet('PLAYER_INFO'), { status: 'known', tile: { ...known.tile, x: 3256 } });
+  const snapshot = journal.snapshot();
+  assert.equal(snapshot.status, 'available');
+  assert.deepEqual(snapshot.centerZone, { x: 3256, z: 3248 });
+  assert.deepEqual(snapshot.events[1], {
+    kind: 'zone-window-shift',
+    from: { x: 3248, z: 3248 },
+    to: { x: 3256, z: 3248 },
+  });
+  snapshot.events[1].from.x = 1;
+  assert.equal(journal.snapshot().events[1].from.x, 3248);
+  journal.accept(packet('PLAYER_INFO'), { status: 'known', tile: { ...known.tile, x: 3280 } });
   assert.equal(journal.snapshot().status, 'stale');
+});
+
+test('shifted packet history needs new zone resets before it verifies', () => {
+  const origin = { x: 3200, z: 3208 };
+  const start = { x: 3248, z: 3248 };
+  const east = { x: 3256, z: 3248 };
+  const moved = { status: 'known', tile: { x: 3256, z: 3248, level: 0 } };
+  const journal = new SceneJournal();
+  const candidate = { status: 'candidate', zones: 49 };
+  const zones = (center) => activeZoneWindow(origin, center, 0);
+  const key = ({ x, z }) => `${x}:${z}`;
+  const sendReset = (zone, position) =>
+    journal.accept(
+      packet('UPDATE_ZONE_FULL_FOLLOWS', [zone.x - origin.x, zone.z - origin.z]),
+      position,
+    );
+  journal.accept(rebuild, unknown);
+  journal.accept(packet('PLAYER_INFO'), known);
+  zones(start).forEach((zone) => sendReset(zone, known));
+  journal.accept(packet('PLAYER_INFO'), known);
+  assert.equal(hasObservedRefreshEvidence(candidate, journal.snapshot()), true);
+  journal.accept(packet('PLAYER_INFO'), moved);
+  assert.equal(hasObservedRefreshEvidence(candidate, journal.snapshot()), false);
+  const previous = new Set(zones(start).map(key));
+  zones(east)
+    .filter((zone) => !previous.has(key(zone)))
+    .forEach((zone) => sendReset(zone, moved));
+  assert.equal(hasObservedRefreshEvidence(candidate, journal.snapshot()), false);
+  journal.accept(packet('PLAYER_INFO'), moved);
+  assert.equal(hasObservedRefreshEvidence(candidate, journal.snapshot()), true);
+  journal.accept(packet('PLAYER_INFO'), known);
+  assert.equal(hasObservedRefreshEvidence(candidate, journal.snapshot()), false);
 });
 
 test('disconnect is permanent even if a later rebuild is supplied', () => {

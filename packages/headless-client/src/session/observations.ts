@@ -46,7 +46,17 @@ export class SessionObservations {
         this.interfaceState.apply(packet);
         if (packet.name === 'REBUILD_NORMAL') this.position.rebuild(packet.payload);
         else if (packet.name === 'PLAYER_INFO') {
+          const previous = this.position.snapshot();
           this.position.update(packet.payload);
+          const current = this.position.snapshot();
+          if (
+            previous.status === 'known' &&
+            current.status === 'known' &&
+            (previous.tile.level !== current.tile.level ||
+              Math.floor(previous.tile.x / 8) !== Math.floor(current.tile.x / 8) ||
+              Math.floor(previous.tile.z / 8) !== Math.floor(current.tile.z / 8))
+          )
+            this.scene.invalidate();
           this.publicChat.apply(packet.payload);
         } else if (packet.name === 'NPC_INFO') {
           const own = this.position.snapshot();

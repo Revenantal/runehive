@@ -4,7 +4,7 @@
 
 ## Current implementation
 
-This is a design investigation, not a completed cross-zone implementation. `buildCandidateScene` masks every tile outside the current 8×8 zone, in addition to the coverage and perception masks. `SceneJournal` invalidates its current epoch when the observed character enters another zone, until a later `REBUILD_NORMAL`. These protections mean the current trusted `navigateTo` cannot reliably cross an ordinary zone boundary, even before considering a 64×64 region seam or a long journey. A missing route in that model is unknown, not evidence of a world wall.
+This is an incremental investigation, not a completed cross-zone implementation. `buildCandidateScene` still masks every tile outside the current 8×8 zone, in addition to the coverage and perception masks. The journal now records an adjacent same-level zone shift, invalidates previously issued scene tickets, and requires newly entered zones to reset and a later player-update boundary before its refresh verifier accepts the new window. Larger jumps, level changes and lost continuity still invalidate the journal. Synthetic tests cover these rules; the shifted-window handling has not yet been verified live. The current trusted `navigateTo` therefore still cannot cross an ordinary zone boundary. A missing route in that model is unknown, not evidence of a world wall.
 
 ## Source observations, not live proof
 
