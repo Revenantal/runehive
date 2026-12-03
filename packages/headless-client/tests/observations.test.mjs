@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SessionObservations } from '../src/session/observations.ts';
+import { MovementController } from '../src/actions/movement-controller.ts';
 
 /** Packs a local teleport into the player update bit section. */
 function teleport(x = 50, z = 40) {
@@ -50,6 +51,95 @@ test('crossing a zone invalidates previously issued scene tickets', () => {
   session.receive(update(teleport(56)));
   assert.equal(ticket.isCurrent(), false);
   assert.equal(session.journal.snapshot().status, 'available');
+});
+
+test('a settled walk can observe arrival before the crossing invalidates its ticket', async () => {
+  const actions = { movement: null };
+  const session = new SessionObservations({ nextInt: 0 }, () =>
+    actions.movement?.update(session.snapshot()),
+  );
+  const update = (payload) => Uint8Array.from([167, 0, payload.length, ...payload]);
+  session.receive(Uint8Array.from([231, 1, 150, 1, 151]));
+  session.receive(update(teleport(55)));
+  const ticket = session.scene.commitCapture(session.scene.beginCapture(), true);
+  actions.movement = new MovementController({
+    position: () => session.snapshot(),
+    scene: () => ({
+      origin: { x: 3200, z: 3200 },
+      level: 0,
+      grid: { blocked: new Uint8Array(4096), edges: new Uint8Array(4096) },
+      ticket,
+    }),
+    send: async () => {},
+  });
+  const walk = actions.movement.moveTo(
+    { x: 3256, z: 3248, level: 0 },
+    new AbortController().signal,
+  );
+  await Promise.resolve();
+  session.receive(update(teleport(56)));
+  assert.deepEqual(await walk, { status: 'completed', reason: 'arrival-observed' });
+  assert.equal(ticket.isCurrent(), false);
+});
+
+test('a crossing short of the destination remains unknown', async () => {
+  const actions = { movement: null };
+  const session = new SessionObservations({ nextInt: 0 }, () =>
+    actions.movement?.update(session.snapshot()),
+  );
+  const update = (payload) => Uint8Array.from([167, 0, payload.length, ...payload]);
+  session.receive(Uint8Array.from([231, 1, 150, 1, 151]));
+  session.receive(update(teleport(55)));
+  const ticket = session.scene.commitCapture(session.scene.beginCapture(), true);
+  actions.movement = new MovementController({
+    position: () => session.snapshot(),
+    scene: () => ({
+      origin: { x: 3200, z: 3200 },
+      level: 0,
+      grid: { blocked: new Uint8Array(4096), edges: new Uint8Array(4096) },
+      ticket,
+    }),
+    send: async () => {},
+  });
+  const walk = actions.movement.moveTo(
+    { x: 3257, z: 3248, level: 0 },
+    new AbortController().signal,
+  );
+  await Promise.resolve();
+  session.receive(update(teleport(56)));
+  assert.equal((await walk).status, 'unknown');
+});
+
+test('an unsettled walk remains unknown when its arrival crosses a zone', async () => {
+  const actions = { movement: null };
+  let settle;
+  const session = new SessionObservations({ nextInt: 0 }, () =>
+    actions.movement?.update(session.snapshot()),
+  );
+  const update = (payload) => Uint8Array.from([167, 0, payload.length, ...payload]);
+  session.receive(Uint8Array.from([231, 1, 150, 1, 151]));
+  session.receive(update(teleport(55)));
+  const ticket = session.scene.commitCapture(session.scene.beginCapture(), true);
+  actions.movement = new MovementController({
+    position: () => session.snapshot(),
+    scene: () => ({
+      origin: { x: 3200, z: 3200 },
+      level: 0,
+      grid: { blocked: new Uint8Array(4096), edges: new Uint8Array(4096) },
+      ticket,
+    }),
+    send: () =>
+      new Promise((resolve) => {
+        settle = resolve;
+      }),
+  });
+  const walk = actions.movement.moveTo(
+    { x: 3256, z: 3248, level: 0 },
+    new AbortController().signal,
+  );
+  session.receive(update(teleport(56)));
+  settle();
+  assert.equal((await walk).status, 'unknown');
 });
 
 test('unknown framing and malformed player updates fail closed', () => {

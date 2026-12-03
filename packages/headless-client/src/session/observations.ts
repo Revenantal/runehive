@@ -44,19 +44,18 @@ export class SessionObservations {
         this.scene.onPacket(packet.name);
         this.evidence.apply(packet);
         this.interfaceState.apply(packet);
+        let zoneShift = false;
         if (packet.name === 'REBUILD_NORMAL') this.position.rebuild(packet.payload);
         else if (packet.name === 'PLAYER_INFO') {
           const previous = this.position.snapshot();
           this.position.update(packet.payload);
           const current = this.position.snapshot();
-          if (
+          zoneShift =
             previous.status === 'known' &&
             current.status === 'known' &&
             (previous.tile.level !== current.tile.level ||
               Math.floor(previous.tile.x / 8) !== Math.floor(current.tile.x / 8) ||
-              Math.floor(previous.tile.z / 8) !== Math.floor(current.tile.z / 8))
-          )
-            this.scene.invalidate();
+              Math.floor(previous.tile.z / 8) !== Math.floor(current.tile.z / 8));
           this.publicChat.apply(packet.payload);
         } else if (packet.name === 'NPC_INFO') {
           const own = this.position.snapshot();
@@ -64,6 +63,12 @@ export class SessionObservations {
         }
         this.groundTracker.apply(packet, this.position.snapshot());
         this.journal.accept(packet, this.position.snapshot());
+        if (zoneShift && !this.journal.isInvalid) {
+          // Let an already-dispatched walk observe its exact destination before retiring the old
+          // ticket. A non-arrival or an unsettled write remains unresolved after invalidation.
+          this.onUpdate();
+          this.scene.invalidate();
+        }
         if (this.journal.isInvalid) this.scene.invalidate();
         this.onUpdate();
       }
