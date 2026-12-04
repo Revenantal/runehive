@@ -459,6 +459,33 @@ test('alternate climb search is bounded and does not bypass stale scenes', async
   });
 });
 
+test('level changes require an offered directional climb and never open a closed trapdoor', async () => {
+  const { createLocalJourneyOperations } = await import('../src/navigation/local-journey.ts');
+  let location = {
+    id: 88,
+    name: 'Trapdoor',
+    tile: { x: 3226, z: 3226, level: 1 },
+    options: [{ number: 1, label: 'Open' }],
+  };
+  const ops = createLocalJourneyOperations({
+    position: () => ({ status: 'known', tile: { ...start, level: 1 } }),
+    nearbyLocations: () => ({ status: 'known', locations: [location] }),
+  });
+  assert.deepEqual(ops.plan({ ...target, level: 0 }), {
+    kind: 'unavailable',
+    reason: 'no-level-change-in-view',
+  });
+  location = { ...location, options: [{ number: 3, label: 'Climb-down' }] };
+  const step = ops.plan({ ...target, level: 0 });
+  assert.equal(step.kind, 'transition');
+  assert.equal(step.climb, 'down');
+  assert.equal(step.option, 3);
+  assert.deepEqual(ops.plan({ ...target, level: 2 }), {
+    kind: 'unavailable',
+    reason: 'no-level-change-in-view',
+  });
+});
+
 test('a destination on another level is reached by the climb the client offers, never assumed', async () => {
   const { createLocalJourneyOperations } = await import('../src/navigation/local-journey.ts');
   const stairs = (x, z, label) => ({
