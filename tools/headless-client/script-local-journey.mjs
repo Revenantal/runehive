@@ -33,6 +33,14 @@ export function withLocalJourney({ session, player, signal }) {
         );
         last = approach;
         const outcome = await approach.done;
+        // If planning alone found no route, no action can be unresolved: preserve the original
+        // unsent refusal so a caller may consider a different item without replaying anything.
+        if (
+          outcome.status === 'unknown' &&
+          outcome.reason === 'no-route-in-observed-scene' &&
+          approach.actionsStarted() === 0
+        )
+          return result;
         // Even a planning failure can follow an interrupted sent walk. Only a completed journey
         // establishes enough to retry the original interaction without hiding that uncertainty.
         if (outcome.status !== 'completed')

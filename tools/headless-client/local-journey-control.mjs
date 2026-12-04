@@ -36,10 +36,14 @@ export function createLocalJourneyControl({ session, player, signal }) {
     if (!Number.isSafeInteger(maxActions) || maxActions < 1 || maxActions > 256)
       throw new Error('INVALID_JOURNEY_BUDGET');
     const cancel = new AbortController();
+    let actionsStarted = 0;
     const runner = new JourneyRunner({
       plan: (target) => session.planLocalJourney(target, interaction),
       waitForScene: (deadline) => delay(100, undefined, { signal: deadline }),
-      execute: (step, deadline) => executor.execute(step, deadline),
+      execute: (step, deadline) => {
+        actionsStarted++;
+        return executor.execute(step, deadline);
+      },
     });
     active = true;
     const deadline = AbortSignal.any([
@@ -52,6 +56,7 @@ export function createLocalJourneyControl({ session, player, signal }) {
     });
     return Object.freeze({
       done,
+      actionsStarted: () => actionsStarted,
       progress: (after = 0) => runner.progress.read(after),
       cancel: () => cancel.abort(),
     });
