@@ -40,8 +40,12 @@ export class SessionObservations {
       const packets = this.frames.push(chunk);
       this.scene.setInputIncomplete(this.frames.incomplete);
       if (this.frames.incomplete) this.onUpdate();
+      let rebuildPending = false;
       for (const packet of packets) {
-        this.scene.onPacket(packet.name);
+        // A rebuild retires the scene only after the player update that follows it, so an arrival
+        // reported by that same update can still be recognised.
+        if (packet.name === 'REBUILD_NORMAL') rebuildPending = true;
+        else this.scene.onPacket(packet.name);
         this.evidence.apply(packet);
         this.interfaceState.apply(packet);
         let zoneShift = false;
@@ -63,15 +67,20 @@ export class SessionObservations {
         }
         this.groundTracker.apply(packet, this.position.snapshot());
         this.journal.accept(packet, this.position.snapshot());
-        if (zoneShift && !this.journal.isInvalid) {
+        if (
+          (zoneShift && !this.journal.isInvalid) ||
+          (rebuildPending && packet.name === 'PLAYER_INFO')
+        ) {
           // Let an already-dispatched walk observe its exact destination before retiring the old
           // ticket. A non-arrival or an unsettled write remains unresolved after invalidation.
           this.onUpdate();
           this.scene.invalidate();
+          if (packet.name === 'PLAYER_INFO') rebuildPending = false;
         }
         if (this.journal.isInvalid) this.scene.invalidate();
         this.onUpdate();
       }
+      if (rebuildPending) this.scene.invalidate();
       if (this.frames.error !== null) {
         this.failure = this.frames.error;
         this.position.invalidate();

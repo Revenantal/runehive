@@ -52,6 +52,7 @@ export class JourneyRunner {
     let sceneWaits = 0;
     let began = false;
     let pendingTransition: Tile | null = null;
+    const attempts = new Map<string, number>();
     /** Stores a terminal result exactly once. */
     const finish = (status: JourneyResult['status'], reason: string): JourneyResult => {
       const safeReason =
@@ -108,6 +109,11 @@ export class JourneyRunner {
       }
       if (step.kind === 'arrived') return finish('completed', 'arrival-observed');
       if (actions >= maxActions) return finish('unknown', 'action-budget-exhausted');
+      const key = `${step.kind}:${step.position.x},${step.position.z},${step.position.level}>${step.target.x},${step.target.z}`;
+      const seen = (attempts.get(key) ?? 0) + 1;
+      attempts.set(key, seen);
+      // The same observed position and next step three times means replanning is not progressing.
+      if (seen >= 3) return finish('unknown', 'no-progress-detected');
       if (signal.aborted) return finish('cancelled', 'cancelled-before-action');
       let outcome: JourneyActionOutcome;
       try {

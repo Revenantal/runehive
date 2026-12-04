@@ -151,3 +151,42 @@ test('unknown framing and malformed player updates fail closed', () => {
   unknown.receive(Uint8Array.of(255));
   assert.equal(unknown.error, 'UNKNOWN_PACKET');
 });
+
+test('a walk that arrives on the tick of a build-area rebuild is still completed', async () => {
+  const actions = { movement: null };
+  const session = new SessionObservations({ nextInt: 0 }, () =>
+    actions.movement?.update(session.snapshot()),
+  );
+  const update = (payload) => Uint8Array.from([167, 0, payload.length, ...payload]);
+  session.receive(Uint8Array.from([231, 1, 150, 1, 151]));
+  session.receive(update(teleport(55)));
+  const ticket = session.scene.commitCapture(session.scene.beginCapture(), true);
+  actions.movement = new MovementController({
+    position: () => session.snapshot(),
+    scene: () => ({
+      origin: { x: 3200, z: 3200 },
+      level: 0,
+      grid: { blocked: new Uint8Array(4096), edges: new Uint8Array(4096) },
+      ticket,
+    }),
+    send: async () => {},
+  });
+  const walk = actions.movement.moveTo(
+    { x: 3256, z: 3248, level: 0 },
+    new AbortController().signal,
+  );
+  await Promise.resolve();
+  const arrival = update(teleport(56));
+  session.receive(Uint8Array.from([231, 1, 150, 1, 151, ...arrival]));
+  assert.deepEqual(await walk, { status: 'completed', reason: 'arrival-observed' });
+  assert.equal(ticket.isCurrent(), false);
+});
+
+test('a rebuild without a following player update still retires the scene', () => {
+  const session = new SessionObservations({ nextInt: 0 });
+  session.receive(Uint8Array.from([231, 1, 150, 1, 151]));
+  session.receive(Uint8Array.from([167, 0, 4, ...teleport(55).slice(0, 4)]).slice(0, 0));
+  const ticket = session.scene.commitCapture(session.scene.beginCapture(), true);
+  session.receive(Uint8Array.from([231, 1, 150, 1, 151]));
+  assert.equal(ticket.isCurrent(), false);
+});

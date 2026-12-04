@@ -196,3 +196,19 @@ test('scene refresh waiting is bounded and never retries an unknown action', asy
   assert.equal((await uncertain.run(tile(2), new AbortController().signal)).status, 'unknown');
   assert.equal(retries, 0);
 });
+
+test('stops when the same observed position keeps producing the same next step', async () => {
+  let executed = 0;
+  const runner = new JourneyRunner({
+    plan: () => walk(0),
+    execute: async () => {
+      executed++;
+      return done;
+    },
+  });
+  assert.deepEqual(await runner.run(tile(9), new AbortController().signal), {
+    status: 'unknown',
+    reason: 'no-progress-detected',
+  });
+  assert.equal(executed, 2);
+});

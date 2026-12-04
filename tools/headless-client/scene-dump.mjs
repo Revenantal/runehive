@@ -1,6 +1,11 @@
 import net from 'node:net';
 import { loadStaticAssets } from '../../packages/headless-client/src/navigation/client-assets.ts';
-import { buildCoveredCollisionGrid } from '../../packages/headless-client/src/navigation/covered-collision-grid.ts';
+import { activeZoneWindow } from '../../packages/headless-client/src/navigation/active-zone-window.ts';
+import { buildCandidateScene } from '../../packages/headless-client/src/navigation/candidate-scene.ts';
+import { localPerceptionRadius } from '../../packages/headless-client/src/navigation/local-perception.ts';
+import { movementWindowOrigin } from '../../packages/headless-client/src/navigation/movement-window.ts';
+import { planObservedDoorRoute } from '../../packages/headless-client/src/navigation/observed-door-route.ts';
+import { buildWindowCollisionGrid } from '../../packages/headless-client/src/navigation/window-collision-grid.ts';
 import { findRoute } from '../../packages/headless-client/src/navigation/route.ts';
 
 const side = 64;
@@ -99,11 +104,12 @@ export function explainReach({ grid, origin, from, target }) {
 
 /** Lists placements in the window with the client's own name, options, shape and rotation. */
 export function describeLocations({ assets, level, center, radius }) {
-  const region = assets.regions.find((entry) => entry.dx === 0 && entry.dz === 0);
   const rows = [];
-  for (const placement of region?.placements ?? []) {
-    const x = assets.origin.x + placement.x;
-    const z = assets.origin.z + placement.z;
+  for (const { region, placement } of assets.regions.flatMap((entry) =>
+    entry.placements.map((item) => ({ region: entry, placement: item })),
+  )) {
+    const x = assets.origin.x + region.dx * side + placement.x;
+    const z = assets.origin.z + region.dz * side + placement.z;
     if (
       placement.level !== level ||
       Math.abs(x - center.x) > radius ||
@@ -166,6 +172,47 @@ export async function readMonitorPosition(name, url = 'http://127.0.0.1:4310/eve
   }
 }
 
+/**
+ * Plans offline from the static assets with an assumed fully refreshed scene. This explains the
+ * planner's reasoning only; it is not live scene evidence.
+ */
+export function explainPlan({ assets, center, target, level }) {
+  const window = movementWindowOrigin(assets.origin, center);
+  if (!window) return ['the position is outside the loaded assets or too close to a window edge'];
+  const area = { x: Math.floor(center.x / 8) * 8 - 48, z: Math.floor(center.z / 8) * 8 - 48 };
+  const centerZone = { x: Math.floor(center.x / 8) * 8, z: Math.floor(center.z / 8) * 8 };
+  const journal = {
+    status: 'available',
+    origin: area,
+    centerZone,
+    level,
+    events: [
+      ...activeZoneWindow(area, centerZone, level).map((zone) => ({ kind: 'reset', zone })),
+      { kind: 'player-update-boundary' },
+    ],
+  };
+  const candidate = buildCandidateScene(assets, journal, assets.origin, level, window);
+  if (candidate.status !== 'candidate') return [`no candidate scene: ${candidate.reason}`];
+  for (let x = 0; x < side; x++)
+    for (let z = 0; z < side; z++)
+      if (
+        Math.abs(window.x + x - center.x) > localPerceptionRadius ||
+        Math.abs(window.z + z - center.z) > localPerceptionRadius
+      )
+        candidate.grid.blocked[x * side + z] = 1;
+  const scene = { origin: window, level, grid: candidate.grid, ticket: { isCurrent: () => true } };
+  const result = planObservedDoorRoute(assets, journal, scene, center, { ...target, level });
+  if (result.status === 'unknown') return [`planner unknown: ${result.reason}`];
+  if (result.route.status === 'none') return ['planner: no route in the assumed-refreshed scene'];
+  return [
+    `planner: route of ${result.route.path.length} tiles with ${result.route.crossings.length} door crossings`,
+    ...result.route.crossings.map(
+      (crossing) =>
+        `  door #${crossing.door.id} at (${window.x + crossing.door.tile.x}, ${window.z + crossing.door.tile.z}) from (${window.x + crossing.from.x}, ${window.z + crossing.from.z}) to (${window.x + crossing.to.x}, ${window.z + crossing.to.z})`,
+    ),
+  ];
+}
+
 /** Parses `x,z[,char]` command-line coordinates. */
 function parseTile(text, level) {
   const [x, z, char] = String(text).split(',');
@@ -209,16 +256,25 @@ export async function main(argv, env = process.env) {
     Math.floor(center.z / 64),
     AbortSignal.timeout(60000),
   );
-  const grid = buildCoveredCollisionGrid(assets.regions, assets.definitions, level);
+  const window = movementWindowOrigin(assets.origin, center) ?? assets.origin;
+  const grid = buildWindowCollisionGrid(
+    assets.regions,
+    assets.definitions,
+    assets.origin,
+    window,
+    level,
+  );
   const locations = describeLocations({ assets, level, center, radius });
   const doors = locations.filter((row) => /open/i.test(row.options));
   const parsedMarks = marks.map((mark) => parseTile(mark, level));
   const out = [];
-  out.push(`Static model for the region at ${assets.origin.x},${assets.origin.z}; level ${level}.`);
+  out.push(
+    `Static model for the window at ${window.x},${window.z} (assets ${assets.origin.x},${assets.origin.z}); level ${level}.`,
+  );
   out.push(
     `@ = character (${center.x}, ${center.z}); D = location with an Open option; # blocked; | - wall edges.`,
   );
-  out.push(renderScene({ grid, origin: assets.origin, center, radius, marks: parsedMarks, doors }));
+  out.push(renderScene({ grid, origin: window, center, radius, marks: parsedMarks, doors }));
   out.push('\nNamed locations in the window (id name [options] shape rot blockwalk):');
   for (const row of locations)
     out.push(
@@ -227,7 +283,12 @@ export async function main(argv, env = process.env) {
   if (options.has('--reach')) {
     const target = parseTile(options.get('--reach'), level);
     out.push(`\nReach check toward (${target.x}, ${target.z}):`);
-    out.push(...explainReach({ grid, origin: assets.origin, from: center, target }));
+    out.push(...explainReach({ grid, origin: window, from: center, target }));
+  }
+  if (options.has('--plan')) {
+    const target = parseTile(options.get('--plan'), level);
+    out.push(`\nOffline plan toward (${target.x}, ${target.z}):`);
+    out.push(...explainPlan({ assets, center, target, level }));
   }
   out.push(
     '\nThis is the static model only: it has no live door changes, and the server is the authority.',
@@ -241,7 +302,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     (error) => {
       console.error(
         error.message === 'USAGE'
-          ? 'Usage: node tools/headless-client/scene-dump.mjs (--bot <name> | --at x,z) [--level 0] [--radius 14] [--mark x,z,char]... [--reach x,z]'
+          ? 'Usage: node tools/headless-client/scene-dump.mjs (--bot <name> | --at x,z) [--level 0] [--radius 14] [--mark x,z,char]... [--reach x,z] [--plan x,z]'
           : `Failed: ${error.message}`,
       );
       process.exitCode = 1;
