@@ -525,7 +525,7 @@ test('a server refusal settles an interaction without claiming it succeeded', (t
   assert.equal(store.read('test'), null);
 });
 
-test('an interrupted walk stays pending until a later walk arrives, then is superseded', (t) => {
+test('interrupted walks stay pending until a later request supersedes them', (t) => {
   const { store, workers, manager } = setup(t);
   const host = manager();
   host.start(request());
@@ -541,6 +541,7 @@ test('an interrupted walk stays pending until a later walk arrives, then is supe
     });
   const second = '22222222-2222-4222-8222-222222222222';
   const third = '33333333-3333-4333-8333-333333333333';
+  const fourth = '44444444-4444-4444-8444-444444444444';
   send('begin', walkId, { target: tile });
   send('begin', second, { target: tile });
   assert.equal(worker.message.ok, false, 'an uninterrupted pending walk still blocks a new one');
@@ -550,20 +551,31 @@ test('an interrupted walk stays pending until a later walk arrives, then is supe
   send('begin', second, { target: tile });
   assert.equal(worker.message.ok, true);
   assert.equal(store.read('test').pending.length, 2);
-  // A later request that is never sent leaves the interrupted walk unresolved.
-  send('finish', second, {
-    outcome: { status: 'unknown', reason: 'no-route-in-scene', requestSent: false },
-  });
-  assert.equal(store.read('test').pending.length, 1);
+  send('interrupt', second);
+  assert.deepEqual(
+    store.read('test').pending.map((item) => item.id),
+    [second],
+    'a later sent request supersedes the earlier interrupted walk',
+  );
+  assert.equal(store.read('test').recent.at(-1).result.reason, 'later-walk-request-sent');
+  // A later request that was never sent leaves the interrupted walk unresolved.
   send('begin', third, { target: tile });
   send('finish', third, {
+    outcome: { status: 'unknown', reason: 'no-route-in-scene', requestSent: false },
+  });
+  assert.deepEqual(
+    store.read('test').pending.map((item) => item.id),
+    [second],
+  );
+  send('begin', fourth, { target: tile });
+  send('finish', fourth, {
     outcome: { status: 'completed', reason: 'arrival-observed', requestSent: true },
   });
   const marker = store.read('test');
   assert.deepEqual(marker.pending, []);
   assert.deepEqual(
     marker.recent.map((item) => item.result.status),
-    ['not-sent', 'superseded', 'completed'],
+    ['superseded', 'not-sent', 'superseded', 'completed'],
   );
 });
 

@@ -18,7 +18,11 @@ export type LocalJourneyPorts = Readonly<{
   journal(): SceneJournalSnapshot;
   assets(): StaticAssets | null;
   nearbyLocations(): NearbyLocations;
-  walkTo(target: Tile, signal: AbortSignal): Promise<WalkOutcome>;
+  /** `handoffWithin` lets a leg that merely heads for a far destination end a little early. */
+  walkTo(
+    target: Tile & Readonly<{ handoffWithin?: number }>,
+    signal: AbortSignal,
+  ): Promise<WalkOutcome>;
   interact(
     target: NearbyLocation,
     option: number,
@@ -59,26 +63,6 @@ export function createLocalJourneyOperations(ports: LocalJourneyPorts): JourneyO
       return { kind: 'unavailable', reason: 'no-route-in-observed-scene' };
     if (sameTile(position.tile, destination)) return { kind: 'arrived', position: position.tile };
     const first = result.route.crossings[0];
-    const boundaryIndex = result.route.path.findIndex(
-      (tile) =>
-        Math.floor((scene.origin.x + tile.x) / 8) !== Math.floor(position.tile.x / 8) ||
-        Math.floor((scene.origin.z + tile.z) / 8) !== Math.floor(position.tile.z / 8),
-    );
-    const doorIndex = first
-      ? result.route.path.findIndex((tile) => tile.x === first.to.x && tile.z === first.to.z)
-      : -1;
-    if (first && doorIndex < 0) return { kind: 'unavailable', reason: 'inconsistent-door-route' };
-    if (boundaryIndex >= 0 && (!first || boundaryIndex < doorIndex)) {
-      const before = boundaryIndex === 0 ? null : result.route.path[boundaryIndex - 1];
-      const crossing = result.route.path[boundaryIndex];
-      if (!crossing) return { kind: 'unavailable', reason: 'inconsistent-zone-route' };
-      const step = before ?? crossing;
-      return {
-        kind: 'walk',
-        position: position.tile,
-        target: { x: scene.origin.x + step.x, z: scene.origin.z + step.z, level: scene.level },
-      };
-    }
     if (!first) {
       const end = result.route.path.at(-1);
       if (!end) return { kind: 'unavailable', reason: 'no-route-in-observed-scene' };
@@ -88,6 +72,8 @@ export function createLocalJourneyOperations(ports: LocalJourneyPorts): JourneyO
         target: result.partial
           ? { x: scene.origin.x + end.x, z: scene.origin.z + end.z, level: scene.level }
           : destination,
+        // Only a leg that merely heads for a far destination may hand over before arrival.
+        ...(result.partial ? { handoffWithin: 3 } : {}),
       };
     }
     const crossingStart = {
@@ -121,13 +107,16 @@ export function createLocalJourneyOperations(ports: LocalJourneyPorts): JourneyO
     if (current.status !== 'known' || !sameTile(current.tile, step.position))
       return { status: 'unknown', reason: 'position-changed-before-action' };
     if (step.kind === 'walk') {
-      const result = await ports.walkTo(step.target, signal);
+      const result = await ports.walkTo(
+        step.handoffWithin ? { ...step.target, handoffWithin: step.handoffWithin } : step.target,
+        signal,
+      );
       // A scene change after a settled write loses this walk's evidence; the walk gate decides
       // whether a fresh walk may supersede it, so replanning cannot overlap an uncertain write.
       if (
         result.status === 'unknown' &&
         result.requestSent &&
-        result.reason === 'observation-invalidated'
+        ['observation-invalidated', 'handed-off-near-destination'].includes(result.reason)
       )
         return { status: 'interrupted', reason: result.reason };
       return {

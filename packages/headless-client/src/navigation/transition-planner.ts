@@ -1,3 +1,4 @@
+import { canStep } from './route.ts';
 import type { CollisionGrid, LocalTile } from './route.ts';
 
 const side = 64;
@@ -8,6 +9,13 @@ const directions = [
   { dx: 0, dz: 1, edge: 2, opposite: 8 },
   { dx: 1, dz: 0, edge: 4, opposite: 1 },
   { dx: 0, dz: -1, edge: 8, opposite: 2 },
+] as const;
+/** Diagonal unit steps, searched after the cardinal ones. */
+const diagonals = [
+  [-1, 1],
+  [1, 1],
+  [1, -1],
+  [-1, -1],
 ] as const;
 /** Extra cost of passing through a closed door, so a plan avoids one when a free route exists. */
 const doorCost = 20;
@@ -172,6 +180,19 @@ function explore(
         previous[next] = cell;
         if (door) through.set(next, door);
         else through.delete(next);
+      }
+    }
+    // Diagonal steps never pass a door edge: they need every surrounding edge to be clear.
+    for (const [dx, dz] of diagonals) {
+      if (!canStep(grid, cell, dx, dz)) continue;
+      const next = (x + dx) * side + (z + dz);
+      if (avoided.has(next)) continue;
+      const total = (best[cell] ?? Infinity) + 1;
+      if (total < (best[next] ?? Infinity)) {
+        if (best[next] === Infinity) open.push(next);
+        best[next] = total;
+        previous[next] = cell;
+        through.delete(next);
       }
     }
   }

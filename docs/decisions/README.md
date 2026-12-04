@@ -73,3 +73,4 @@ What gets easier, what gets harder, and what we must now do.
 | [0029. The navigation engine plans through doors and level changes](0029-navigation-engine-plans-transitions.md) | Accepted |
 | [0030. Verify the build-area-clipped zone refresh window](0030-build-area-clipped-zone-refresh.md) | Accepted |
 | [0031. A walk that loses scene evidence may be superseded by a fresh walk](0031-interrupted-walks-may-be-superseded.md) | Accepted |
+| [0032. Walks may cross zones, hand over early, and step diagonally](0032-rolling-walks-and-diagonal-steps.md) | Accepted |

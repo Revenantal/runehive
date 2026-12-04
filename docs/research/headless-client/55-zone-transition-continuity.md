@@ -26,3 +26,7 @@ This is evidence for one short crossing and subsequent scene refresh, not for ge
 4. Cover window shifts in every direction, partial refreshes, leave/re-enter, dynamic changes, fragmented packets, build-area rebuild, zone and region seams, stale tickets, cancellation and disconnect with synthetic tests. Then run a bounded ordinary-player live observation with the monitor and stop the bot afterward. One successful crossing is not proof of general multi-zone or town-to-town navigation.
 
 This is not a claim that the current coverage or scene assumptions have been verified for every remote server behavior. Cross-region execution remains separate work. Persistent discovered-map storage, strategic exploration and route memory belong to the future agent layer, not this navigation-engine milestone; see the scope clarification in [decision 0029](../../decisions/0029-navigation-engine-plans-transitions.md).
+
+## Later change
+
+The one-zone limit on each walk and the journey's splitting at zone boundaries were removed in [decision 0032](../../decisions/0032-rolling-walks-and-diagonal-steps.md). Zone crossings mid-walk now interrupt and supersede instead.

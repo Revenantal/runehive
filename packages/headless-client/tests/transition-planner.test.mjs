@@ -74,8 +74,13 @@ test('a short free detour is preferred to a door, a long one is not', () => {
   );
   assert.equal(around.status, 'route');
   assert.deepEqual(around.doors, []);
-  // From x = 20 going around costs more than the door's extra cost, so the door is used.
-  const far = planRoute(grid, { x: 20, z: 5 }, [{ x: 20, z: 15 }], [door]);
+  // From x = 10 going around (diagonals included) costs more than the door's extra cost.
+  const far = planRoute(
+    grid,
+    { x: 10, z: 5 },
+    [{ x: 10, z: 15 }],
+    [{ ...door, tile: { x: 10, z: 10 } }],
+  );
   assert.equal(far.doors.length, 1);
 });
 
@@ -156,4 +161,21 @@ test('far targets may use an observed door and reject invalid inputs', () => {
     () => planTowards(grid, { x: 99, z: 5 }, { x: 1, z: 1 }, []),
     /INVALID_ROUTE_POINT/,
   );
+});
+
+test('plans diagonally in the open, but never diagonally past a door edge or wall corner', () => {
+  const open = walledGrid({ wallFrom: 40, wallTo: 41 });
+  const diagonal = planRoute(open, { x: 5, z: 5 }, [{ x: 15, z: 15 }], []);
+  assert.equal(diagonal.status, 'route');
+  assert.equal(diagonal.path.length, 10);
+  const wall = walledGrid();
+  const through = planRoute(wall, { x: 19, z: 9 }, [{ x: 21, z: 11 }], [door]);
+  assert.equal(through.status, 'route');
+  assert.equal(through.crossings.length, 1);
+  assert.ok(
+    through.path.length >= 3,
+    'the door crossing is a cardinal step, so it cannot be a corner cut',
+  );
+  const noDoor = planRoute(wall, { x: 19, z: 9 }, [{ x: 21, z: 11 }], [], { allowDoors: false });
+  assert.equal(noDoor.status, 'none');
 });

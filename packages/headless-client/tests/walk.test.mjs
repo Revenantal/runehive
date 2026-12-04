@@ -4,7 +4,7 @@ import { compressRoute, encodeWalk } from '../src/protocol/walk.ts';
 
 const start = { x: 3200, z: 3200, level: 0 };
 
-test('compresses a cardinal route into turning points', () => {
+test('compresses a unit-step route into straight and diagonal runs', () => {
   assert.deepEqual(
     compressRoute({ x: 1, z: 1 }, [
       { x: 2, z: 1 },
@@ -16,7 +16,20 @@ test('compresses a cardinal route into turning points', () => {
       { x: 3, z: 2 },
     ],
   );
-  assert.throws(() => compressRoute({ x: 1, z: 1 }, [{ x: 2, z: 2 }]), /ROUTE_STEP_NOT_CARDINAL/);
+  assert.deepEqual(
+    compressRoute({ x: 1, z: 1 }, [
+      { x: 2, z: 2 },
+      { x: 3, z: 3 },
+      { x: 4, z: 3 },
+      { x: 5, z: 3 },
+    ]),
+    [
+      { x: 3, z: 3 },
+      { x: 5, z: 3 },
+    ],
+  );
+  assert.throws(() => compressRoute({ x: 1, z: 1 }, [{ x: 3, z: 2 }]), /ROUTE_STEP_NOT_UNIT/);
+  assert.throws(() => compressRoute({ x: 1, z: 1 }, [{ x: 1, z: 1 }]), /ROUTE_STEP_NOT_UNIT/);
 });
 
 test('encodes one bounded walk using signed offsets', () => {

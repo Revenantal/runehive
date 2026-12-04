@@ -184,7 +184,7 @@ test('scene refresh waiting is bounded and never retries an unknown action', asy
     status: 'unknown',
     reason: 'scene-unavailable',
   });
-  assert.equal(waits, 8);
+  assert.equal(waits, 20);
   let retries = 0;
   const uncertain = new JourneyRunner({
     plan: () => walk(0),
@@ -235,6 +235,6 @@ test('an interrupted walk waits, then replans from the next observation within a
   });
   assert.equal(
     (await endless.run(tile(9), new AbortController().signal)).reason,
-    'too-many-interruptions',
+    'action-budget-exhausted',
   );
 });

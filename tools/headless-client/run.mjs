@@ -441,7 +441,11 @@ export async function runFormalClient({
                     services.interruptWalk &&
                     outcome.status === 'unknown' &&
                     outcome.requestSent === true &&
-                    ['observation-invalidated', 'human-input-observed'].includes(outcome.reason)
+                    [
+                      'observation-invalidated',
+                      'human-input-observed',
+                      'handed-off-near-destination',
+                    ].includes(outcome.reason)
                   ) {
                     if (!(await services.interruptWalk(id))) recoveryBlocked = true;
                     return outcome;

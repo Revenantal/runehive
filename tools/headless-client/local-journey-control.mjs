@@ -38,7 +38,7 @@ export function createLocalJourneyControl({ session, player, signal }) {
     const cancel = new AbortController();
     const runner = new JourneyRunner({
       plan: (target) => session.planLocalJourney(target),
-      waitForScene: (deadline) => delay(250, undefined, { signal: deadline }),
+      waitForScene: (deadline) => delay(100, undefined, { signal: deadline }),
       execute: (step, deadline) => executor.execute(step, deadline),
     });
     active = true;

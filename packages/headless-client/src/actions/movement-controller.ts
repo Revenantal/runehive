@@ -1,5 +1,4 @@
 import { findRoute } from '../navigation/route.ts';
-import { zoneBoundedGrid } from '../navigation/zone-bounded-grid.ts';
 import type { CollisionGrid } from '../navigation/route.ts';
 import type { SceneTicket } from '../navigation/scene-freshness.ts';
 import { compressRoute } from '../protocol/walk.ts';
@@ -33,6 +32,8 @@ export class MovementController {
   private invalidation = 'observation-invalidated';
   /** True only when evidence was lost after a settled write, not after a timeout or failed write. */
   private supersedable = false;
+  private destination: Tile | null = null;
+  private handoffWithin = 0;
 
   /** Uses one session's state and guarded packet writer. */
   constructor(adapters: MovementAdapters, gate: MovementGate = new MovementGate()) {
@@ -41,7 +42,11 @@ export class MovementController {
   }
 
   /** Admits and observes a bounded same-region walk, stopping on uncertainty. */
-  async moveTo(destination: Tile, signal: AbortSignal): Promise<MovementOutcome> {
+  async moveTo(
+    destination: Tile,
+    signal: AbortSignal,
+    handoffWithin = 0,
+  ): Promise<MovementOutcome> {
     const previous = this.gate.snapshot().status;
     if (
       previous === 'active' ||
@@ -63,9 +68,7 @@ export class MovementController {
     const localTarget = { x: destination.x - origin.x, z: destination.z - origin.z };
     let route;
     try {
-      const bounded = zoneBoundedGrid(scene.grid, origin, start, destination);
-      if (!bounded) return { status: 'unknown', reason: 'no-route-in-scene' };
-      route = findRoute(bounded, localStart, localTarget);
+      route = findRoute(scene.grid, localStart, localTarget);
     } catch {
       return { status: 'unknown', reason: 'unsupported-scene-or-destination' };
     }
@@ -88,6 +91,17 @@ export class MovementController {
     this.supersedable = false;
     this.invalidation = 'observation-invalidated';
     this.activeTicket = scene.ticket;
+    this.destination = destination;
+    // A caller that will immediately follow with another walk may hand over a little early, but
+    // only when the destination is clearly farther than the hand-over distance.
+    this.handoffWithin =
+      Number.isSafeInteger(handoffWithin) &&
+      handoffWithin > 0 &&
+      handoffWithin <= 8 &&
+      Math.max(Math.abs(start.x - destination.x), Math.abs(start.z - destination.z)) >
+        handoffWithin * 2
+        ? handoffWithin
+        : 0;
     const waypoints = corners.map((corner) => ({
       x: corner.x + origin.x,
       z: corner.z + origin.z,
@@ -172,6 +186,27 @@ export class MovementController {
     }
     if (this.awaitingSend && position.status === 'known') {
       this.pendingPosition = position;
+      return;
+    }
+    if (
+      position.status === 'known' &&
+      this.handoffWithin > 0 &&
+      this.destination &&
+      !this.awaitingSend &&
+      this.gate.snapshot().status === 'active' &&
+      position.tile.level === this.destination.level &&
+      (position.tile.x !== this.destination.x || position.tile.z !== this.destination.z) &&
+      Math.max(
+        Math.abs(position.tile.x - this.destination.x),
+        Math.abs(position.tile.z - this.destination.z),
+      ) <= this.handoffWithin
+    ) {
+      // The character is nearly there and the caller will send the next leg: end this one now,
+      // unknown by design, and let a fresh walk supersede it while the character keeps moving.
+      this.supersedable = true;
+      this.invalidation = 'handed-off-near-destination';
+      this.gate.invalidate();
+      this.notify?.();
       return;
     }
     if (position.status === 'known') this.gate.observe(position.tile);

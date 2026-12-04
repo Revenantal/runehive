@@ -189,11 +189,30 @@ export function createRecoveryStore(directory) {
         throw new Error('RECOVERY_CHANGED');
       const action = prior.pending.find((item) => item.id === id && item.kind === 'walk');
       if (!action) throw new Error('RECOVERY_CHANGED');
+      // This request was sent, so the server's movement now follows it and any earlier interrupted
+      // walk is superseded; only this one stays pending for crash recovery.
+      const superseded = prior.pending.filter(
+        (item) => item.id !== id && item.interrupted === true,
+      );
+      const recent = [
+        ...prior.recent,
+        ...superseded.map((item) => ({
+          id: item.id,
+          kind: 'walk',
+          target: item.target,
+          result: { status: 'superseded', reason: 'later-walk-request-sent', requestSent: true },
+        })),
+      ];
+      const dropped = prior.dropped + Math.max(0, recent.length - 64);
+      while (recent.length > 64) recent.shift();
+      const cleared = new Set(superseded.map((item) => item.id));
       replace(name, {
         ...prior,
-        pending: prior.pending.map((item) =>
-          item.id === id ? { ...item, interrupted: true } : item,
-        ),
+        pending: prior.pending
+          .filter((item) => !cleared.has(item.id))
+          .map((item) => (item.id === id ? { ...item, interrupted: true } : item)),
+        recent,
+        dropped,
       });
       return true;
     },

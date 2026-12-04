@@ -2,9 +2,20 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildCandidateScene } from '../src/navigation/candidate-scene.ts';
 import { planObservedDoorRoute } from '../src/navigation/observed-door-route.ts';
-import { zoneBoundedGrid } from '../src/navigation/zone-bounded-grid.ts';
 
 const window = { x: 3192, z: 3192 };
+/** Confines the fixture scene to the start tile's zone, so its one door is the only way through. */
+function zoneOnly(grid) {
+  const blocked = Uint8Array.from(grid.blocked);
+  for (let x = 0; x < 64; x++)
+    for (let z = 0; z < 64; z++)
+      if (
+        Math.floor((window.x + x) / 8) !== Math.floor(3225 / 8) ||
+        Math.floor((window.z + z) / 8) !== Math.floor(3226 / 8)
+      )
+        blocked[x * 64 + z] = 1;
+  return { blocked, edges: Uint8Array.from(grid.edges) };
+}
 function fixture() {
   const origin = { x: 3200, z: 3200 };
   const regions = [-1, 0, 1].flatMap((dx) =>
@@ -45,7 +56,7 @@ function fixture() {
   const scene = {
     origin: window,
     level: 0,
-    grid: zoneBoundedGrid(candidate.grid, window, start, start),
+    grid: zoneOnly(candidate.grid),
     ticket: { isCurrent: () => current },
   };
   return {
@@ -73,22 +84,12 @@ test('plans through an observed openable wall and returns the offered option', (
 test('overlapping wall, missing option and unobserved destination are not bypassed', () => {
   const { assets, journal, scene, region } = fixture();
   region.placements.push({ id: 3, x: 27, z: 28, level: 0, shape: 0, rotation: 3 });
-  scene.grid = zoneBoundedGrid(
-    buildCandidateScene(assets, journal, assets.origin, 0, window).grid,
-    window,
-    start,
-    start,
-  );
+  scene.grid = zoneOnly(buildCandidateScene(assets, journal, assets.origin, 0, window).grid);
   let result = planObservedDoorRoute(assets, journal, scene, start, target);
   assert.equal(result.status, 'planned');
   assert.equal(result.route.status, 'none');
   region.placements.pop();
-  scene.grid = zoneBoundedGrid(
-    buildCandidateScene(assets, journal, assets.origin, 0, window).grid,
-    window,
-    start,
-    start,
-  );
+  scene.grid = zoneOnly(buildCandidateScene(assets, journal, assets.origin, 0, window).grid);
   assets.labels.clear();
   result = planObservedDoorRoute(assets, journal, scene, start, target);
   assert.equal(result.route.status, 'none');
@@ -159,12 +160,7 @@ test('local journey performs guarded legs and replans after observed door remova
     interact: async (door, option) => {
       sent.push(['open', door.id, option]);
       region.placements = region.placements.filter((item) => item.id !== 2);
-      scene.grid = zoneBoundedGrid(
-        buildCandidateScene(assets, journal, assets.origin, 0, window).grid,
-        window,
-        start,
-        start,
-      );
+      scene.grid = zoneOnly(buildCandidateScene(assets, journal, assets.origin, 0, window).grid);
       return { status: 'completed', reason: 'location-changed', requestSent: true, evidence: [] };
     },
   };
@@ -226,11 +222,11 @@ test('changed door options and uncertain actions never trigger follow-on movemen
   assert.equal(sent, 1);
 });
 
-test('local journey stops at a boundary, then requests one adjacent crossing step', async () => {
+test('a walk across a zone boundary is one request, not split at the boundary', async () => {
   const { createLocalJourneyOperations } = await import('../src/navigation/local-journey.ts');
   const { assets, journal, scene } = fixture();
   scene.grid = buildCandidateScene(assets, journal, assets.origin, 0, window).grid;
-  let here = { x: 3229, z: 3224, level: 0 };
+  const here = { x: 3229, z: 3224, level: 0 };
   const destination = { x: 3234, z: 3224, level: 0 };
   const ops = createLocalJourneyOperations({
     position: () => ({ status: 'known', tile: here }),
@@ -238,13 +234,10 @@ test('local journey stops at a boundary, then requests one adjacent crossing ste
     journal: () => journal,
     scene: () => scene,
   });
-  const approach = ops.plan(destination);
-  assert.equal(approach.kind, 'walk');
-  assert.deepEqual(approach.target, { x: 3231, z: 3224, level: 0 });
-  here = approach.target;
-  const cross = ops.plan(destination);
-  assert.equal(cross.kind, 'walk');
-  assert.deepEqual(cross.target, { x: 3232, z: 3224, level: 0 });
+  const step = ops.plan(destination);
+  assert.equal(step.kind, 'walk');
+  assert.deepEqual(step.target, destination);
+  assert.equal(step.handoffWithin, undefined, 'an exact destination is never handed over early');
 });
 
 test('a door on the boundary is opened before its crossing step', async () => {

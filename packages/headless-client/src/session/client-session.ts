@@ -145,8 +145,12 @@ export class ClientSession {
   }
 
   /** Attempts a same-region move only when an internal scene provider establishes freshness. */
-  async moveTo(destination: Tile, signal: AbortSignal): Promise<MovementOutcome> {
-    return this.movement.moveTo(destination, signal);
+  async moveTo(
+    destination: Tile,
+    signal: AbortSignal,
+    handoffWithin = 0,
+  ): Promise<MovementOutcome> {
+    return this.movement.moveTo(destination, signal, handoffWithin);
   }
 
   /** Writes a validated walk without overlapping other cipher-dependent writes. */

@@ -26,7 +26,50 @@ function valid(tile: LocalTile): boolean {
   );
 }
 
-/** Searches cardinal edges only; null means no route in this model, not proof of in-game blockage. */
+/**
+ * Whether one unit step is allowed. A diagonal step also needs both neighbouring tiles free and no
+ * wall edge on any of the four edges around that corner, which is stricter than the server's own
+ * rule, so a route planned here never relies on the server cutting a corner.
+ */
+export function canStep(grid: CollisionGrid, cell: number, dx: number, dz: number): boolean {
+  const x = Math.floor(cell / side);
+  const z = cell % side;
+  const nx = x + dx;
+  const nz = z + dz;
+  if (nx < 0 || nz < 0 || nx >= side || nz >= side) return false;
+  const next = nx * side + nz;
+  if (grid.blocked[next]) return false;
+  if (dx === 0 || dz === 0) {
+    const direction = directions.find((item) => item.dx === dx && item.dz === dz);
+    if (!direction) return false;
+    return (
+      ((grid.edges[cell] ?? 0) & direction.edge) === 0 &&
+      ((grid.edges[next] ?? 0) & direction.opposite) === 0
+    );
+  }
+  const horizontal = (x + dx) * side + z;
+  const vertical = x * side + (z + dz);
+  return (
+    canStep(grid, cell, dx, 0) &&
+    canStep(grid, cell, 0, dz) &&
+    canStep(grid, horizontal, 0, dz) &&
+    canStep(grid, vertical, dx, 0)
+  );
+}
+
+/** Unit steps in search order: cardinal first, so equal-length routes prefer straight runs. */
+const steps = [
+  [-1, 0],
+  [0, 1],
+  [1, 0],
+  [0, -1],
+  [-1, 1],
+  [1, 1],
+  [1, -1],
+  [-1, -1],
+] as const;
+
+/** Searches eight directions; null means no route in this model, not proof of in-game blockage. */
 export function findRoute(
   grid: CollisionGrid,
   start: LocalTile,
@@ -54,18 +97,10 @@ export function findRoute(
     if (cell === undefined) throw new Error('INVALID_ROUTE_STATE');
     const x = Math.floor(cell / side);
     const z = cell % side;
-    for (const direction of directions) {
-      const nx = x + direction.dx;
-      const nz = z + direction.dz;
-      if (!valid({ x: nx, z: nz })) continue;
-      const next = nx * side + nz;
-      if (
-        grid.blocked[next] ||
-        ((grid.edges[cell] ?? 0) & direction.edge) !== 0 ||
-        ((grid.edges[next] ?? 0) & direction.opposite) !== 0 ||
-        previous[next] !== -1
-      )
-        continue;
+    for (const [dx, dz] of steps) {
+      if (!canStep(grid, cell, dx, dz)) continue;
+      const next = (x + dx) * side + (z + dz);
+      if (previous[next] !== -1) continue;
       previous[next] = cell;
       queue[tail++] = next;
     }

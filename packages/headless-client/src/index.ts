@@ -330,7 +330,13 @@ export async function openHostSession(
                 ? describeWalk({ status: 'unknown', reason: 'walking-not-prepared' })
                 : interaction?.unresolved || dialogue?.mainActionUnresolved
                   ? describeWalk({ status: 'unknown', reason: 'action-unresolved' })
-                  : describeWalk(await internal.moveTo(destination, deadline)),
+                  : describeWalk(
+                      await internal.moveTo(
+                        destination,
+                        deadline,
+                        (destination as { handoffWithin?: number } | null)?.handoffWithin ?? 0,
+                      ),
+                    ),
           }
         : {}),
       ...(interaction

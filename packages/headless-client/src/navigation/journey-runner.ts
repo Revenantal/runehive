@@ -6,7 +6,7 @@ import type { Tile } from '../state/position.ts';
 export type JourneyStep =
   | Readonly<{ kind: 'arrived'; position: Tile }>
   | Readonly<{ kind: 'unavailable'; reason: string }>
-  | Readonly<{ kind: 'walk'; position: Tile; target: Tile }>
+  | Readonly<{ kind: 'walk'; position: Tile; target: Tile; handoffWithin?: number }>
   | Readonly<{ kind: 'transition'; position: Tile; target: Tile; id: number; option: number }>;
 
 /** The action adapter must only report completion or refusal on recognized evidence. */
@@ -57,7 +57,6 @@ export class JourneyRunner {
     let began = false;
     let pendingTransition: Tile | null = null;
     const attempts = new Map<string, number>();
-    let interruptions = 0;
     /** Stores a terminal result exactly once. */
     const finish = (status: JourneyResult['status'], reason: string): JourneyResult => {
       const safeReason =
@@ -84,7 +83,7 @@ export class JourneyRunner {
           'locations-unavailable',
           'state-changed-during-planning',
         ].includes(step.reason);
-        if (actions > 0 && transient && this.operations.waitForScene && sceneWaits < 8) {
+        if (actions > 0 && transient && this.operations.waitForScene && sceneWaits < 20) {
           sceneWaits++;
           try {
             await this.operations.waitForScene(signal);
@@ -130,7 +129,6 @@ export class JourneyRunner {
       if (!outcome || !['completed', 'refused', 'unknown', 'interrupted'].includes(outcome.status))
         return finish('unknown', 'invalid-action-outcome');
       if (outcome.status === 'interrupted') {
-        if (++interruptions > 8) return finish('unknown', 'too-many-interruptions');
         if (signal.aborted) return finish('cancelled', 'cancelled-after-settled-action');
         try {
           await this.operations.waitForScene?.(signal);

@@ -91,22 +91,47 @@ test('unavailable scene, changed state and no route do not send requests', async
   assert.equal(three.sent.length, 0);
 });
 
-test('cross-zone movement permits only an adjacent observed step', async () => {
+test('a walk may cross zones in one request', async () => {
   const f = fixture();
-  const boundary = { x: 3207, z: 3201, level: 0 };
-  f.setPosition({ status: 'known', tile: boundary });
-  assert.equal(
-    (await f.controller.moveTo({ x: 3209, z: 3201, level: 0 }, new AbortController().signal))
-      .reason,
-    'no-route-in-scene',
-  );
-  assert.equal(f.sent.length, 0);
-  const target = { x: 3208, z: 3201, level: 0 };
+  f.setPosition({ status: 'known', tile: { x: 3207, z: 3201, level: 0 } });
+  const target = { x: 3220, z: 3205, level: 0 };
   const action = f.controller.moveTo(target, new AbortController().signal);
   await Promise.resolve();
   assert.equal(f.sent.length, 1);
   f.controller.update({ status: 'known', tile: target });
   assert.deepEqual(await action, { status: 'completed', reason: 'arrival-observed' });
+});
+
+test('a hand-over ends a far leg near its destination and allows an immediate follow-on', async () => {
+  const f = fixture();
+  f.setPosition({ status: 'known', tile: { x: 3201, z: 3201, level: 0 } });
+  const far = { x: 3230, z: 3201, level: 0 };
+  const first = f.controller.moveTo(far, new AbortController().signal, 3);
+  await Promise.resolve();
+  f.controller.update({ status: 'known', tile: { x: 3220, z: 3201, level: 0 } });
+  f.controller.update({ status: 'known', tile: { x: 3227, z: 3201, level: 0 } });
+  assert.deepEqual(await first, { status: 'unknown', reason: 'handed-off-near-destination' });
+  f.setPosition({ status: 'known', tile: { x: 3227, z: 3201, level: 0 } });
+  const second = f.controller.moveTo({ x: 3240, z: 3201, level: 0 }, new AbortController().signal);
+  await Promise.resolve();
+  assert.equal(f.sent.length, 2, 'the follow-on walk is sent without waiting for arrival');
+  f.controller.update({ status: 'known', tile: { x: 3240, z: 3201, level: 0 } });
+  assert.equal((await second).status, 'completed');
+});
+
+test('no hand-over happens for a near destination, an exact arrival or an unsettled write', async () => {
+  const near = fixture();
+  const close = { x: 3205, z: 3201, level: 0 };
+  const walk = near.controller.moveTo(close, new AbortController().signal, 3);
+  await Promise.resolve();
+  near.controller.update({ status: 'known', tile: close });
+  assert.equal((await walk).status, 'completed');
+  const exact = fixture();
+  const far = { x: 3230, z: 3201, level: 0 };
+  const farWalk = exact.controller.moveTo(far, new AbortController().signal, 3);
+  await Promise.resolve();
+  exact.controller.update({ status: 'known', tile: far });
+  assert.equal((await farWalk).status, 'completed');
 });
 
 test('failed send leaves action unresolved rather than retrying', async () => {

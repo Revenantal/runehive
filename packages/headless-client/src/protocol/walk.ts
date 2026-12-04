@@ -3,7 +3,10 @@ import type { Tile } from '../state/position.ts';
 import type { LocalTile } from '../navigation/route.ts';
 import type { OpcodeCipher } from './packet-stream.ts';
 
-/** Compresses a validated cardinal route to direction-change waypoints. */
+/**
+ * Compresses a validated unit-step route to direction-change waypoints. Each stretch between
+ * waypoints is a single straight or diagonal run, so the server's own stepping cannot differ.
+ */
 export function compressRoute(start: LocalTile, route: readonly LocalTile[]): readonly LocalTile[] {
   if (
     ![start, ...route].every(
@@ -18,7 +21,7 @@ export function compressRoute(start: LocalTile, route: readonly LocalTile[]): re
     if (!point) throw new Error('INVALID_ROUTE_POINT');
     const dx = point.x - previous.x;
     const dz = point.z - previous.z;
-    if (Math.abs(dx) + Math.abs(dz) !== 1) throw new Error('ROUTE_STEP_NOT_CARDINAL');
+    if (Math.max(Math.abs(dx), Math.abs(dz)) !== 1) throw new Error('ROUTE_STEP_NOT_UNIT');
     const next = route[index + 1];
     if (!next || next.x - point.x !== dx || next.z - point.z !== dz) corners.push({ ...point });
     previous = point;
