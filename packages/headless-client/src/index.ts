@@ -135,7 +135,7 @@ export type PlayerView = Readonly<{
 export type HostSession = Readonly<{
   player: PlayerView;
   /** Host-only next-step plan; action admission and execution remain separate. */
-  planLocalJourney: (destination: Tile) => JourneyStep;
+  planLocalJourney: (destination: Tile, interaction?: boolean) => JourneyStep;
   prepareWalking: (signal: AbortSignal) => Promise<Readonly<{ status: 'ready' | 'unavailable' }>>;
   /** True when the character is in a different 64-tile region than the loaded walking assets. */
   walkingAssetsStale: () => boolean;
@@ -363,8 +363,8 @@ export async function openHostSession(
     let evidenceMark = internal.evidence.mark();
     const session: HostSession = Object.freeze({
       player,
-      planLocalJourney: (destination: Tile) =>
-        localJourney?.plan(destination) ?? {
+      planLocalJourney: (destination: Tile, interaction = false) =>
+        localJourney?.plan(destination, interaction) ?? {
           kind: 'unavailable' as const,
           reason: 'navigation-not-granted',
         },

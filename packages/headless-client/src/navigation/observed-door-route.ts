@@ -29,6 +29,7 @@ export function planObservedDoorRoute(
   scene: MovementScene,
   position: Tile,
   destination: Tile,
+  interaction = false,
 ): ObservedDoorRoute {
   const unknown = (reason: string): ObservedDoorRoute => ({ status: 'unknown', reason });
   if (!scene.ticket.isCurrent()) return unknown('scene-stale');
@@ -111,6 +112,37 @@ export function planObservedDoorRoute(
       : true);
   try {
     const start = { x: position.x - scene.origin.x, z: position.z - scene.origin.z };
+    if (
+      interaction &&
+      local.x >= 1 &&
+      local.x < 63 &&
+      local.z >= 1 &&
+      local.z < 63 &&
+      Math.max(Math.abs(destination.x - position.x), Math.abs(destination.z - position.z)) <=
+        localPerceptionRadius
+    ) {
+      const index = local.x * 64 + local.z;
+      const goals = scene.grid.blocked[index] ? [] : [local];
+      for (const { dx, dz, edge, opposite } of [
+        { dx: 1, dz: 0, edge: 1, opposite: 4 },
+        { dx: -1, dz: 0, edge: 4, opposite: 1 },
+        { dx: 0, dz: 1, edge: 8, opposite: 2 },
+        { dx: 0, dz: -1, edge: 2, opposite: 8 },
+      ]) {
+        const x = local.x + dx;
+        const z = local.z + dz;
+        const neighbour = x * 64 + z;
+        if (
+          !scene.grid.blocked[neighbour] &&
+          ((scene.grid.edges[neighbour] ?? 0) & edge) === 0 &&
+          ((scene.grid.edges[index] ?? 0) & opposite) === 0
+        )
+          goals.push({ x, z });
+      }
+      route = planRoute(scene.grid, start, goals, doors);
+      if (!scene.ticket.isCurrent()) return unknown('scene-stale');
+      return { status: 'planned', route, options, partial: true };
+    }
     route = partial
       ? planTowards(
           scene.grid,

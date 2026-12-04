@@ -25,7 +25,12 @@ export function withLocalJourney({ session, player, signal }) {
       for (let leg = 0; leg < 4 && needsApproach(result) && !deadline?.aborted; leg++) {
         const tile = target?.tile;
         if (!tile) break;
-        const approach = control.start({ x: tile.x, z: tile.z, level: tile.level }, 48, deadline);
+        const approach = control.start(
+          { x: tile.x, z: tile.z, level: tile.level },
+          48,
+          deadline,
+          target.kind === 'ground-item',
+        );
         last = approach;
         const outcome = await approach.done;
         // Even a planning failure can follow an interrupted sent walk. Only a completed journey

@@ -36,7 +36,9 @@ function sameTile(a: Tile, b: Tile): boolean {
 }
 
 /** Creates a narrow adapter; callers must provide actions with arbitration and durable evidence. */
-export function createLocalJourneyOperations(ports: LocalJourneyPorts): JourneyOperations {
+export function createLocalJourneyOperations(
+  ports: LocalJourneyPorts,
+): JourneyOperations & Readonly<{ plan(destination: Tile, interaction?: boolean): JourneyStep }> {
   /**
    * Heads for a ladder, stair or trapdoor offering the climb the destination needs. A climb is
    * only ever taken by its client option label, so the engine assumes nothing about where it leads.
@@ -79,7 +81,7 @@ export function createLocalJourneyOperations(ports: LocalJourneyPorts): JourneyO
   }
 
   /** Plans one action from a fresh observation; route absence is unknown, not proven blockage. */
-  function plan(destination: Tile): JourneyStep {
+  function plan(destination: Tile, interaction = false): JourneyStep {
     const position = ports.position();
     if (position.status === 'known' && destination.level !== position.tile.level)
       return planClimb(position.tile, destination);
@@ -93,6 +95,7 @@ export function createLocalJourneyOperations(ports: LocalJourneyPorts): JourneyO
       scene,
       position.tile,
       destination,
+      interaction,
     );
     if (result.status === 'unknown') return { kind: 'unavailable', reason: result.reason };
     const latest = ports.position();
@@ -104,7 +107,8 @@ export function createLocalJourneyOperations(ports: LocalJourneyPorts): JourneyO
       return { kind: 'unavailable', reason: 'state-changed-during-planning' };
     if (result.route.status === 'none')
       return { kind: 'unavailable', reason: 'no-route-in-observed-scene' };
-    if (sameTile(position.tile, destination)) return { kind: 'arrived', position: position.tile };
+    if (sameTile(position.tile, destination) || (interaction && result.route.path.length === 0))
+      return { kind: 'arrived', position: position.tile };
     const first = result.route.crossings[0];
     if (!first) {
       const end = result.route.path.at(-1);

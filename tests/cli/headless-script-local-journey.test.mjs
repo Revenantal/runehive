@@ -82,6 +82,31 @@ test('interact approaches an unreachable target through navigation, then retries
   assert.equal(calls.length, 2);
 });
 
+test('ground-item approaches use interaction-side planning', async () => {
+  const modes = [];
+  let calls = 0;
+  const player = {
+    position: () => ({ status: 'known', tile: tile(1) }),
+    interact: async () =>
+      ++calls === 1
+        ? { status: 'unknown', reason: 'no-route-in-scene', requestSent: false, evidence: [] }
+        : { status: 'completed', reason: 'outcome-observed', requestSent: true, evidence: [] },
+  };
+  const session = {
+    planLocalJourney: (_target, interaction) => {
+      modes.push(interaction);
+      return { kind: 'arrived', position: tile(1) };
+    },
+  };
+  const outcome = await withLocalJourney({ session, player }).player.interact(
+    { kind: 'ground-item', tile: tile(2) },
+    3,
+    new AbortController().signal,
+  );
+  assert.equal(outcome.status, 'completed');
+  assert.deepEqual(modes, [true]);
+});
+
 test('interact passes a reachable target straight through and never retries a sent one', async () => {
   let calls = 0;
   const sent = {

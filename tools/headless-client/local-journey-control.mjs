@@ -16,7 +16,7 @@ export function createLocalJourneyControl({ session, player, signal }) {
     journal: () => ({ status: 'stale' }),
   });
   /** Starts a bounded local journey, returning host-only cancellation and progress handles. */
-  function start(destination, maxActions = 32, callerSignal) {
+  function start(destination, maxActions = 32, callerSignal, interaction = false) {
     if (callerSignal !== undefined && !(callerSignal instanceof AbortSignal))
       throw new Error('INVALID_JOURNEY_SIGNAL');
     if (active) throw new Error('JOURNEY_ALREADY_ACTIVE');
@@ -37,7 +37,7 @@ export function createLocalJourneyControl({ session, player, signal }) {
       throw new Error('INVALID_JOURNEY_BUDGET');
     const cancel = new AbortController();
     const runner = new JourneyRunner({
-      plan: (target) => session.planLocalJourney(target),
+      plan: (target) => session.planLocalJourney(target, interaction),
       waitForScene: (deadline) => delay(100, undefined, { signal: deadline }),
       execute: (step, deadline) => executor.execute(step, deadline),
     });

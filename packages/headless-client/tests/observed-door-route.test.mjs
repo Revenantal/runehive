@@ -103,6 +103,37 @@ test('overlapping wall, missing option and unobserved destination are not bypass
   );
 });
 
+test('item approach reaches a clear side through an observed door', () => {
+  const { assets, journal, scene } = fixture();
+  const item = { x: 3225, z: 3228, level: 0 };
+  scene.grid.blocked[(item.x - window.x) * 64 + item.z - window.z] = 1;
+  const result = planObservedDoorRoute(assets, journal, scene, start, item, true);
+  assert.equal(result.status, 'planned');
+  assert.equal(result.route.status, 'route');
+  assert.equal(result.route.crossings.length, 1);
+  const end = result.route.path.at(-1);
+  assert.ok(end);
+  assert.equal(Math.abs(end.x + window.x - item.x) + Math.abs(end.z + window.z - item.z), 1);
+  assert.notDeepEqual({ x: end.x + window.x, z: end.z + window.z }, { x: 3225, z: 3227 });
+});
+
+test('item approach does not arrive on the wrong side of a wall', async () => {
+  const { createLocalJourneyOperations } = await import('../src/navigation/local-journey.ts');
+  const { assets, journal, scene } = fixture();
+  const item = { x: 3225, z: 3228, level: 0 };
+  scene.grid.blocked[(item.x - window.x) * 64 + item.z - window.z] = 1;
+  const here = { x: 3225, z: 3227, level: 0 };
+  const operations = createLocalJourneyOperations({
+    position: () => ({ status: 'known', tile: here }),
+    assets: () => assets,
+    journal: () => journal,
+    scene: () => scene,
+  });
+  const step = operations.plan(item, true);
+  assert.notEqual(step.kind, 'arrived');
+  assert.notEqual(step.kind, 'unavailable');
+});
+
 test('stale, inconsistent and incomplete scene evidence fails closed', () => {
   const { assets, journal, scene, stale } = fixture();
   scene.grid.edges[1] ^= 1;
