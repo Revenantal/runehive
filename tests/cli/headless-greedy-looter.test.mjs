@@ -100,66 +100,6 @@ test('ignores stacks without a Take option and unknown views', async () => {
   assert.deepEqual(taken, []);
 });
 
-const door = (id, x) => ({
-  kind: 'location',
-  id,
-  name: 'Door',
-  tile: { x, z: 5, level: 0 },
-  distance: x,
-  options: [{ number: 1, label: 'Open' }],
-});
-
-/** Like `fake`, plus a closed door that must be opened before a stack has a route. */
-function withDoors({ stack: target, doors, opens = true, doorOutcome }) {
-  const stacks = [target];
-  const opened = [];
-  const f = fake({ stacks });
-  const takeNow = f.player.interact;
-  f.player.nearbyObjects = (filter) => ({
-    status: 'known',
-    sources: { locations: true, groundItems: true },
-    objects: filter?.kind === 'location' ? doors : stacks.slice(),
-  });
-  f.player.interact = async (object, option, signal) => {
-    if (object.kind === 'location') {
-      opened.push(object.id);
-      if (doorOutcome) return doorOutcome;
-      if (opens) doors.splice(doors.indexOf(object), 1);
-      return { status: 'completed', reason: 'outcome-observed', requestSent: true };
-    }
-    if (doors.length) return { status: 'unknown', reason: 'no-route-in-scene', requestSent: false };
-    return takeNow(object, option, signal);
-  };
-  return { ...f, opened };
-}
-
-test('opens a door toward an unreachable stack, then takes it', async () => {
-  const { player, taken, opened } = withDoors({ stack: stack(1, 10), doors: [door(7, 8)] });
-  await runBriefly(player);
-  assert.deepEqual(opened, [7]);
-  assert.deepEqual(taken, [1]);
-});
-
-test('tries the door nearest the stack first and each door once', async () => {
-  const { player, opened } = withDoors({
-    stack: stack(1, 10),
-    doors: [door(7, 2), door(8, 9)],
-    doorOutcome: { status: 'unknown', reason: 'no-route-in-scene', requestSent: false },
-  });
-  await runBriefly(player, 200);
-  assert.deepEqual(opened, [8, 7]);
-});
-
-test('an unconfirmed door request stops the script', async () => {
-  const { player, opened } = withDoors({
-    stack: stack(1, 10),
-    doors: [door(7, 8), door(8, 9)],
-    doorOutcome: { status: 'unknown', reason: 'deadline-or-cancellation', requestSent: true },
-  });
-  await runBriefly(player, 200);
-  assert.deepEqual(opened, [8]);
-});
-
 test('a server refusal skips the stack and keeps looting the rest', async () => {
   const { player, taken } = fake({
     stacks: [stack(1, 1), stack(2, 2)],
@@ -167,16 +107,6 @@ test('a server refusal skips the stack and keeps looting the rest', async () => 
   });
   await runBriefly(player);
   assert.deepEqual(taken, [1, 2]);
-});
-
-test('a door the server cannot reach is skipped and the next door is tried', async () => {
-  const { player, opened } = withDoors({
-    stack: stack(1, 10),
-    doors: [door(7, 8), door(8, 9)],
-    doorOutcome: { status: 'unknown', reason: 'cannot-reach-reported', requestSent: true },
-  });
-  await runBriefly(player, 200);
-  assert.deepEqual(opened, [8, 7]);
 });
 
 test('a transient refusal is retried after a wait instead of skipping the stack', async () => {
@@ -192,9 +122,19 @@ test('a transient refusal is retried after a wait instead of skipping the stack'
   assert.deepEqual(taken, [1]);
 });
 
-test('a trapdoor is not treated as a door to open', async () => {
-  const trapdoor = { ...door(9, 8), name: 'Trapdoor' };
-  const { player, opened } = withDoors({ stack: stack(1, 10), doors: [trapdoor] });
-  await runBriefly(player, 200);
-  assert.deepEqual(opened, []);
+test('leaves doors to the navigation engine: an unreachable stack is skipped, not worked around', async () => {
+  const stacks = [stack(7, 9), stack(8, 4)];
+  const { player, taken } = fake({
+    stacks,
+    outcomes: { 7: { status: 'unknown', reason: 'no-route-in-scene', requestSent: false } },
+  });
+  let locationLookups = 0;
+  const original = player.nearbyObjects;
+  player.nearbyObjects = (filter) => {
+    if (filter?.kind === 'location') locationLookups++;
+    return original(filter);
+  };
+  await runBriefly(player);
+  assert.deepEqual(taken, [7, 8]);
+  assert.equal(locationLookups, 0, 'the looter never looks for doors itself');
 });

@@ -55,3 +55,79 @@ test('script cleanup cancels and waits for an orphaned journey', async () => {
   assert.equal(stopped, true);
   assert.equal((await result).status, 'unknown');
 });
+
+test('interact approaches an unreachable target through navigation, then retries once', async () => {
+  const steps = [
+    { kind: 'walk', position: tile(1), target: tile(3) },
+    { kind: 'arrived', position: tile(3) },
+  ];
+  const calls = [];
+  const player = {
+    position: () => ({ status: 'known', tile: tile(1) }),
+    walkTo: async () => ({ status: 'completed', reason: 'arrival-observed', requestSent: true }),
+    interact: async () => {
+      calls.push('interact');
+      return calls.length === 1
+        ? { status: 'unknown', reason: 'no-route-in-scene', requestSent: false, evidence: [] }
+        : { status: 'completed', reason: 'outcome-observed', requestSent: true, evidence: [] };
+    },
+  };
+  const journey = withLocalJourney({ session: { planLocalJourney: () => steps.shift() }, player });
+  const outcome = await journey.player.interact(
+    { id: 1, tile: tile(5) },
+    1,
+    new AbortController().signal,
+  );
+  assert.equal(outcome.status, 'completed');
+  assert.equal(calls.length, 2);
+});
+
+test('interact passes a reachable target straight through and never retries a sent one', async () => {
+  let calls = 0;
+  const sent = {
+    position: () => ({ status: 'known', tile: tile(1) }),
+    interact: async () => {
+      calls++;
+      return {
+        status: 'unknown',
+        reason: 'deadline-or-cancellation',
+        requestSent: true,
+        evidence: [],
+      };
+    },
+  };
+  const outcome = await withLocalJourney({ session: {}, player: sent }).player.interact(
+    { id: 1, tile: tile(5) },
+    1,
+    new AbortController().signal,
+  );
+  assert.equal(outcome.reason, 'deadline-or-cancellation');
+  assert.equal(calls, 1);
+});
+
+test('an uncertain approach ends the interaction without sending it', async () => {
+  let interacts = 0;
+  const player = {
+    position: () => ({ status: 'known', tile: tile(1) }),
+    walkTo: async () => ({
+      status: 'unknown',
+      reason: 'deadline-or-cancellation',
+      requestSent: true,
+    }),
+    interact: async () => {
+      interacts++;
+      return { status: 'unknown', reason: 'no-route-in-scene', requestSent: false, evidence: [] };
+    },
+  };
+  const session = {
+    planLocalJourney: () => ({ kind: 'walk', position: tile(1), target: tile(3) }),
+  };
+  const outcome = await withLocalJourney({ session, player }).player.interact(
+    { id: 1, tile: tile(5) },
+    1,
+    new AbortController().signal,
+  );
+  assert.equal(outcome.requestSent, false);
+  assert.match(outcome.reason, /^approach-unknown-/);
+  assert.equal(interacts, 1);
+});
