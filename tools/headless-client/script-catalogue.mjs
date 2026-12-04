@@ -12,6 +12,7 @@ export const scriptNames = Object.freeze([
   'navigation/cross-region.mjs',
   'navigation/local-probe.mjs',
   'navigation/zone-probe.mjs',
+  'navigation/return-to-lumbridge.mjs',
   'chat/send.mjs',
   'chat/reply.mjs',
   'chat/call-out.mjs',
