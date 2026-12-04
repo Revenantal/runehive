@@ -26,18 +26,11 @@ export function withLocalJourney({ session, player, signal }) {
         const tile = target?.tile;
         if (!tile) break;
         const approach = control.start({ x: tile.x, z: tile.z, level: tile.level }, 48, deadline);
+        last = approach;
         const outcome = await approach.done;
-        if (outcome.status === 'cancelled') break;
-        // A sent action that is not confirmed, or a refusing door, must not be followed by another.
-        const settled =
-          outcome.status === 'completed' ||
-          (outcome.status === 'unknown' &&
-            [
-              'no-route-in-observed-scene',
-              'action-budget-exhausted',
-              'no-progress-detected',
-            ].includes(outcome.reason));
-        if (!settled)
+        // Even a planning failure can follow an interrupted sent walk. Only a completed journey
+        // establishes enough to retry the original interaction without hiding that uncertainty.
+        if (outcome.status !== 'completed')
           return {
             status: 'unknown',
             reason: `approach-${outcome.status}-${outcome.reason}`.slice(0, 100),
@@ -47,12 +40,6 @@ export function withLocalJourney({ session, player, signal }) {
         const again = await player.interact(target, option, deadline);
         if (needsApproach(again) && !again.requestSent) {
           result = again;
-          // No nearer than before: another approach would repeat the same plan.
-          if (
-            outcome.reason === 'no-route-in-observed-scene' ||
-            outcome.reason === 'no-progress-detected'
-          )
-            break;
           continue;
         }
         return again;

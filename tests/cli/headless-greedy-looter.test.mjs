@@ -90,6 +90,21 @@ test('an unconfirmed outcome stops looting and never retries', async () => {
   assert.deepEqual(taken, [1]);
 });
 
+test('an uncertain approach stops looting even when the item request was unsent', async () => {
+  const { player, taken } = fake({
+    stacks: [stack(1, 1), stack(2, 2)],
+    outcomes: {
+      1: {
+        status: 'unknown',
+        reason: 'approach-unknown-no-route-in-observed-scene',
+        requestSent: false,
+      },
+    },
+  });
+  await runBriefly(player);
+  assert.deepEqual(taken, [1]);
+});
+
 test('ignores stacks without a Take option and unknown views', async () => {
   const bare = { ...stack(1, 1), options: [] };
   const { player, taken } = fake({ stacks: [bare] });

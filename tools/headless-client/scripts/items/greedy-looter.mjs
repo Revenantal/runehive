@@ -63,7 +63,12 @@ export async function run(player, signal) {
       skipped.add(keyOf(stack));
       continue;
     }
-    if (outcome.requestSent || outcome.reason === 'action-unresolved') break;
+    if (
+      outcome.requestSent ||
+      outcome.reason === 'action-unresolved' ||
+      outcome.reason.startsWith('approach-')
+    )
+      break;
     skipped.add(keyOf(stack));
   }
   return idle(player, signal);
