@@ -18,6 +18,10 @@ A separate 25-second bounded run toward the same target began at (3225, 3227, le
 
 After the owner-authorized acknowledgment, another bounded run started at (3224, 3232, level 0) toward (3224, 3258, level 0). Two captured in-flight invalidations directly followed `PLAYER_INFO` active-zone changes: one at (3224, 3240), the other at (3223, 3250). Zone resets followed the corresponding shifts. Other walks in this run handed off near their destinations. The run ended `cancelled/cancelled-after-settled-action`; the monitor later displayed (3220, 3256), and logout was not confirmed. This captures two specific orderings, not a complete causal classification of all invalidations or proof that the prior requests stopped.
 
+## Travel-time build-area rebuild
+
+A later 35-second bounded journey started at (3222, 3248, level 0) toward (3228, 3213). Instrumentation recorded the login `REBUILD_NORMAL` with unknown position, then a second `REBUILD_NORMAL` during the journey while the most recently observed position was (3226, 3216, level 0). Several walks before and after it were interrupted or handed off with unknown individual outcomes. A later walk reached (3226, 3214), an observed Door interaction completed after its target changed, and a final sent walk reported arrival at (3228, 3213); the overall journey reported `completed/arrival-observed`. Logout was reported closed. The packet and final arrival establish one travel-time rebuild followed by successful replanning, not completion of the earlier interrupted walks or general rebuild reliability.
+
 ## Cancellation after an interrupted walk
 
 A bounded cancellation probe started at (3213, 3286, level 0), requested navigation toward (3213, 3278), and timed out after approximately 1.2 seconds. The sent walk ended `unknown/observation-invalidated`; the journey returned `unknown/interrupted-walk-unresolved`. The monitor displayed (3213, 3284) afterward. Logout was not confirmed and the recovery marker retained an interrupted walk. This demonstrates the returned uncertainty in one live case, not that the server stopped movement at the displayed tile.
