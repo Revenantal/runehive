@@ -145,6 +145,18 @@ test('diagnostics do not expose geometry hidden by a narrower perception mask', 
   });
 });
 
+test('a door outside actual perception is neither counted nor used', () => {
+  const { assets, journal, scene } = fixture();
+  const doorIndex = (3227 - window.x) * 64 + 3227 - window.z;
+  scene.observed[doorIndex] = 0;
+  scene.grid.blocked[doorIndex] = 1;
+  const result = planObservedDoorRoute(assets, journal, scene, start, target);
+  assert.equal(result.status, 'planned');
+  assert.equal(result.diagnostics.openableDoors, 0);
+  assert.equal(result.diagnostics.attributableDoors, 0);
+  assert.equal(result.route.status, 'none');
+});
+
 test('item approach reaches a clear side through an observed door', () => {
   const { assets, journal, scene } = fixture();
   const item = { x: 3225, z: 3228, level: 0 };
