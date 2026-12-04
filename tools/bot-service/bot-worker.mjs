@@ -169,6 +169,8 @@ process.on('message', async (input) => {
           });
           return actionId;
         },
+        interruptWalk: (actionId) =>
+          recoveryRequest('recovery-walk', { operation: 'interrupt', actionId }),
         afterWalk: (actionId, outcome) =>
           recoveryRequest('recovery-walk', {
             operation: 'finish',

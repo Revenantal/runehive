@@ -433,6 +433,18 @@ export async function runFormalClient({
                   const outcome = stop.signal.aborted
                     ? { status: 'unknown', reason: 'cancelled-before-request', requestSent: false }
                     : await original(...args);
+                  // A sent walk that lost its scene evidence mid-way stays pending but marked, so a
+                  // fresh walk may supersede it; any other unknown still blocks further actions.
+                  if (
+                    walking &&
+                    services.interruptWalk &&
+                    outcome.status === 'unknown' &&
+                    outcome.requestSent === true &&
+                    outcome.reason === 'observation-invalidated'
+                  ) {
+                    if (!(await services.interruptWalk(id))) recoveryBlocked = true;
+                    return outcome;
+                  }
                   if (
                     (outcome.status === 'unknown' && outcome.requestSent !== false) ||
                     outcome.reason === 'action-unresolved'

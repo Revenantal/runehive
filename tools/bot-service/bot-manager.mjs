@@ -144,6 +144,9 @@ export function createBotManager({
             else recoveryStore.beginChat(key, record.run, message.actionId);
             ok = true;
             settled = true;
+          } else if (message.operation === 'interrupt' && message.type === 'recovery-walk') {
+            settled = recoveryStore.interruptWalk(key, record.run, message.actionId);
+            ok = true;
           } else if (message.operation === 'finish') {
             settled =
               message.type === 'recovery-walk'

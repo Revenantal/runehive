@@ -17,3 +17,7 @@ Each unknown walk left a durable recovery marker. I inspected the evidence, ran 
 ## Limits
 
 This is a handful of short legs in one area. It does not show a long journey, a locked door, a level change, interruption by another player, or town-to-town travel.
+
+## Far destination in one call
+
+A single `navigateTo` to `(3224,3340)` from `(3224,3268)` approached it in observed steps: north into the next zone, west to `(3213,3271)`, then north to `(3213,3280)`, each leg `completed`. The next walk, to `(3213,3286)`, ended `unknown` / `observation-invalidated`, and the journey then stopped because the host refused further actions after that unknown walk. After the host change in [decision 0031](../../decisions/0031-interrupted-walks-may-be-superseded.md), a second attempt from `(3213,3282)` reached `(3213,3286)` and stopped with `unknown` / `no-route-in-observed-scene`: nothing observed was nearer the target, which is the designed hand-back to the caller. The interruption handling itself has not been seen to work live; it was only exercised in tests.

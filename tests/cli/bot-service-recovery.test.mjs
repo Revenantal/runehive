@@ -524,3 +524,73 @@ test('a server refusal settles an interaction without claiming it succeeded', (t
   worker.emit('exit', 0);
   assert.equal(store.read('test'), null);
 });
+
+test('an interrupted walk stays pending until a later walk arrives, then is superseded', (t) => {
+  const { store, workers, manager } = setup(t);
+  const host = manager();
+  host.start(request());
+  const worker = workers[0];
+  worker.emit('message', { type: 'connected' });
+  const send = (operation, actionId, extra = {}) =>
+    worker.emit('message', {
+      type: 'recovery-walk',
+      operation,
+      requestId: '11111111-1111-4111-8111-111111111111',
+      actionId,
+      ...extra,
+    });
+  const second = '22222222-2222-4222-8222-222222222222';
+  const third = '33333333-3333-4333-8333-333333333333';
+  send('begin', walkId, { target: tile });
+  send('begin', second, { target: tile });
+  assert.equal(worker.message.ok, false, 'an uninterrupted pending walk still blocks a new one');
+  send('interrupt', walkId);
+  assert.equal(worker.message.ok, true);
+  assert.equal(store.read('test').pending[0].interrupted, true);
+  send('begin', second, { target: tile });
+  assert.equal(worker.message.ok, true);
+  assert.equal(store.read('test').pending.length, 2);
+  // A later request that is never sent leaves the interrupted walk unresolved.
+  send('finish', second, {
+    outcome: { status: 'unknown', reason: 'no-route-in-scene', requestSent: false },
+  });
+  assert.equal(store.read('test').pending.length, 1);
+  send('begin', third, { target: tile });
+  send('finish', third, {
+    outcome: { status: 'completed', reason: 'arrival-observed', requestSent: true },
+  });
+  const marker = store.read('test');
+  assert.deepEqual(marker.pending, []);
+  assert.deepEqual(
+    marker.recent.map((item) => item.result.status),
+    ['not-sent', 'superseded', 'completed'],
+  );
+});
+
+test('only interrupted walks may precede another action', (t) => {
+  const { store, workers, manager } = setup(t);
+  manager().start(request());
+  const worker = workers[0];
+  worker.emit('message', { type: 'connected' });
+  worker.emit('message', {
+    type: 'recovery-walk',
+    operation: 'begin',
+    requestId: '11111111-1111-4111-8111-111111111111',
+    actionId: walkId,
+    target: tile,
+  });
+  worker.emit('message', {
+    type: 'recovery-walk',
+    operation: 'interrupt',
+    requestId: '11111111-1111-4111-8111-111111111111',
+    actionId: walkId,
+  });
+  worker.emit('message', {
+    type: 'recovery-chat',
+    operation: 'begin',
+    requestId: '11111111-1111-4111-8111-111111111111',
+    actionId: '44444444-4444-4444-8444-444444444444',
+  });
+  assert.equal(worker.message.ok, false);
+  assert.equal(store.read('test').pending.length, 1);
+});

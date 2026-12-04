@@ -152,7 +152,12 @@ export function validStoredAction(action, settled) {
     const keys = Object.keys(action).sort().join(',');
     if (action.kind === 'walk') {
       if (
-        keys !== (settled ? 'id,kind,result,target' : 'id,kind,target') ||
+        keys !==
+          (settled
+            ? 'id,kind,result,target'
+            : action.interrupted === true
+              ? 'id,interrupted,kind,target'
+              : 'id,kind,target') ||
         Object.keys(action.target ?? {})
           .sort()
           .join(',') !== 'level,x,z'
@@ -170,6 +175,8 @@ export function validStoredAction(action, settled) {
     const result = action.result;
     if (!result || Object.keys(result).sort().join(',') !== 'reason,requestSent,status')
       return false;
+    if (action.kind === 'walk' && result.status === 'superseded')
+      return result.reason === 'later-walk-arrival-observed' && result.requestSent === true;
     const original = {
       ...result,
       status:

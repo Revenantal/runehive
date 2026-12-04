@@ -72,3 +72,4 @@ What gets easier, what gets harder, and what we must now do.
 | [0028. Viewer input does not hold a recovery marker](0028-viewer-input-does-not-hold-recovery-markers.md) | Accepted |
 | [0029. The navigation engine plans through doors and level changes](0029-navigation-engine-plans-transitions.md) | Accepted |
 | [0030. Verify the build-area-clipped zone refresh window](0030-build-area-clipped-zone-refresh.md) | Accepted |
+| [0031. A walk that loses scene evidence may be superseded by a fresh walk](0031-interrupted-walks-may-be-superseded.md) | Accepted |

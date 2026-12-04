@@ -174,9 +174,28 @@ export function createRecoveryStore(directory) {
       if (!prior || prior.run !== run || ![2, 3].includes(prior.schemaVersion))
         throw new Error('RECOVERY_CHANGED');
       const action = validateWalkIntent(id, target);
-      if (prior.pending.length || prior.recent.some((item) => item.id === id))
+      // Only walks that lost scene evidence mid-way may be followed by another walk, which then
+      // supersedes them; every other pending action blocks a new one.
+      const interruptedOnly =
+        prior.pending.length < 4 &&
+        prior.pending.every((item) => item.kind === 'walk' && item.interrupted === true);
+      if (!interruptedOnly || prior.recent.some((item) => item.id === id))
         throw new Error('ACTION_RECOVERY_REQUIRED');
-      replace(name, { ...prior, pending: [action] });
+      replace(name, { ...prior, pending: [...prior.pending, action] });
+    },
+    interruptWalk(name, run, id) {
+      const prior = read(name);
+      if (!prior || prior.run !== run || ![2, 3].includes(prior.schemaVersion))
+        throw new Error('RECOVERY_CHANGED');
+      const action = prior.pending.find((item) => item.id === id && item.kind === 'walk');
+      if (!action) throw new Error('RECOVERY_CHANGED');
+      replace(name, {
+        ...prior,
+        pending: prior.pending.map((item) =>
+          item.id === id ? { ...item, interrupted: true } : item,
+        ),
+      });
+      return true;
     },
     finishWalk(name, run, id, outcome) {
       const prior = read(name);
@@ -186,12 +205,32 @@ export function createRecoveryStore(directory) {
       if (!action) throw new Error('RECOVERY_CHANGED');
       const result = classifyWalkOutcome(outcome);
       if (!result) return false;
-      const recent = [...prior.recent, { ...action, result }];
-      const dropped = prior.dropped + (recent.length > 64 ? 1 : 0);
-      if (recent.length > 64) recent.shift();
+      // An observed arrival after earlier interrupted walks shows the later request governed the
+      // character's movement; a request that was never sent leaves them unresolved.
+      const superseded =
+        result.status === 'completed'
+          ? prior.pending.filter((item) => item.id !== id && item.interrupted === true)
+          : [];
+      const recent = [
+        ...prior.recent,
+        ...superseded.map((item) => ({
+          id: item.id,
+          kind: 'walk',
+          target: item.target,
+          result: {
+            status: 'superseded',
+            reason: 'later-walk-arrival-observed',
+            requestSent: true,
+          },
+        })),
+        { ...action, result },
+      ];
+      const dropped = prior.dropped + Math.max(0, recent.length - 64);
+      while (recent.length > 64) recent.shift();
+      const cleared = new Set([id, ...superseded.map((item) => item.id)]);
       replace(name, {
         ...prior,
-        pending: prior.pending.filter((item) => item.id !== id),
+        pending: prior.pending.filter((item) => !cleared.has(item.id)),
         recent,
         dropped,
       });
