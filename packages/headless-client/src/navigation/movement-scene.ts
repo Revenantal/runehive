@@ -104,6 +104,7 @@ export class MovementSceneProvider {
             origin: window,
             level: position.tile.level,
             grid: { blocked, edges: Uint8Array.from(candidate.grid.edges) },
+            observed,
             ticket: { isCurrent: () => ticket.isCurrent() && perception.ticket.isCurrent() },
           }
         : null;

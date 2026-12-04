@@ -57,6 +57,7 @@ function fixture() {
     origin: window,
     level: 0,
     grid: zoneOnly(candidate.grid),
+    observed: new Uint8Array(4096).fill(1),
     ticket: { isCurrent: () => current },
   };
   return {
@@ -124,6 +125,24 @@ test('diagnostics distinguish masked targets and bounded observed door attributi
   result = planObservedDoorRoute(assets, journal, scene, start, { x: 3250, z: 3226, level: 0 });
   assert.equal(result.diagnostics.target, 'outside-perception');
   assert.equal(result.diagnostics.interactionGoals, null);
+});
+
+test('diagnostics do not expose geometry hidden by a narrower perception mask', () => {
+  const { assets, journal, scene } = fixture();
+  scene.observed.fill(0);
+  scene.observed[(start.x - window.x) * 64 + start.z - window.z] = 1;
+  scene.grid.blocked.fill(1);
+  scene.grid.blocked[(start.x - window.x) * 64 + start.z - window.z] = 0;
+  const result = planObservedDoorRoute(assets, journal, scene, start, target, true);
+  assert.equal(result.status, 'planned');
+  assert.equal(result.partial, true);
+  assert.equal(result.route.status, 'none');
+  assert.deepEqual(result.diagnostics, {
+    target: 'not-walkable-or-masked',
+    openableDoors: 0,
+    attributableDoors: 0,
+    interactionGoals: null,
+  });
 });
 
 test('item approach reaches a clear side through an observed door', () => {

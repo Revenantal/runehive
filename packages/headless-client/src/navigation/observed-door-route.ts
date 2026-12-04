@@ -50,18 +50,26 @@ export function planObservedDoorRoute(
     !hasObservedRefreshEvidence(candidate, journal)
   )
     return unknown('scene-unavailable');
-  if (scene.grid.edges.length !== 4096 || scene.grid.blocked.length !== 4096)
+  if (
+    scene.grid.edges.length !== 4096 ||
+    scene.grid.blocked.length !== 4096 ||
+    (scene.observed !== undefined && scene.observed.length !== 4096)
+  )
     return unknown('scene-mismatch');
   // A validated movement grid may hide more tiles, but must never unmask the candidate.
   for (let i = 0; i < 4096; i++)
     if (
       scene.grid.edges[i] !== candidate.grid.edges[i] ||
-      (candidate.grid.blocked[i] !== 0 && scene.grid.blocked[i] === 0)
+      (candidate.grid.blocked[i] !== 0 && scene.grid.blocked[i] === 0) ||
+      (scene.observed !== undefined &&
+        ((scene.observed[i] !== 0 && scene.observed[i] !== 1) ||
+          (scene.observed[i] === 0 && scene.grid.blocked[i] === 0)))
     )
       return unknown('scene-mismatch');
   const observed = observeLocations(assets, journal, assets.origin, scene.level);
   if (observed.status !== 'observed') return unknown('locations-unavailable');
   const doors: PlannerDoor[] = [];
+  const openable: Array<Readonly<{ x: number; z: number }>> = [];
   let candidates = 0;
   const options = new Map<PlannerDoor, number>();
   for (const location of observed.locations) {
@@ -71,10 +79,23 @@ export function planObservedDoorRoute(
         localPerceptionRadius
     )
       continue;
+    const localX = location.x - scene.origin.x;
+    const localZ = location.z - scene.origin.z;
+    if (
+      scene.observed &&
+      (scene.observed.length !== 4096 ||
+        localX < 0 ||
+        localX >= 64 ||
+        localZ < 0 ||
+        localZ >= 64 ||
+        scene.observed[localX * 64 + localZ] !== 1)
+    )
+      continue;
     const label = assets.labels.get(location.id);
     const option = label?.options.findIndex((item) => item?.trim().toLowerCase() === 'open') ?? -1;
     if (option < 0) continue;
     if (++candidates > 64) return unknown('door-budget-exhausted');
+    openable.push({ x: location.x, z: location.z });
     const removed = buildCandidateWithoutLocation(
       assets,
       journal,
@@ -105,33 +126,54 @@ export function planObservedDoorRoute(
   }
   let route: RoutePlan;
   const local = { x: destination.x - scene.origin.x, z: destination.z - scene.origin.z };
+  const targetZone = `${Math.floor(destination.x / 8) * 8}:${Math.floor(destination.z / 8) * 8}`;
   // Like the ordinary client, a destination that cannot be stood on (or cannot yet be observed)
   // is approached as closely as the observed scene allows rather than refused.
   const partial =
     Math.max(Math.abs(destination.x - position.x), Math.abs(destination.z - position.z)) >
       localPerceptionRadius ||
+    !observed.zoneMap.has(targetZone) ||
     (local.x >= 0 && local.x < 64 && local.z >= 0 && local.z < 64
-      ? scene.grid.blocked[local.x * 64 + local.z] !== 0
+      ? scene.grid.blocked[local.x * 64 + local.z] !== 0 ||
+        (scene.observed !== undefined && scene.observed[local.x * 64 + local.z] !== 1)
       : true);
   const inWindow = local.x >= 0 && local.x < 64 && local.z >= 0 && local.z < 64;
   const inPerception =
     Math.max(Math.abs(destination.x - position.x), Math.abs(destination.z - position.z)) <=
     localPerceptionRadius;
-  const targetZone = `${Math.floor(destination.x / 8) * 8}:${Math.floor(destination.z / 8) * 8}`;
   const target: RouteDiagnostics['target'] = !inWindow
     ? 'outside-window'
     : !inPerception
       ? 'outside-perception'
       : !observed.zoneMap.has(targetZone)
         ? 'unrefreshed'
-        : scene.grid.blocked[local.x * 64 + local.z]
+        : scene.observed?.length !== 4096 ||
+            scene.observed[local.x * 64 + local.z] !== 1 ||
+            scene.grid.blocked[local.x * 64 + local.z]
           ? 'not-walkable-or-masked'
           : 'walkable';
+  const fullyObserved = (x: number, z: number): boolean =>
+    x >= scene.origin.x &&
+    x < scene.origin.x + 64 &&
+    z >= scene.origin.z &&
+    z < scene.origin.z + 64 &&
+    Math.max(Math.abs(x - position.x), Math.abs(z - position.z)) <= localPerceptionRadius &&
+    scene.observed?.length === 4096 &&
+    scene.observed[(x - scene.origin.x) * 64 + z - scene.origin.z] === 1 &&
+    observed.zoneMap.has(`${Math.floor(x / 8) * 8}:${Math.floor(z / 8) * 8}`);
+  const neighborhoodObserved = (x: number, z: number): boolean =>
+    fullyObserved(x, z) &&
+    fullyObserved(x - 1, z) &&
+    fullyObserved(x + 1, z) &&
+    fullyObserved(x, z - 1) &&
+    fullyObserved(x, z + 1);
   const diagnostics = (interactionGoals: number | null): RouteDiagnostics => ({
     target,
-    openableDoors: candidates,
-    attributableDoors: doors.length,
-    interactionGoals,
+    openableDoors: openable.filter((door) => fullyObserved(door.x, door.z)).length,
+    attributableDoors: doors.filter((door) =>
+      neighborhoodObserved(scene.origin.x + door.tile.x, scene.origin.z + door.tile.z),
+    ).length,
+    interactionGoals: neighborhoodObserved(destination.x, destination.z) ? interactionGoals : null,
   });
   try {
     const start = { x: position.x - scene.origin.x, z: position.z - scene.origin.z };
@@ -141,6 +183,8 @@ export function planObservedDoorRoute(
       local.x < 63 &&
       local.z >= 1 &&
       local.z < 63 &&
+      observed.zoneMap.has(targetZone) &&
+      (scene.observed === undefined || scene.observed[local.x * 64 + local.z] === 1) &&
       Math.max(Math.abs(destination.x - position.x), Math.abs(destination.z - position.z)) <=
         localPerceptionRadius
     ) {

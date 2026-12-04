@@ -115,6 +115,7 @@ test('masks unobserved tiles and invalidates a ticket when perception expires', 
   assert.equal(scene.grid.blocked[36 * 64 + 34], 1);
   coverage[36 * 64 + 34] = 1;
   assert.equal(scene.grid.blocked[36 * 64 + 34], 1);
+  assert.equal(scene.observed[36 * 64 + 34], 0);
   assert.equal(scene.ticket.isCurrent(), true);
   current = false;
   assert.equal(scene.ticket.isCurrent(), false);

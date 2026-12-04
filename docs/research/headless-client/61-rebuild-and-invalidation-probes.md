@@ -26,6 +26,10 @@ A bounded cancellation probe started at (3213, 3286, level 0), requested navigat
 
 After owner-authorized acknowledgment of the interrupted cancellation probe, a fresh session started at (3213, 3278, level 0). A bounded three-waypoint local round trip completed its first waypoint with observed arrival. The next waypoint ended `unknown/no-route-in-observed-scene` after an interrupted walk and a later walk with observed arrival at (3215, 3280); the third waypoint was not attempted. The bot stopped with a closed logout. This is not a successful round trip or proof of a world blocker.
 
+## Repeated local movement
+
+A separate bounded test alternated four times between (3215, 3280) and (3213, 3278), level 0. All four journeys reported `completed/arrival-observed` and the final displayed position was (3215, 3280). Both westbound walk requests were invalidated after sending; each corresponding journey later observed its destination, and each eastbound leg sent a later walk with observed arrival. Thus the destination observations are positive evidence, but the invalidated individual walk outcomes remain unknown rather than retrospectively completed. Logout was reported closed. This is a small local regression, not general route reliability.
+
 ## No-route diagnostic follow-up
 
 A fresh session at (3215, 3280, level 0) retried the nearby waypoint (3216, 3281). No movement request was recorded; the journey returned `unknown/no-route-in-observed-scene`. Its observed-only progress summary classified the target as `not-walkable-or-masked` and counted zero nearby openable doors. This explains the planner's immediate refusal but does not distinguish an actual obstruction from a coverage mask or prove an alternative route is impossible. Logout was reported closed.

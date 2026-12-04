@@ -10,6 +10,8 @@ export type MovementScene = Readonly<{
   origin: Readonly<{ x: number; z: number }>;
   level: number;
   grid: CollisionGrid;
+  /** Copied client-perception mask when supplied by the scene provider. */
+  observed?: Uint8Array;
   ticket: SceneTicket;
 }>;
 /** Evidence-based movement outcome, without claiming a timed-out action stopped. */
