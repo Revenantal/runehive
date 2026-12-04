@@ -12,7 +12,7 @@
 
 ## Follow-up: walking after level changes
 
-A later bounded session started at (3228, 3213, level 0). It used the observed Ladder at (3229, 3213), recorded `level-changed` from 0 to 1, and reported observed arrival at (3228, 3213, level 1). It then sent a walk to (3228, 3214, level 1), with observed arrival. A subsequent descent recorded `level-changed` from 1 to 0, followed by a sent walk and observed arrival at (3228, 3214, level 0). All three journeys reported `completed/arrival-observed`; logout was reported closed. Dev/debug/grants were enabled, but no grant was sent.
+A later bounded session started at (3228, 3213, level 0). It used the observed Ladder at (3229, 3213), recorded `level-changed` from 0 to 1, and reported observed arrival at (3228, 3213, level 1). It then sent a walk to (3228, 3214, level 1), with observed arrival. A subsequent descent recorded `level-changed` from 1 to 0, followed by a sent walk and observed arrival at (3228, 3214, level 0). All three journeys reported `completed/arrival-observed`; logout was reported closed. Dev/debug/grants were enabled, but no grant was sent. After adding bounded fallback among observed climb candidates, a second run repeated the same ascent, level-1 walk, descent and level-0 walk with observed arrivals and a closed logout. It did not exercise fallback to a second candidate; that case has synthetic coverage.
 
 ## Limits
 

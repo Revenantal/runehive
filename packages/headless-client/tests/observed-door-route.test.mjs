@@ -397,6 +397,68 @@ test('a far destination is approached in observed steps, through a door, never b
   assert.ok(step.target.z <= 3254 && step.target.z >= start.z - 1);
 });
 
+test('tries another observed climb after an action-free no-route plan', async () => {
+  const { createLocalJourneyOperations } = await import('../src/navigation/local-journey.ts');
+  const { assets, journal, scene } = fixture();
+  const inaccessible = { x: 3228, z: 3230, level: 0 };
+  const alternative = { x: 3231, z: 3226, level: 0 };
+  for (let dx = -1; dx <= 1; dx++)
+    for (let dz = -1; dz <= 1; dz++)
+      if (dx || dz)
+        scene.grid.blocked[(inaccessible.x + dx - window.x) * 64 + inaccessible.z + dz - window.z] =
+          1;
+  const location = (id, tile) => ({
+    id,
+    name: 'Ladder',
+    tile,
+    options: [{ number: 1, label: 'Climb-up' }],
+  });
+  const ops = createLocalJourneyOperations({
+    position: () => ({ status: 'known', tile: start }),
+    assets: () => assets,
+    journal: () => journal,
+    scene: () => scene,
+    nearbyLocations: () => ({
+      status: 'known',
+      locations: [location(1, inaccessible), location(2, alternative)],
+    }),
+  });
+  const step = ops.plan({ x: 3226, z: 3226, level: 1 });
+  assert.equal(step.kind, 'walk');
+  assert.deepEqual(step.target, alternative);
+});
+
+test('alternate climb search is bounded and does not bypass stale scenes', async () => {
+  const { createLocalJourneyOperations } = await import('../src/navigation/local-journey.ts');
+  const { assets, journal, scene, stale } = fixture();
+  const tile = { x: 3228, z: 3230, level: 0 };
+  for (let dx = -1; dx <= 1; dx++)
+    for (let dz = -1; dz <= 1; dz++)
+      if (dx || dz) scene.grid.blocked[(tile.x + dx - window.x) * 64 + tile.z + dz - window.z] = 1;
+  const locations = Array.from({ length: 17 }, (_, id) => ({
+    id,
+    name: 'Ladder',
+    tile,
+    options: [{ number: 1, label: 'Climb-up' }],
+  }));
+  const ops = createLocalJourneyOperations({
+    position: () => ({ status: 'known', tile: start }),
+    assets: () => assets,
+    journal: () => journal,
+    scene: () => scene,
+    nearbyLocations: () => ({ status: 'known', locations }),
+  });
+  assert.deepEqual(ops.plan({ ...target, level: 1 }), {
+    kind: 'unavailable',
+    reason: 'level-change-candidate-budget-exhausted',
+  });
+  stale();
+  assert.deepEqual(ops.plan({ ...target, level: 1 }), {
+    kind: 'unavailable',
+    reason: 'scene-stale',
+  });
+});
+
 test('a destination on another level is reached by the climb the client offers, never assumed', async () => {
   const { createLocalJourneyOperations } = await import('../src/navigation/local-journey.ts');
   const stairs = (x, z, label) => ({

@@ -60,24 +60,34 @@ export function createLocalJourneyOperations(
           Math.max(Math.abs(a.tile.x - here.x), Math.abs(a.tile.z - here.z)) -
           Math.max(Math.abs(b.tile.x - here.x), Math.abs(b.tile.z - here.z)),
       );
-    const target = candidates[0];
-    if (!target) return { kind: 'unavailable', reason: 'no-level-change-in-view' };
-    const option = target.options.find((item) => wanted.test(item.label.trim()));
-    if (!option) return { kind: 'unavailable', reason: 'no-level-change-in-view' };
-    const near = Math.max(Math.abs(target.tile.x - here.x), Math.abs(target.tile.z - here.z)) <= 2;
-    if (!near) {
-      // Walk, doors included, toward the stair; its own interaction approaches the last tiles.
-      const toward = plan({ ...target.tile });
-      if (toward.kind !== 'arrived') return toward;
+    if (!candidates.length) return { kind: 'unavailable', reason: 'no-level-change-in-view' };
+    let noRoute: JourneyStep | null = null;
+    for (const target of candidates.slice(0, 16)) {
+      const option = target.options.find((item) => wanted.test(item.label.trim()));
+      if (!option) continue;
+      const near =
+        Math.max(Math.abs(target.tile.x - here.x), Math.abs(target.tile.z - here.z)) <= 2;
+      if (!near) {
+        // A route-free refusal is action-free, so another observed climb can be considered.
+        const toward = plan({ ...target.tile });
+        if (toward.kind === 'unavailable' && toward.reason === 'no-route-in-observed-scene') {
+          noRoute ??= toward;
+          continue;
+        }
+        if (toward.kind !== 'arrived') return toward;
+      }
+      return {
+        kind: 'transition',
+        position: here,
+        target: { ...target.tile },
+        id: target.id,
+        option: option.number,
+        climb: direction,
+      };
     }
-    return {
-      kind: 'transition',
-      position: here,
-      target: { ...target.tile },
-      id: target.id,
-      option: option.number,
-      climb: direction,
-    };
+    return candidates.length > 16
+      ? { kind: 'unavailable', reason: 'level-change-candidate-budget-exhausted' }
+      : (noRoute ?? { kind: 'unavailable', reason: 'no-level-change-in-view' });
   }
 
   /** Plans one action from a fresh observation; route absence is unknown, not proven blockage. */
