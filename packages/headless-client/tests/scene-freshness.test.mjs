@@ -5,8 +5,6 @@ import { SceneFreshness } from '../src/navigation/scene-freshness.ts';
 const invalidating = [
   'REBUILD_NORMAL',
   'UPDATE_ZONE_FULL_FOLLOWS',
-  'UPDATE_ZONE_PARTIAL_FOLLOWS',
-  'UPDATE_ZONE_PARTIAL_ENCLOSED',
   'LOC_ADD_CHANGE',
   'LOC_DEL',
   'P_LOCMERGE',

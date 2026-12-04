@@ -190,3 +190,21 @@ test('a rebuild without a following player update still retires the scene', () =
   session.receive(Uint8Array.from([231, 1, 150, 1, 151]));
   assert.equal(ticket.isCurrent(), false);
 });
+
+test('zone headers and object updates keep a scene current; a location change does not', () => {
+  const session = new SessionObservations({ nextInt: 0 });
+  session.receive(Uint8Array.from([231, 1, 150, 1, 151]));
+  const p = teleport();
+  session.receive(Uint8Array.from([167, 0, p.length, ...p]));
+  session.receive(Uint8Array.from([153, 40, 48]));
+  const ticket = session.scene.commitCapture(session.scene.beginCapture(), true);
+  assert.equal(ticket.isCurrent(), true);
+  // A partial-update header alone, then an object-spawn operation, change no collision.
+  session.receive(Uint8Array.from([32, 40, 48]));
+  assert.equal(ticket.isCurrent(), true);
+  session.receive(Uint8Array.from([81, 0x11, 0, 5, 0, 1]));
+  assert.equal(ticket.isCurrent(), true);
+  // A location change does.
+  session.receive(Uint8Array.from([138, 0x23, 40, 0, 7]));
+  assert.equal(ticket.isCurrent(), false);
+});

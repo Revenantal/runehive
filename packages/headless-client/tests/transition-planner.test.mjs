@@ -179,3 +179,10 @@ test('plans diagonally in the open, but never diagonally past a door edge or wal
   const noDoor = planRoute(wall, { x: 19, z: 9 }, [{ x: 21, z: 11 }], [], { allowDoors: false });
   assert.equal(noDoor.status, 'none');
 });
+
+test('a far-target approach never ends beyond the requested reach', () => {
+  const grid = walledGrid({ wallFrom: 40, wallTo: 41 });
+  const plan = planTowards(grid, { x: 30, z: 5 }, { x: 30, z: 200 }, [], { reach: 10 });
+  assert.equal(plan.status, 'route');
+  assert.equal(plan.path.at(-1).z, 15);
+});

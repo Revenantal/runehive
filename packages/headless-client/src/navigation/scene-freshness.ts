@@ -1,8 +1,8 @@
+// A partial zone update is only a header for later operations, or a bundle of them; the
+// collision-relevant operations are detected by the journal, not by the header's name.
 const invalidatingPackets = new Set([
   'REBUILD_NORMAL',
   'UPDATE_ZONE_FULL_FOLLOWS',
-  'UPDATE_ZONE_PARTIAL_FOLLOWS',
-  'UPDATE_ZONE_PARTIAL_ENCLOSED',
   'LOC_ADD_CHANGE',
   'LOC_DEL',
   'P_LOCMERGE',

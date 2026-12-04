@@ -39,6 +39,8 @@ export type PlanOptions = Readonly<{
   avoid?: readonly LocalTile[];
   /** Whether a route may pass through closed doors. */
   allowDoors?: boolean;
+  /** For `planTowards`: only end on a tile within this many tiles (Chebyshev) of the start. */
+  reach?: number;
 }>;
 
 /** A planned blocked-edge crossing, not permission to execute it without fresh evidence. */
@@ -259,6 +261,12 @@ export function planTowards(
   let choice = -1;
   for (let cell = 0; cell < size; cell++) {
     if (cell === source || found.best[cell] === Infinity) continue;
+    if (
+      options.reach !== undefined &&
+      Math.max(Math.abs(Math.floor(cell / side) - start.x), Math.abs((cell % side) - start.z)) >
+        options.reach
+    )
+      continue;
     if (
       choice < 0 ||
       distance(cell) < distance(choice) ||

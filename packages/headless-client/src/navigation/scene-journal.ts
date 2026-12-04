@@ -47,6 +47,7 @@ export class SceneJournal {
   private decoder: ZoneDecoder | null = null;
   private readonly events: SceneJournalEvent[] = [];
   private invalid = false;
+  private changes = 0;
   private disconnected = false;
   private readonly limit: number;
 
@@ -121,6 +122,7 @@ export class SceneJournal {
           return;
         }
         this.append(event);
+        if (event.kind === 'reset' || event.kind === 'location') this.changes++;
       }
     } catch {
       this.invalidate();
@@ -166,6 +168,11 @@ export class SceneJournal {
   disconnect(): void {
     this.disconnected = true;
     this.invalidate();
+  }
+
+  /** Counts collision-relevant zone changes seen so far; it never decreases. */
+  get changeCount(): number {
+    return this.changes;
   }
 
   /** Reports whether continuity for the current epoch has been lost. */

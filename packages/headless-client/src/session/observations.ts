@@ -66,7 +66,9 @@ export class SessionObservations {
           this.npcTracker.apply(packet.payload, own.status === 'known' ? own.tile : null);
         }
         this.groundTracker.apply(packet, this.position.snapshot());
+        const changesBefore = this.journal.changeCount;
         this.journal.accept(packet, this.position.snapshot());
+        if (this.journal.changeCount !== changesBefore) this.scene.invalidate();
         if (
           (zoneShift && !this.journal.isInvalid) ||
           (rebuildPending && packet.name === 'PLAYER_INFO')

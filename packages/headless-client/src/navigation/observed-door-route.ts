@@ -117,6 +117,9 @@ export function planObservedDoorRoute(
           start,
           { x: destination.x - scene.origin.x, z: destination.z - scene.origin.z },
           doors,
+          // Stop short of the edge of what is perceived: the character keeps moving while the
+          // request is made, and a target that has slipped out of view would be refused.
+          { reach: localPerceptionRadius - 2 },
         )
       : planRoute(
           scene.grid,
