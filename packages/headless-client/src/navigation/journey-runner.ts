@@ -64,6 +64,7 @@ export class JourneyRunner {
     let sceneWaits = 0;
     let began = false;
     let pendingTransition: Tile | null = null;
+    let lastPosition: Tile | null = null;
     const attempts = new Map<string, number>();
     /** Stores a terminal result exactly once. */
     const finish = (status: JourneyResult['status'], reason: string): JourneyResult => {
@@ -93,6 +94,8 @@ export class JourneyRunner {
         ].includes(step.reason);
         if (actions > 0 && transient && this.operations.waitForScene && sceneWaits < 20) {
           sceneWaits++;
+          if (lastPosition)
+            this.progress.append({ type: 'waiting-for-scene', position: lastPosition });
           try {
             await this.operations.waitForScene(signal);
           } catch {
@@ -105,6 +108,7 @@ export class JourneyRunner {
         return finish('unknown', step.reason);
       }
       sceneWaits = 0;
+      lastPosition = step.position;
       if (!began) {
         this.progress.append({ type: 'started', position: step.position, destination });
         began = true;
@@ -138,6 +142,8 @@ export class JourneyRunner {
         return finish('unknown', 'invalid-action-outcome');
       if (outcome.status === 'interrupted') {
         if (signal.aborted) return finish('cancelled', 'cancelled-after-settled-action');
+        if (this.operations.waitForScene)
+          this.progress.append({ type: 'waiting-for-scene', position: step.position });
         try {
           await this.operations.waitForScene?.(signal);
         } catch {

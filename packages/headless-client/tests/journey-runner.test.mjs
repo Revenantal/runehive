@@ -114,6 +114,29 @@ test('budget exhaustion and an unavailable scene remain unknown', async () => {
   });
 });
 
+test('reports bounded scene waits with the last observed position', async () => {
+  let plans = 0;
+  const runner = new JourneyRunner({
+    plan: () => {
+      plans++;
+      if (plans === 1) return walk(0);
+      if (plans === 2) return { kind: 'unavailable', reason: 'scene-or-position-unavailable' };
+      return { kind: 'arrived', position: tile(1) };
+    },
+    execute: async () => ({ status: 'interrupted', reason: 'observation-invalidated' }),
+    waitForScene: async () => {},
+  });
+  assert.equal((await runner.run(tile(1), new AbortController().signal)).status, 'completed');
+  const waits = runner.progress
+    .read()
+    .events.filter(({ update }) => update.type === 'waiting-for-scene');
+  assert.equal(waits.length, 2);
+  assert.deepEqual(
+    waits.map(({ update }) => update.position),
+    [tile(0), tile(0)],
+  );
+});
+
 test('transition progress uses the newly observed position after confirmed action', async () => {
   let moved = false;
   const runner = new JourneyRunner({

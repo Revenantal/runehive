@@ -8,9 +8,15 @@
 
 A bounded journey from (3228, 3213, level 0) toward (3224, 3258, level 0) stopped `unknown/no-progress-detected`, with the last displayed position (3226, 3225, level 0). It issued multiple sent walks, many ending `observation-invalidated`, and one `handed-off-near-destination`. The only recorded `REBUILD_NORMAL` was at initial login, so this run **does not verify a build-area rebuild during travel**. The bot was stopped with a closed logout; a final interrupted walk remained in the recovery marker. The owner authorized its acknowledgment without resolving the walk.
 
+A second bounded journey began at (3224, 3258, level 0) toward (3224, 3278). It crossed into another 64-tile region, refreshed walking assets and observed arrival at an intermediate tile (3221, 3276), but the overall journey ended `unknown/no-route-in-observed-scene`. The only recorded `REBUILD_NORMAL` again occurred at login. Logout was reported closed. Neither intermediate arrival nor asset refresh establishes a travel-time build-area rebuild.
+
 ## Invalidation probe
 
 A separate 25-second bounded run toward the same target began at (3225, 3227, level 0), issued six sent walks reported as `observation-invalidated`, and ended `cancelled/cancelled-after-settled-action`; the monitor displayed (3228, 3220, level 0). During the entire connected session, temporary freshness instrumentation counted 84 `UPDATE_ZONE_FULL_FOLLOWS`, one incomplete-frame invalidation, and 90 explicit invalidation calls. Of the explicit calls, 84 came from journal changes at `SessionObservations.receive` and six from its active-zone-window change path; the counts include login and are not a per-walk attribution. Logout was not confirmed and an interrupted walk remained pending.
+
+## Ordered follow-up
+
+After the owner-authorized acknowledgment, another bounded run started at (3224, 3232, level 0) toward (3224, 3258, level 0). Two captured in-flight invalidations directly followed `PLAYER_INFO` active-zone changes: one at (3224, 3240), the other at (3223, 3250). Zone resets followed the corresponding shifts. Other walks in this run handed off near their destinations. The run ended `cancelled/cancelled-after-settled-action`; the monitor later displayed (3220, 3256), and logout was not confirmed. This captures two specific orderings, not a complete causal classification of all invalidations or proof that the prior requests stopped.
 
 ## Interpretation and limits
 
