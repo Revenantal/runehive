@@ -264,3 +264,19 @@ test('a door on the boundary is opened before its crossing step', async () => {
   assert.equal(step.id, 4);
   assert.deepEqual(step.target, { x: 3232, z: 3224, level: 0 });
 });
+
+test('only a sent walk that lost scene evidence is reported as interrupted', async () => {
+  const { createLocalJourneyOperations } = await import('../src/navigation/local-journey.ts');
+  const outcome = (reason, requestSent = true) => ({ status: 'unknown', reason, requestSent });
+  let next = outcome('observation-invalidated');
+  const ops = createLocalJourneyOperations({
+    position: () => ({ status: 'known', tile: start }),
+    walkTo: async () => next,
+  });
+  const step = { kind: 'walk', position: start, target };
+  assert.equal((await ops.execute(step, new AbortController().signal)).status, 'interrupted');
+  next = outcome('human-input-observed');
+  assert.equal((await ops.execute(step, new AbortController().signal)).status, 'unknown');
+  next = outcome('observation-invalidated', false);
+  assert.equal((await ops.execute(step, new AbortController().signal)).status, 'unknown');
+});

@@ -112,6 +112,14 @@ export function createLocalJourneyOperations(ports: LocalJourneyPorts): JourneyO
       return { status: 'unknown', reason: 'position-changed-before-action' };
     if (step.kind === 'walk') {
       const result = await ports.walkTo(step.target, signal);
+      // A scene change after a settled write loses this walk's evidence; the walk gate decides
+      // whether a fresh walk may supersede it, so replanning cannot overlap an uncertain write.
+      if (
+        result.status === 'unknown' &&
+        result.requestSent &&
+        result.reason === 'observation-invalidated'
+      )
+        return { status: 'interrupted', reason: result.reason };
       return {
         status: result.status === 'completed' ? 'completed' : 'unknown',
         reason: result.reason,

@@ -11,7 +11,11 @@ export type JourneyStep =
 
 /** The action adapter must only report completion or refusal on recognized evidence. */
 export type JourneyActionOutcome = Readonly<{
-  status: 'completed' | 'refused' | 'unknown';
+  /**
+   * `interrupted` means a sent walk lost its scene evidence mid-way; the journey may replan from the
+   * next observation, which the walk gate still refuses unless superseding is safe.
+   */
+  status: 'completed' | 'refused' | 'unknown' | 'interrupted';
   reason: string;
 }>;
 
@@ -53,6 +57,7 @@ export class JourneyRunner {
     let began = false;
     let pendingTransition: Tile | null = null;
     const attempts = new Map<string, number>();
+    let interruptions = 0;
     /** Stores a terminal result exactly once. */
     const finish = (status: JourneyResult['status'], reason: string): JourneyResult => {
       const safeReason =
@@ -122,8 +127,20 @@ export class JourneyRunner {
         return finish('unknown', 'action-outcome-unknown');
       }
       actions++;
-      if (!outcome || !['completed', 'refused', 'unknown'].includes(outcome.status))
+      if (!outcome || !['completed', 'refused', 'unknown', 'interrupted'].includes(outcome.status))
         return finish('unknown', 'invalid-action-outcome');
+      if (outcome.status === 'interrupted') {
+        if (++interruptions > 8) return finish('unknown', 'too-many-interruptions');
+        if (signal.aborted) return finish('cancelled', 'cancelled-after-settled-action');
+        try {
+          await this.operations.waitForScene?.(signal);
+        } catch {
+          return signal.aborted
+            ? finish('cancelled', 'cancelled-while-waiting')
+            : finish('unknown', 'scene-wait-failed');
+        }
+        continue;
+      }
       if (outcome.status === 'unknown') return finish('unknown', outcome.reason);
       if (outcome.status === 'refused') return finish('blocked', outcome.reason);
       if (signal.aborted) return finish('cancelled', 'cancelled-after-settled-action');

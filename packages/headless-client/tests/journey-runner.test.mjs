@@ -212,3 +212,29 @@ test('stops when the same observed position keeps producing the same next step',
   });
   assert.equal(executed, 2);
 });
+
+test('an interrupted walk waits, then replans from the next observation within a bound', async () => {
+  let position = 0;
+  let waits = 0;
+  const outcomes = [{ status: 'interrupted', reason: 'observation-invalidated' }, done, done];
+  const runner = new JourneyRunner({
+    plan: () => (position >= 3 ? { kind: 'arrived', position: tile(3) } : walk(position)),
+    execute: async () => {
+      position++;
+      return outcomes.shift();
+    },
+    waitForScene: async () => {
+      waits++;
+    },
+  });
+  assert.equal((await runner.run(tile(3), new AbortController().signal)).status, 'completed');
+  assert.equal(waits, 1);
+  const endless = new JourneyRunner({
+    plan: () => walk(Math.random()),
+    execute: async () => ({ status: 'interrupted', reason: 'observation-invalidated' }),
+  });
+  assert.equal(
+    (await endless.run(tile(9), new AbortController().signal)).reason,
+    'too-many-interruptions',
+  );
+});
