@@ -105,3 +105,4 @@ Run from the repository root so `.runehive/` is Git-ignored. Logs are local diag
 - [55 · Zone-transition continuity](55-zone-transition-continuity.md) — refreshed-zone continuity and one bounded live crossing
 - [56 · Local door journey, live](56-local-door-journey-live.md) — the guarded navigation engine opened an observed door and reached the destination
 - [57 · Multi-hop journeys and a region seam, live](57-multi-hop-and-seam-live.md) — several doors, correct refusals, and one seam crossing
+- [58 · Rolling walks and diagonals, live](58-rolling-walks-live.md) — one 21-tile journey kept moving through five requests
