@@ -22,6 +22,10 @@ After the owner-authorized acknowledgment, another bounded run started at (3224,
 
 A bounded cancellation probe started at (3213, 3286, level 0), requested navigation toward (3213, 3278), and timed out after approximately 1.2 seconds. The sent walk ended `unknown/observation-invalidated`; the journey returned `unknown/interrupted-walk-unresolved`. The monitor displayed (3213, 3284) afterward. Logout was not confirmed and the recovery marker retained an interrupted walk. This demonstrates the returned uncertainty in one live case, not that the server stopped movement at the displayed tile.
 
+## Local waypoint regression
+
+After owner-authorized acknowledgment of the interrupted cancellation probe, a fresh session started at (3213, 3278, level 0). A bounded three-waypoint local round trip completed its first waypoint with observed arrival. The next waypoint ended `unknown/no-route-in-observed-scene` after an interrupted walk and a later walk with observed arrival at (3215, 3280); the third waypoint was not attempted. The bot stopped with a closed logout. This is not a successful round trip or proof of a world blocker.
+
 ## Interpretation and limits
 
 Full-zone resets and active-window shifts are potential sources of the observed interruption churn, but packet counts alone do not establish which event invalidated each walk or whether any reset can safely be ignored. The journey made no verified arrival at the target. The result does not prove a route is blocked, that replay is safe, or that a rebuild occurred. A fresh session needs recovery acknowledgment and cannot turn the previous unknown walk or logout into a success.
