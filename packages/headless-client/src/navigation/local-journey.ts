@@ -37,9 +37,52 @@ function sameTile(a: Tile, b: Tile): boolean {
 
 /** Creates a narrow adapter; callers must provide actions with arbitration and durable evidence. */
 export function createLocalJourneyOperations(ports: LocalJourneyPorts): JourneyOperations {
+  /**
+   * Heads for a ladder, stair or trapdoor offering the climb the destination needs. A climb is
+   * only ever taken by its client option label, so the engine assumes nothing about where it leads.
+   */
+  function planClimb(here: Tile, destination: Tile): JourneyStep {
+    const direction = destination.level > here.level ? 'up' : 'down';
+    const wanted = direction === 'up' ? /^climb-up$/i : /^climb-down$/i;
+    const nearby = ports.nearbyLocations();
+    if (nearby.status !== 'known')
+      return { kind: 'unavailable', reason: 'scene-or-position-unavailable' };
+    const candidates = nearby.locations
+      .filter(
+        (location) =>
+          location.tile.level === here.level &&
+          location.options.some((option) => wanted.test(option.label.trim())),
+      )
+      .sort(
+        (a, b) =>
+          Math.max(Math.abs(a.tile.x - here.x), Math.abs(a.tile.z - here.z)) -
+          Math.max(Math.abs(b.tile.x - here.x), Math.abs(b.tile.z - here.z)),
+      );
+    const target = candidates[0];
+    if (!target) return { kind: 'unavailable', reason: 'no-level-change-in-view' };
+    const option = target.options.find((item) => wanted.test(item.label.trim()));
+    if (!option) return { kind: 'unavailable', reason: 'no-level-change-in-view' };
+    const near = Math.max(Math.abs(target.tile.x - here.x), Math.abs(target.tile.z - here.z)) <= 2;
+    if (!near) {
+      // Walk, doors included, toward the stair; its own interaction approaches the last tiles.
+      const toward = plan({ ...target.tile });
+      if (toward.kind !== 'arrived') return toward;
+    }
+    return {
+      kind: 'transition',
+      position: here,
+      target: { ...target.tile },
+      id: target.id,
+      option: option.number,
+      climb: direction,
+    };
+  }
+
   /** Plans one action from a fresh observation; route absence is unknown, not proven blockage. */
   function plan(destination: Tile): JourneyStep {
     const position = ports.position();
+    if (position.status === 'known' && destination.level !== position.tile.level)
+      return planClimb(position.tile, destination);
     const assets = ports.assets();
     const scene = ports.scene();
     if (position.status !== 'known' || !assets || !scene)
@@ -127,12 +170,14 @@ export function createLocalJourneyOperations(ports: LocalJourneyPorts): JourneyO
     const nearby = ports.nearbyLocations();
     if (nearby.status !== 'known')
       return { status: 'unknown', reason: 'door-observation-unavailable' };
+    const wanted =
+      step.climb === 'up' ? /^climb-up$/i : step.climb === 'down' ? /^climb-down$/i : /^open$/i;
     const matches = nearby.locations.filter(
       (location) =>
         location.id === step.id &&
         sameTile(location.tile, step.target) &&
         location.options.some(
-          (option) => option.number === step.option && option.label.trim().toLowerCase() === 'open',
+          (option) => option.number === step.option && wanted.test(option.label.trim()),
         ),
     );
     if (matches.length !== 1) return { status: 'unknown', reason: 'door-or-option-changed' };

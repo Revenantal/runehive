@@ -27,7 +27,7 @@ test('captures ordered refresh, location change and candidate boundaries without
   assert.equal(journal.snapshot().events[2].change.id, 7);
 });
 
-test('losing initial events, timed changes, level changes and overflow invalidate collection', () => {
+test('losing initial events, timed changes and overflow invalidate collection', () => {
   const early = new SceneJournal();
   early.accept(rebuild, unknown);
   early.accept(packet('UPDATE_ZONE_FULL_FOLLOWS', [0, 0]), unknown);
@@ -37,8 +37,6 @@ test('losing initial events, timed changes, level changes and overflow invalidat
   early.accept(rebuild, unknown);
   early.accept(packet('PLAYER_INFO'), known);
   assert.equal(early.snapshot().status, 'available');
-  early.accept(packet('PLAYER_INFO'), { status: 'known', tile: { ...known.tile, level: 1 } });
-  assert.equal(early.snapshot().status, 'stale');
   const timed = new SceneJournal();
   timed.accept(rebuild, unknown);
   timed.accept(packet('PLAYER_INFO'), known);
@@ -52,7 +50,7 @@ test('losing initial events, timed changes, level changes and overflow invalidat
   assert.equal(small.snapshot().status, 'stale');
 });
 
-test('adjacent zone crossings are recorded, while skipped zones fail closed', () => {
+test('adjacent zone crossings are recorded, while jumps start a new epoch', () => {
   const journal = new SceneJournal();
   journal.accept(rebuild, unknown);
   journal.accept(packet('PLAYER_INFO'), known);
@@ -68,7 +66,31 @@ test('adjacent zone crossings are recorded, while skipped zones fail closed', ()
   snapshot.events[1].from.x = 1;
   assert.equal(journal.snapshot().events[1].from.x, 3248);
   journal.accept(packet('PLAYER_INFO'), { status: 'known', tile: { ...known.tile, x: 3280 } });
-  assert.equal(journal.snapshot().status, 'stale');
+  const jumped = journal.snapshot();
+  assert.equal(jumped.status, 'available');
+  assert.deepEqual(jumped.centerZone, { x: 3280, z: 3248 });
+  assert.deepEqual(
+    jumped.events.map((event) => event.kind),
+    ['player-update-boundary'],
+    'earlier events are dropped; the new epoch needs its own zone resets',
+  );
+});
+
+test('a level change starts a new epoch on the new level, which needs fresh resets', () => {
+  const journal = new SceneJournal();
+  journal.accept(rebuild, unknown);
+  journal.accept(packet('PLAYER_INFO'), known);
+  journal.accept(packet('UPDATE_ZONE_FULL_FOLLOWS', [40, 48]), known);
+  const upstairs = { status: 'known', tile: { ...known.tile, level: 1 } };
+  journal.accept(packet('PLAYER_INFO'), upstairs);
+  assert.equal(journal.snapshot().level, 1);
+  assert.deepEqual(
+    journal.snapshot().events.map((event) => event.kind),
+    ['player-update-boundary'],
+  );
+  journal.accept(packet('UPDATE_ZONE_FULL_FOLLOWS', [40, 48]), upstairs);
+  const event = journal.snapshot().events.at(-1);
+  assert.deepEqual(event.zone, { x: 3240, z: 3256, level: 1 });
 });
 
 test('shifted packet history needs new zone resets before it verifies', () => {

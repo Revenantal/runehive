@@ -7,7 +7,15 @@ export type JourneyStep =
   | Readonly<{ kind: 'arrived'; position: Tile }>
   | Readonly<{ kind: 'unavailable'; reason: string }>
   | Readonly<{ kind: 'walk'; position: Tile; target: Tile; handoffWithin?: number }>
-  | Readonly<{ kind: 'transition'; position: Tile; target: Tile; id: number; option: number }>;
+  | Readonly<{
+      kind: 'transition';
+      position: Tile;
+      target: Tile;
+      id: number;
+      option: number;
+      /** Set when the option climbs to another level instead of opening a door. */
+      climb?: 'up' | 'down';
+    }>;
 
 /** The action adapter must only report completion or refusal on recognized evidence. */
 export type JourneyActionOutcome = Readonly<{

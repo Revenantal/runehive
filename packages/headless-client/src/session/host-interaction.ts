@@ -28,7 +28,8 @@ export type NearbyLocations =
 /** Evidence reported after an interaction request, uninterpreted apart from the target change. */
 export type InteractionEvidence =
   | EvidenceEvent
-  | Readonly<{ kind: 'location-changed'; tile: Tile; before: number; after: number | null }>;
+  | Readonly<{ kind: 'location-changed'; tile: Tile; before: number; after: number | null }>
+  | Readonly<{ kind: 'level-changed'; before: number; after: number }>;
 /** An interaction result that says whether a request may have reached the server. */
 export type InteractionOutcome = Readonly<{
   status: 'completed' | 'unknown';
@@ -516,13 +517,24 @@ export class HostInteraction {
               after: event.change.id,
             });
       }
+      // A climb is seen as the character's own level changing after the request, which a ladder,
+      // stair or trapdoor does without changing the location itself.
+      const position = this.session.position();
+      if (position.status === 'known' && position.tile.level !== target.tile.level)
+        extra.push({
+          kind: 'level-changed',
+          before: target.tile.level,
+          after: position.tile.level,
+        });
       return [...events, ...extra];
     };
     /** Whether the observed evidence meets a declared completion criterion. */
     const done = (evidence: readonly InteractionEvidence[]): boolean =>
       complete !== undefined
         ? complete(evidence)
-        : evidence.some((item) => item.kind === 'location-changed') ||
+        : evidence.some(
+            (item) => item.kind === 'location-changed' || item.kind === 'level-changed',
+          ) ||
           (evidence.some((item) => item.kind === 'experience' && item.after > item.before) &&
             evidence.some(
               (item) =>

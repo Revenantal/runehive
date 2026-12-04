@@ -30,6 +30,12 @@ export function evidenceEvent(item, labels = null) {
         afterCount: item.after.count,
       },
     };
+  if (item.kind === 'level-changed')
+    return {
+      type: 'interaction',
+      name: 'level-changed',
+      details: { before: item.before, after: item.after },
+    };
   if (item.kind === 'location-changed')
     return {
       type: 'interaction',
@@ -146,7 +152,8 @@ export function monitorPlayer(player, notify) {
         const outcome = await player.interact(location, option, signal);
         // Messages, experience and slot changes are published live by the host's evidence drain.
         for (const item of outcome.evidence) {
-          if (item.kind === 'location-changed') notify('event', evidenceEvent(item));
+          if (item.kind === 'location-changed' || item.kind === 'level-changed')
+            notify('event', evidenceEvent(item));
         }
         notify('event', {
           type: 'interaction',

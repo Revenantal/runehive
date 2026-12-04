@@ -295,3 +295,46 @@ test('a far destination is approached in observed steps, through a door, never b
   assert.ok(['walk', 'transition'].includes(step.kind), JSON.stringify(step));
   assert.ok(step.target.z <= 3254 && step.target.z >= start.z - 1);
 });
+
+test('a destination on another level is reached by the climb the client offers, never assumed', async () => {
+  const { createLocalJourneyOperations } = await import('../src/navigation/local-journey.ts');
+  const stairs = (x, z, label) => ({
+    id: 77,
+    name: 'Staircase',
+    tile: { x, z, level: 0 },
+    distance: 0,
+    options: [{ number: 2, label }],
+  });
+  let listed = [stairs(3226, 3226, 'Climb-up')];
+  const interactions = [];
+  const ops = createLocalJourneyOperations({
+    position: () => ({ status: 'known', tile: start }),
+    nearbyLocations: () => ({ status: 'known', locations: listed }),
+    interact: async (target, option) => {
+      interactions.push([target.id, option]);
+      return { status: 'completed', reason: 'outcome-observed', requestSent: true, evidence: [] };
+    },
+  });
+  const upstairs = { ...target, level: 1 };
+  const step = ops.plan(upstairs);
+  assert.equal(step.kind, 'transition');
+  assert.equal(step.climb, 'up');
+  assert.deepEqual([step.id, step.option], [77, 2]);
+  const done = await ops.execute(step, new AbortController().signal);
+  assert.equal(done.status, 'completed');
+  assert.deepEqual(interactions, [[77, 2]]);
+  // The wrong direction, or a missing option, is never substituted.
+  assert.deepEqual(ops.plan({ ...target, level: 2 }).kind, 'transition');
+  listed = [stairs(3226, 3226, 'Climb-down')];
+  assert.deepEqual(ops.plan(upstairs), { kind: 'unavailable', reason: 'no-level-change-in-view' });
+  listed = [];
+  assert.deepEqual(ops.plan(upstairs), { kind: 'unavailable', reason: 'no-level-change-in-view' });
+  // A stair that changed after planning is not used.
+  listed = [stairs(3226, 3226, 'Climb-up')];
+  const stale = ops.plan(upstairs);
+  listed = [stairs(3226, 3226, 'Climb-down')];
+  assert.deepEqual(await ops.execute(stale, new AbortController().signal), {
+    status: 'unknown',
+    reason: 'door-or-option-changed',
+  });
+});

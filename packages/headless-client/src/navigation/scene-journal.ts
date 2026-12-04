@@ -72,20 +72,25 @@ export class SceneJournal {
         x: Math.floor(position.tile.x / 8) * 8,
         z: Math.floor(position.tile.z / 8) * 8,
       };
-      if (this.level !== null && this.level !== position.tile.level) {
-        this.invalidate();
-        return;
+      // A level change or a jump of more than one zone (a ladder, stair or teleport) makes the
+      // server send every active zone again without a rebuild, so it starts a new epoch in the same
+      // build area: earlier events are dropped and the refresh evidence must be gathered again.
+      if (
+        (this.level !== null && this.level !== position.tile.level) ||
+        (this.centerZone !== null &&
+          (Math.abs(this.centerZone.x - centerZone.x) > 8 ||
+            Math.abs(this.centerZone.z - centerZone.z) > 8))
+      ) {
+        this.level = null;
+        this.centerZone = null;
+        this.decoder = null;
+        this.events.length = 0;
       }
       if (
         this.centerZone !== null &&
         (this.centerZone.x !== centerZone.x || this.centerZone.z !== centerZone.z)
       ) {
         try {
-          if (
-            Math.abs(this.centerZone.x - centerZone.x) > 8 ||
-            Math.abs(this.centerZone.z - centerZone.z) > 8
-          )
-            throw new Error('ZONE_SHIFT_TOO_LARGE');
           activeZoneWindow(this.origin, centerZone, position.tile.level);
           this.append({ kind: 'zone-window-shift', from: this.centerZone, to: centerZone });
         } catch {

@@ -28,7 +28,7 @@ const resets = Array.from({ length: 7 }, (_, x) =>
 ).flat();
 
 /** Builds one fixture session whose send callback decides what the server appears to do. */
-function fixture(onSend) {
+function fixture(onSend, climb = { level: 0 }) {
   const journal = {
     status: 'available',
     origin: { x: 3184, z: 3184 },
@@ -39,7 +39,7 @@ function fixture(onSend) {
   const evidence = new GameEvidence();
   const sends = [];
   const session = {
-    position: () => ({ status: 'known', tile: { x: 3226, z: 3230, level: 0 } }),
+    position: () => ({ status: 'known', tile: { x: 3226, z: 3230, level: climb.level } }),
     sceneJournal: () => ({ ...journal, events: [...journal.events] }),
     evidence,
     scene: () => ({
@@ -94,6 +94,17 @@ test('walks beside the location, sends one option, and completes on an observed 
   assert.equal(sends.length, 1);
   assert.deepEqual(sends[0].request, { x: 3230, z: 3230, id: 1, option: 1 });
   assert.deepEqual(sends[0].waypoints, [{ x: 3229, z: 3230, level: 0 }]);
+});
+
+test('a climb completes when the character is seen on another level', async () => {
+  const climb = { level: 0 };
+  const { interaction } = fixture(() => {
+    climb.level = 1;
+  }, climb);
+  const [tree] = interaction.nearby().locations;
+  const outcome = await interaction.interact(tree, 1, AbortSignal.timeout(2000));
+  assert.equal(outcome.status, 'completed');
+  assert.deepEqual(outcome.evidence, [{ kind: 'level-changed', before: 0, after: 1 }]);
 });
 
 test('a deadline without evidence is unknown and blocks the next action', async () => {
