@@ -167,13 +167,17 @@ export function planObservedDoorRoute(
     fullyObserved(x + 1, z) &&
     fullyObserved(x, z - 1) &&
     fullyObserved(x, z + 1);
-  const diagnostics = (interactionGoals: number | null): RouteDiagnostics => ({
+  const diagnostics = (
+    interactionGoals: number | null,
+    interactionSides: RouteDiagnostics['interactionSides'] = null,
+  ): RouteDiagnostics => ({
     target,
     openableDoors: openable.filter((door) => fullyObserved(door.x, door.z)).length,
     attributableDoors: doors.filter((door) =>
       neighborhoodObserved(scene.origin.x + door.tile.x, scene.origin.z + door.tile.z),
     ).length,
     interactionGoals: neighborhoodObserved(destination.x, destination.z) ? interactionGoals : null,
+    interactionSides: neighborhoodObserved(destination.x, destination.z) ? interactionSides : null,
   });
   try {
     const start = { x: position.x - scene.origin.x, z: position.z - scene.origin.z };
@@ -190,17 +194,23 @@ export function planObservedDoorRoute(
     ) {
       const index = local.x * 64 + local.z;
       const goals = scene.grid.blocked[index] ? [] : [local];
-      for (const { dx, dz } of [
-        { dx: 1, dz: 0 },
-        { dx: -1, dz: 0 },
-        { dx: 0, dz: 1 },
-        { dx: 0, dz: -1 },
+      const sides: Array<'north' | 'south' | 'east' | 'west'> = [];
+      for (const { dx, dz, side } of [
+        { dx: 1, dz: 0, side: 'east' as const },
+        { dx: -1, dz: 0, side: 'west' as const },
+        { dx: 0, dz: 1, side: 'north' as const },
+        { dx: 0, dz: -1, side: 'south' as const },
       ]) {
         const x = local.x + dx;
         const z = local.z + dz;
         const neighbour = x * 64 + z;
-        if (!scene.grid.blocked[neighbour] && hasClearInteractionEdge(scene.grid, { x, z }, local))
+        if (
+          !scene.grid.blocked[neighbour] &&
+          hasClearInteractionEdge(scene.grid, { x, z }, local)
+        ) {
           goals.push({ x, z });
+          sides.push(side);
+        }
       }
       route = planRoute(scene.grid, start, goals, doors);
       if (!scene.ticket.isCurrent()) return unknown('scene-stale');
@@ -209,7 +219,7 @@ export function planObservedDoorRoute(
         route,
         options,
         partial: true,
-        diagnostics: diagnostics(goals.length),
+        diagnostics: diagnostics(goals.length, sides),
       };
     }
     route = partial

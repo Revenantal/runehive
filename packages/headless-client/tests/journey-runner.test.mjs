@@ -157,7 +157,8 @@ test('no-route progress retains copied bounded observed diagnostics', async () =
     target: 'not-walkable-or-masked',
     openableDoors: 1,
     attributableDoors: 0,
-    interactionGoals: null,
+    interactionGoals: 1,
+    interactionSides: ['north'],
   };
   const position = tile(0);
   const runner = new JourneyRunner({
@@ -174,11 +175,15 @@ test('no-route progress retains copied bounded observed diagnostics', async () =
   });
   position.x = 999;
   diagnostics.openableDoors = 999;
+  diagnostics.interactionSides.push('south');
   const view = runner.progress.read();
   assert.equal(view.events[0].update.position.x, 0);
   assert.equal(view.events[0].update.diagnostics.openableDoors, 1);
+  assert.deepEqual(view.events[0].update.diagnostics.interactionSides, ['north']);
   view.events[0].update.diagnostics.openableDoors = 5;
+  view.events[0].update.diagnostics.interactionSides.push('west');
   assert.equal(runner.progress.read().events[0].update.diagnostics.openableDoors, 1);
+  assert.deepEqual(runner.progress.read().events[0].update.diagnostics.interactionSides, ['north']);
 });
 
 test('budget exhaustion and an unavailable scene remain unknown', async () => {

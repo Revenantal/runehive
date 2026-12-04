@@ -7,6 +7,7 @@ export type RouteDiagnostics = Readonly<{
   openableDoors: number;
   attributableDoors: number;
   interactionGoals: number | null;
+  interactionSides: readonly ('north' | 'south' | 'east' | 'west')[] | null;
 }>;
 
 /** Navigation observations and decisions; an observed obstacle is not proof of a blocked journey. */
@@ -60,7 +61,12 @@ function copyUpdate(update: JourneyUpdate): JourneyUpdate {
       return {
         type: update.type,
         position: copyTile(update.position),
-        diagnostics: { ...update.diagnostics },
+        diagnostics: {
+          ...update.diagnostics,
+          interactionSides: update.diagnostics.interactionSides
+            ? [...update.diagnostics.interactionSides]
+            : null,
+        },
       };
     case 'transition-observed':
       return {

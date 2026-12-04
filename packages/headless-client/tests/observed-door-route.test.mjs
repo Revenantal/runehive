@@ -113,6 +113,7 @@ test('diagnostics distinguish masked targets and bounded observed door attributi
     openableDoors: 1,
     attributableDoors: 1,
     interactionGoals: null,
+    interactionSides: null,
   });
   region.placements.push({ id: 3, x: 27, z: 28, level: 0, shape: 0, rotation: 3 });
   scene.grid = zoneOnly(buildCandidateScene(assets, journal, assets.origin, 0, window).grid);
@@ -122,6 +123,7 @@ test('diagnostics distinguish masked targets and bounded observed door attributi
   result = planObservedDoorRoute(assets, journal, scene, start, target, true);
   assert.equal(result.diagnostics.target, 'not-walkable-or-masked');
   assert.ok(result.diagnostics.interactionGoals <= 5);
+  assert.ok(result.diagnostics.interactionSides.length <= 4);
   result = planObservedDoorRoute(assets, journal, scene, start, { x: 3250, z: 3226, level: 0 });
   assert.equal(result.diagnostics.target, 'outside-perception');
   assert.equal(result.diagnostics.interactionGoals, null);
@@ -142,6 +144,7 @@ test('diagnostics do not expose geometry hidden by a narrower perception mask', 
     openableDoors: 0,
     attributableDoors: 0,
     interactionGoals: null,
+    interactionSides: null,
   });
 });
 
@@ -165,6 +168,7 @@ test('item approach reaches a clear side through an observed door', () => {
   assert.equal(result.status, 'planned');
   assert.equal(result.route.status, 'route');
   assert.equal(result.route.crossings.length, 1);
+  assert.deepEqual(result.diagnostics.interactionSides, ['east', 'west', 'north']);
   const end = result.route.path.at(-1);
   assert.ok(end);
   assert.equal(Math.abs(end.x + window.x - item.x) + Math.abs(end.z + window.z - item.z), 1);
