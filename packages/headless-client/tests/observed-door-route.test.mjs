@@ -93,7 +93,13 @@ test('overlapping wall, missing option and unobserved destination are not bypass
   result = planObservedDoorRoute(assets, journal, scene, start, target);
   assert.equal(result.route.status, 'none');
   scene.grid.blocked[(target.x - 3192) * 64 + target.z - 3192] = 1;
-  assert.equal(planObservedDoorRoute(assets, journal, scene, start, target).route.status, 'none');
+  // A destination that cannot be stood on is approached, never entered.
+  const approach = planObservedDoorRoute(assets, journal, scene, start, target);
+  assert.equal(approach.partial, true);
+  assert.ok(
+    approach.route.status === 'none' ||
+      !approach.route.path.some((tile) => tile.x === target.x - 3192 && tile.z === target.z - 3192),
+  );
 });
 
 test('stale, inconsistent and incomplete scene evidence fails closed', () => {

@@ -100,9 +100,15 @@ export function planObservedDoorRoute(
     options.set(door, option + 1);
   }
   let route: RoutePlan;
+  const local = { x: destination.x - scene.origin.x, z: destination.z - scene.origin.z };
+  // Like the ordinary client, a destination that cannot be stood on (or cannot yet be observed)
+  // is approached as closely as the observed scene allows rather than refused.
   const partial =
     Math.max(Math.abs(destination.x - position.x), Math.abs(destination.z - position.z)) >
-    localPerceptionRadius;
+      localPerceptionRadius ||
+    (local.x >= 0 && local.x < 64 && local.z >= 0 && local.z < 64
+      ? scene.grid.blocked[local.x * 64 + local.z] !== 0
+      : true);
   try {
     const start = { x: position.x - scene.origin.x, z: position.z - scene.origin.z };
     route = partial
