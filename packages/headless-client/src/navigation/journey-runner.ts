@@ -25,6 +25,8 @@ export type JourneyActionOutcome = Readonly<{
    */
   status: 'completed' | 'refused' | 'unknown' | 'interrupted';
   reason: string;
+  /** A later sent walk was observed to arrive, superseding earlier interrupted walks. */
+  supersedesInterrupted?: boolean;
 }>;
 
 /** Trusted host operations; planning must use a current, observation-limited scene. */
@@ -65,6 +67,7 @@ export class JourneyRunner {
     let began = false;
     let pendingTransition: Tile | null = null;
     let lastPosition: Tile | null = null;
+    let interruptedWalk = false;
     const attempts = new Map<string, number>();
     /** Stores a terminal result exactly once. */
     const finish = (status: JourneyResult['status'], reason: string): JourneyResult => {
@@ -77,7 +80,10 @@ export class JourneyRunner {
       return result;
     };
     while (true) {
-      if (signal.aborted) return finish('cancelled', 'cancelled-between-actions');
+      if (signal.aborted)
+        return interruptedWalk
+          ? finish('unknown', 'interrupted-walk-unresolved')
+          : finish('cancelled', 'cancelled-between-actions');
       let step: JourneyStep;
       try {
         step = this.operations.plan(destination);
@@ -99,9 +105,12 @@ export class JourneyRunner {
           try {
             await this.operations.waitForScene(signal);
           } catch {
-            return signal.aborted
+            return signal.aborted && !interruptedWalk
               ? finish('cancelled', 'cancelled-while-waiting')
-              : finish('unknown', 'scene-wait-failed');
+              : finish(
+                  'unknown',
+                  interruptedWalk ? 'interrupted-walk-unresolved' : 'scene-wait-failed',
+                );
           }
           continue;
         }
@@ -130,7 +139,10 @@ export class JourneyRunner {
       attempts.set(key, seen);
       // The same observed position and next step three times means replanning is not progressing.
       if (seen >= 3) return finish('unknown', 'no-progress-detected');
-      if (signal.aborted) return finish('cancelled', 'cancelled-before-action');
+      if (signal.aborted)
+        return interruptedWalk
+          ? finish('unknown', 'interrupted-walk-unresolved')
+          : finish('cancelled', 'cancelled-before-action');
       let outcome: JourneyActionOutcome;
       try {
         outcome = await this.operations.execute(step, signal);
@@ -141,21 +153,30 @@ export class JourneyRunner {
       if (!outcome || !['completed', 'refused', 'unknown', 'interrupted'].includes(outcome.status))
         return finish('unknown', 'invalid-action-outcome');
       if (outcome.status === 'interrupted') {
-        if (signal.aborted) return finish('cancelled', 'cancelled-after-settled-action');
+        interruptedWalk = true;
+        if (signal.aborted) return finish('unknown', 'interrupted-walk-unresolved');
         if (this.operations.waitForScene)
           this.progress.append({ type: 'waiting-for-scene', position: step.position });
         try {
           await this.operations.waitForScene?.(signal);
         } catch {
-          return signal.aborted
-            ? finish('cancelled', 'cancelled-while-waiting')
-            : finish('unknown', 'scene-wait-failed');
+          return finish(
+            'unknown',
+            signal.aborted ? 'interrupted-walk-unresolved' : 'scene-wait-failed',
+          );
         }
         continue;
       }
       if (outcome.status === 'unknown') return finish('unknown', outcome.reason);
-      if (outcome.status === 'refused') return finish('blocked', outcome.reason);
-      if (signal.aborted) return finish('cancelled', 'cancelled-after-settled-action');
+      if (outcome.status === 'refused')
+        return interruptedWalk
+          ? finish('unknown', 'interrupted-walk-unresolved')
+          : finish('blocked', outcome.reason);
+      if (step.kind === 'walk' && outcome.supersedesInterrupted === true) interruptedWalk = false;
+      if (signal.aborted)
+        return interruptedWalk
+          ? finish('unknown', 'interrupted-walk-unresolved')
+          : finish('cancelled', 'cancelled-after-settled-action');
       // The next plan must capture a fresh observed position and scene, not assume the target.
       if (step.kind === 'transition') pendingTransition = { ...step.target };
     }

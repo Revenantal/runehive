@@ -311,6 +311,22 @@ test('only a sent walk that lost scene evidence is reported as interrupted', asy
   assert.equal((await ops.execute(step, new AbortController().signal)).status, 'unknown');
 });
 
+test('only a sent walk with observed arrival marks earlier interruptions superseded', async () => {
+  const { createLocalJourneyOperations } = await import('../src/navigation/local-journey.ts');
+  let next = { status: 'completed', reason: 'already-observed-at-destination', requestSent: false };
+  const ops = createLocalJourneyOperations({
+    position: () => ({ status: 'known', tile: start }),
+    walkTo: async () => next,
+  });
+  const step = { kind: 'walk', position: start, target };
+  assert.equal(
+    (await ops.execute(step, new AbortController().signal)).supersedesInterrupted,
+    undefined,
+  );
+  next = { status: 'completed', reason: 'arrival-observed', requestSent: true };
+  assert.equal((await ops.execute(step, new AbortController().signal)).supersedesInterrupted, true);
+});
+
 test('a far destination is approached in observed steps, through a door, never beyond the scene', async () => {
   const { createLocalJourneyOperations } = await import('../src/navigation/local-journey.ts');
   const { assets, journal, scene } = fixture();

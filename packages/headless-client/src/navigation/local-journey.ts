@@ -169,6 +169,11 @@ export function createLocalJourneyOperations(
       return {
         status: result.status === 'completed' ? 'completed' : 'unknown',
         reason: result.reason,
+        ...(result.status === 'completed' &&
+        result.requestSent &&
+        result.reason === 'arrival-observed'
+          ? { supersedesInterrupted: true }
+          : {}),
       };
     }
     const nearby = ports.nearbyLocations();

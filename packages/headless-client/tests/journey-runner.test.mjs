@@ -88,6 +88,70 @@ test('cancellation during an action waits for its unknown result and never claim
   assert.equal(calls, 1);
 });
 
+test('cancellation after an interrupted sent walk remains unknown', async () => {
+  for (const cancelDuringWait of [false, true]) {
+    const abort = new AbortController();
+    let calls = 0;
+    const runner = new JourneyRunner({
+      plan: () => walk(0),
+      execute: async () => {
+        calls++;
+        if (!cancelDuringWait) abort.abort();
+        return { status: 'interrupted', reason: 'observation-invalidated' };
+      },
+      waitForScene: async () => {
+        abort.abort();
+        throw new Error('aborted');
+      },
+    });
+    assert.deepEqual(await runner.run(tile(5), abort.signal), {
+      status: 'unknown',
+      reason: 'interrupted-walk-unresolved',
+    });
+    assert.equal(calls, 1);
+  }
+});
+
+test('only a later confirmed sent walk clears interruption uncertainty', async () => {
+  for (const supersedesInterrupted of [false, true]) {
+    const abort = new AbortController();
+    let calls = 0;
+    const runner = new JourneyRunner({
+      plan: () => walk(calls),
+      execute: async () => {
+        calls++;
+        if (calls === 1) return { status: 'interrupted', reason: 'observation-invalidated' };
+        abort.abort();
+        return { status: 'completed', reason: 'arrival-observed', supersedesInterrupted };
+      },
+      waitForScene: async () => {},
+    });
+    const result = await runner.run(tile(5), abort.signal);
+    assert.equal(result.status, supersedesInterrupted ? 'cancelled' : 'unknown');
+    assert.equal(
+      result.reason,
+      supersedesInterrupted ? 'cancelled-after-settled-action' : 'interrupted-walk-unresolved',
+    );
+    assert.equal(calls, 2);
+  }
+});
+
+test('a refusal after an interrupted walk does not imply the earlier walk stopped', async () => {
+  let calls = 0;
+  const runner = new JourneyRunner({
+    plan: () => walk(calls),
+    execute: async () =>
+      ++calls === 1
+        ? { status: 'interrupted', reason: 'observation-invalidated' }
+        : { status: 'refused', reason: 'server-refused' },
+    waitForScene: async () => {},
+  });
+  assert.deepEqual(await runner.run(tile(5), new AbortController().signal), {
+    status: 'unknown',
+    reason: 'interrupted-walk-unresolved',
+  });
+});
+
 test('budget exhaustion and an unavailable scene remain unknown', async () => {
   let calls = 0;
   const runner = new JourneyRunner({

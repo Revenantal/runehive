@@ -18,6 +18,10 @@ A separate 25-second bounded run toward the same target began at (3225, 3227, le
 
 After the owner-authorized acknowledgment, another bounded run started at (3224, 3232, level 0) toward (3224, 3258, level 0). Two captured in-flight invalidations directly followed `PLAYER_INFO` active-zone changes: one at (3224, 3240), the other at (3223, 3250). Zone resets followed the corresponding shifts. Other walks in this run handed off near their destinations. The run ended `cancelled/cancelled-after-settled-action`; the monitor later displayed (3220, 3256), and logout was not confirmed. This captures two specific orderings, not a complete causal classification of all invalidations or proof that the prior requests stopped.
 
+## Cancellation after an interrupted walk
+
+A bounded cancellation probe started at (3213, 3286, level 0), requested navigation toward (3213, 3278), and timed out after approximately 1.2 seconds. The sent walk ended `unknown/observation-invalidated`; the journey returned `unknown/interrupted-walk-unresolved`. The monitor displayed (3213, 3284) afterward. Logout was not confirmed and the recovery marker retained an interrupted walk. This demonstrates the returned uncertainty in one live case, not that the server stopped movement at the displayed tile.
+
 ## Interpretation and limits
 
 Full-zone resets and active-window shifts are potential sources of the observed interruption churn, but packet counts alone do not establish which event invalidated each walk or whether any reset can safely be ignored. The journey made no verified arrival at the target. The result does not prove a route is blocked, that replay is safe, or that a rebuild occurred. A fresh session needs recovery acknowledgment and cannot turn the previous unknown walk or logout into a success.
