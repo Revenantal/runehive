@@ -15,7 +15,7 @@ export function withLocalJourney({ session, player, signal }) {
   }
   wrapped.navigateTo = (destination, deadline) => {
     if (!(deadline instanceof AbortSignal)) throw new Error('INVALID_JOURNEY_SIGNAL');
-    last = control.start(destination, 32, deadline);
+    last = control.start(destination, 96, deadline);
     return last.done;
   };
   wrapped.navigationProgress = (after = 0) =>

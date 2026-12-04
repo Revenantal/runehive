@@ -4,7 +4,7 @@ import { localPerceptionRadius } from './local-perception.ts';
 import { movementWindowOrigin } from './movement-window.ts';
 import { observeLocations } from './observed-locations.ts';
 import { hasObservedRefreshEvidence } from './observed-refresh.ts';
-import { planRoute } from './transition-planner.ts';
+import { planRoute, planTowards } from './transition-planner.ts';
 import type { PlannerDoor, RoutePlan } from './transition-planner.ts';
 import type { StaticAssets } from './client-assets.ts';
 import type { SceneJournalSnapshot } from './scene-journal.ts';
@@ -14,7 +14,13 @@ import type { Tile } from '../state/position.ts';
 /** A fresh planning result, not permission to execute a movement or location action. */
 export type ObservedDoorRoute =
   | Readonly<{ status: 'unknown'; reason: string }>
-  | Readonly<{ status: 'planned'; route: RoutePlan; options: ReadonlyMap<PlannerDoor, number> }>;
+  | Readonly<{
+      status: 'planned';
+      route: RoutePlan;
+      options: ReadonlyMap<PlannerDoor, number>;
+      /** True when the destination lies beyond the observed area and the route only heads for it. */
+      partial: boolean;
+    }>;
 
 /** Plans only through observed, fresh and independently attributable door edges. */
 export function planObservedDoorRoute(
@@ -94,16 +100,27 @@ export function planObservedDoorRoute(
     options.set(door, option + 1);
   }
   let route: RoutePlan;
+  const partial =
+    Math.max(Math.abs(destination.x - position.x), Math.abs(destination.z - position.z)) >
+    localPerceptionRadius;
   try {
-    route = planRoute(
-      scene.grid,
-      { x: position.x - scene.origin.x, z: position.z - scene.origin.z },
-      [{ x: destination.x - scene.origin.x, z: destination.z - scene.origin.z }],
-      doors,
-    );
+    const start = { x: position.x - scene.origin.x, z: position.z - scene.origin.z };
+    route = partial
+      ? planTowards(
+          scene.grid,
+          start,
+          { x: destination.x - scene.origin.x, z: destination.z - scene.origin.z },
+          doors,
+        )
+      : planRoute(
+          scene.grid,
+          start,
+          [{ x: destination.x - scene.origin.x, z: destination.z - scene.origin.z }],
+          doors,
+        );
   } catch {
     return unknown('unsupported-scene-or-destination');
   }
   if (!scene.ticket.isCurrent()) return unknown('scene-stale');
-  return { status: 'planned', route, options };
+  return { status: 'planned', route, options, partial };
 }

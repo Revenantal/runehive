@@ -280,3 +280,19 @@ test('only a sent walk that lost scene evidence is reported as interrupted', asy
   next = outcome('observation-invalidated', false);
   assert.equal((await ops.execute(step, new AbortController().signal)).status, 'unknown');
 });
+
+test('a far destination is approached in observed steps, through a door, never beyond the scene', async () => {
+  const { createLocalJourneyOperations } = await import('../src/navigation/local-journey.ts');
+  const { assets, journal, scene } = fixture();
+  const here = start;
+  const ops = createLocalJourneyOperations({
+    position: () => ({ status: 'known', tile: here }),
+    assets: () => assets,
+    journal: () => journal,
+    scene: () => scene,
+  });
+  const far = { x: 3225, z: 3400, level: 0 };
+  const step = ops.plan(far);
+  assert.ok(['walk', 'transition'].includes(step.kind), JSON.stringify(step));
+  assert.ok(step.target.z <= 3254 && step.target.z >= start.z - 1);
+});

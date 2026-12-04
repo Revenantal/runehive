@@ -78,20 +78,22 @@ function edgeKey(tile: LocalTile, dx: number, dz: number): string {
     : `${other.x},${other.z}|${tile.x},${tile.z}`;
 }
 
-/**
- * Finds the cheapest route to any goal tile over the observed grid, allowing a closed door's edge
- * at an extra cost and listing the doors used in order. Doors are treated only as passable edges:
- * a locked or otherwise refusing door is discovered by trying it, never assumed. Callers must
- * establish that each supplied door is the sole contributor to its blocked edges; this prototype
- * does not establish that fact and must not be wired to live movement until it can be proven.
- */
-export function planRoute(
+/** The result of one Dijkstra exploration over the observed grid. */
+type Exploration = Readonly<{
+  best: Float64Array;
+  previous: Int32Array;
+  through: Map<number, PlannerDoor>;
+  /** The first goal cell reached, or null when none was reachable or no goals were given. */
+  reached: number | null;
+}>;
+
+/** Validates a grid and route points shared by every planner entry point. */
+function validate(
   grid: CollisionGrid,
-  start: LocalTile,
-  goals: readonly LocalTile[],
+  points: readonly LocalTile[],
   doors: readonly PlannerDoor[],
-  options: PlanOptions = {},
-): RoutePlan {
+  options: PlanOptions,
+): void {
   if (
     !(grid.blocked instanceof Uint8Array) ||
     !(grid.edges instanceof Uint8Array) ||
@@ -107,8 +109,7 @@ export function planRoute(
     tile.z >= 0 &&
     tile.z < side;
   if (
-    !valid(start) ||
-    !goals.every(valid) ||
+    !points.every(valid) ||
     !(options.avoid ?? []).every(valid) ||
     !doors.every(
       (door) =>
@@ -119,14 +120,23 @@ export function planRoute(
     )
   )
     throw new Error('INVALID_ROUTE_POINT');
-  const goalSet = new Set(goals.map((tile) => tile.x * side + tile.z));
+}
+
+/** Explores the grid, stopping at the first goal when goals are supplied. */
+function explore(
+  grid: CollisionGrid,
+  source: number,
+  goalSet: ReadonlySet<number> | null,
+  doors: readonly PlannerDoor[],
+  options: PlanOptions,
+): Exploration {
   const avoided = new Set((options.avoid ?? []).map((tile) => tile.x * side + tile.z));
   const edges = options.allowDoors === false ? new Map<string, PlannerDoor>() : doorEdges(doors);
-  const source = start.x * side + start.z;
-  if (grid.blocked[source] || avoided.has(source) || goalSet.size === 0) return { status: 'none' };
   const best = new Float64Array(size).fill(Infinity);
   const previous = new Int32Array(size).fill(-1);
   const through = new Map<number, PlannerDoor>();
+  if (grid.blocked[source] || avoided.has(source))
+    return { best, previous, through, reached: null };
   best[source] = 0;
   // A small binary heap would be faster; the grid is 4096 cells, so a simple array is enough.
   const open: number[] = [source];
@@ -136,26 +146,7 @@ export function planRoute(
       if ((best[open[i] as number] ?? Infinity) < (best[open[pick] as number] ?? Infinity))
         pick = i;
     const cell = open.splice(pick, 1)[0] as number;
-    if (goalSet.has(cell)) {
-      const path: LocalTile[] = [];
-      const crossings: PlannedDoorCrossing[] = [];
-      for (let at = cell; at !== source; at = previous[at] as number) {
-        const to = { x: Math.floor(at / side), z: at % side };
-        path.push(to);
-        const door = through.get(at);
-        const prev = previous[at] as number;
-        if (door)
-          crossings.push({ door, from: { x: Math.floor(prev / side), z: prev % side }, to });
-      }
-      path.reverse();
-      crossings.reverse();
-      return {
-        status: 'route',
-        path,
-        doors: crossings.map((crossing) => crossing.door),
-        crossings,
-      };
-    }
+    if (goalSet?.has(cell)) return { best, previous, through, reached: cell };
     const x = Math.floor(cell / side);
     const z = cell % side;
     for (const direction of directions) {
@@ -184,5 +175,76 @@ export function planRoute(
       }
     }
   }
-  return { status: 'none' };
+  return { best, previous, through, reached: null };
+}
+
+/** Rebuilds the path, and the doors crossed on it, ending at a cell reached by an exploration. */
+function reconstruct(found: Exploration, source: number, cell: number): RoutePlan {
+  const path: LocalTile[] = [];
+  const crossings: PlannedDoorCrossing[] = [];
+  for (let at = cell; at !== source; at = found.previous[at] as number) {
+    const to = { x: Math.floor(at / side), z: at % side };
+    path.push(to);
+    const door = found.through.get(at);
+    const prev = found.previous[at] as number;
+    if (door) crossings.push({ door, from: { x: Math.floor(prev / side), z: prev % side }, to });
+  }
+  path.reverse();
+  crossings.reverse();
+  return { status: 'route', path, doors: crossings.map((crossing) => crossing.door), crossings };
+}
+
+/**
+ * Finds the cheapest route to any goal tile over the observed grid, allowing a closed door's edge
+ * at an extra cost and listing the doors used in order. Doors are treated only as passable edges:
+ * a locked or otherwise refusing door is discovered by trying it, never assumed. Callers must
+ * establish that each supplied door is the sole contributor to its blocked edges; this prototype
+ * does not establish that fact and must not be wired to live movement until it can be proven.
+ */
+export function planRoute(
+  grid: CollisionGrid,
+  start: LocalTile,
+  goals: readonly LocalTile[],
+  doors: readonly PlannerDoor[],
+  options: PlanOptions = {},
+): RoutePlan {
+  validate(grid, [start, ...goals], doors, options);
+  const goalSet = new Set(goals.map((tile) => tile.x * side + tile.z));
+  if (goalSet.size === 0) return { status: 'none' };
+  const source = start.x * side + start.z;
+  const found = explore(grid, source, goalSet, doors, options);
+  return found.reached === null ? { status: 'none' } : reconstruct(found, source, found.reached);
+}
+
+/**
+ * Routes to the reachable tile nearest a far target, for a destination beyond the observed area.
+ * It only moves strictly closer than the start, so a dead end returns `none` instead of wandering.
+ * Distance is straight-line, which is a heuristic, not proof that the target is reachable.
+ */
+export function planTowards(
+  grid: CollisionGrid,
+  start: LocalTile,
+  target: Readonly<{ x: number; z: number }>,
+  doors: readonly PlannerDoor[],
+  options: PlanOptions = {},
+): RoutePlan {
+  validate(grid, [start], doors, options);
+  if (!Number.isFinite(target.x) || !Number.isFinite(target.z))
+    throw new Error('INVALID_ROUTE_POINT');
+  const source = start.x * side + start.z;
+  const found = explore(grid, source, null, doors, options);
+  const distance = (cell: number): number =>
+    (Math.floor(cell / side) - target.x) ** 2 + ((cell % side) - target.z) ** 2;
+  let choice = -1;
+  for (let cell = 0; cell < size; cell++) {
+    if (cell === source || found.best[cell] === Infinity) continue;
+    if (
+      choice < 0 ||
+      distance(cell) < distance(choice) ||
+      (distance(cell) === distance(choice) && (found.best[cell] ?? 0) < (found.best[choice] ?? 0))
+    )
+      choice = cell;
+  }
+  if (choice < 0 || distance(choice) >= distance(source)) return { status: 'none' };
+  return reconstruct(found, source, choice);
 }

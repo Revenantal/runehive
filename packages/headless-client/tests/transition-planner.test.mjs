@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { planRoute } from '../src/navigation/transition-planner.ts';
+import { planRoute, planTowards } from '../src/navigation/transition-planner.ts';
 
 const side = 64;
 const at = (x, z) => x * side + z;
@@ -120,5 +120,40 @@ test('a door without an attributable edge cannot bypass collision', () => {
     planRoute(grid, { x: 10, z: 5 }, [{ x: 10, z: 15 }], [{ ...door, attributableRotations: [] }])
       .status,
     'none',
+  );
+});
+
+test('heads for the reachable tile nearest a far target, around a short wall', () => {
+  const grid = walledGrid({ wallFrom: 10, wallTo: 40 });
+  const plan = planTowards(grid, { x: 30, z: 5 }, { x: 30, z: 200 }, [], { allowDoors: false });
+  assert.equal(plan.status, 'route');
+  const end = plan.path.at(-1);
+  assert.equal(end.z, 62);
+  assert.ok(plan.path.some((tile) => tile.x < 10 || tile.x > 40));
+});
+
+test('a walled-off start makes no progress and returns none instead of wandering', () => {
+  const grid = walledGrid();
+  const plan = planTowards(grid, { x: 30, z: 5 }, { x: 30, z: 200 }, [], { allowDoors: false });
+  assert.equal(plan.status, 'route');
+  assert.ok(plan.path.at(-1).z <= 10, 'stays south of the wall and ends beside it');
+  assert.equal(
+    planTowards(grid, { x: 30, z: 10 }, { x: 30, z: 200 }, [], { allowDoors: false }).status,
+    'none',
+  );
+});
+
+test('far targets may use an observed door and reject invalid inputs', () => {
+  const grid = walledGrid();
+  const plan = planTowards(grid, { x: 20, z: 5 }, { x: 20, z: 200 }, [door]);
+  assert.equal(plan.status, 'route');
+  assert.equal(plan.crossings.length, 1);
+  assert.throws(
+    () => planTowards(grid, { x: 20, z: 5 }, { x: NaN, z: 1 }, []),
+    /INVALID_ROUTE_POINT/,
+  );
+  assert.throws(
+    () => planTowards(grid, { x: 99, z: 5 }, { x: 1, z: 1 }, []),
+    /INVALID_ROUTE_POINT/,
   );
 });

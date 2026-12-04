@@ -79,7 +79,17 @@ export function createLocalJourneyOperations(ports: LocalJourneyPorts): JourneyO
         target: { x: scene.origin.x + step.x, z: scene.origin.z + step.z, level: scene.level },
       };
     }
-    if (!first) return { kind: 'walk', position: position.tile, target: destination };
+    if (!first) {
+      const end = result.route.path.at(-1);
+      if (!end) return { kind: 'unavailable', reason: 'no-route-in-observed-scene' };
+      return {
+        kind: 'walk',
+        position: position.tile,
+        target: result.partial
+          ? { x: scene.origin.x + end.x, z: scene.origin.z + end.z, level: scene.level }
+          : destination,
+      };
+    }
     const crossingStart = {
       x: scene.origin.x + first.from.x,
       z: scene.origin.z + first.from.z,
