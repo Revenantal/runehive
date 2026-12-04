@@ -106,3 +106,5 @@ Run from the repository root so `.runehive/` is Git-ignored. Logs are local diag
 - [56 · Local door journey, live](56-local-door-journey-live.md) — the guarded navigation engine opened an observed door and reached the destination
 - [57 · Multi-hop journeys and a region seam, live](57-multi-hop-and-seam-live.md) — several doors, correct refusals, and one seam crossing
 - [58 · Rolling walks and diagonals, live](58-rolling-walks-live.md) — one 21-tile journey kept moving through five requests
+- [59 · Greedy Looter approach observation](59-looter-approach-observation.md) — observed two-door navigation and a Pot pickup
+- [60 · Ladder navigation, live](60-ladder-navigation-live.md) — one observed ascent and descent, with a partial first journey

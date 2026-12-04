@@ -1,6 +1,7 @@
 import { buildCandidateScene, buildCandidateWithoutLocation } from './candidate-scene.ts';
 import { attributableDoorRotations } from './door-edge-attribution.ts';
 import { localPerceptionRadius } from './local-perception.ts';
+import { hasClearInteractionEdge } from './interaction-reach.ts';
 import { movementWindowOrigin } from './movement-window.ts';
 import { observeLocations } from './observed-locations.ts';
 import { hasObservedRefreshEvidence } from './observed-refresh.ts';
@@ -123,20 +124,16 @@ export function planObservedDoorRoute(
     ) {
       const index = local.x * 64 + local.z;
       const goals = scene.grid.blocked[index] ? [] : [local];
-      for (const { dx, dz, edge, opposite } of [
-        { dx: 1, dz: 0, edge: 1, opposite: 4 },
-        { dx: -1, dz: 0, edge: 4, opposite: 1 },
-        { dx: 0, dz: 1, edge: 8, opposite: 2 },
-        { dx: 0, dz: -1, edge: 2, opposite: 8 },
+      for (const { dx, dz } of [
+        { dx: 1, dz: 0 },
+        { dx: -1, dz: 0 },
+        { dx: 0, dz: 1 },
+        { dx: 0, dz: -1 },
       ]) {
         const x = local.x + dx;
         const z = local.z + dz;
         const neighbour = x * 64 + z;
-        if (
-          !scene.grid.blocked[neighbour] &&
-          ((scene.grid.edges[neighbour] ?? 0) & edge) === 0 &&
-          ((scene.grid.edges[index] ?? 0) & opposite) === 0
-        )
+        if (!scene.grid.blocked[neighbour] && hasClearInteractionEdge(scene.grid, { x, z }, local))
           goals.push({ x, z });
       }
       route = planRoute(scene.grid, start, goals, doors);

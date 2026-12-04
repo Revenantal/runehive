@@ -1,6 +1,7 @@
 import type { MovementScene } from '../actions/movement-controller.ts';
 import { buildCandidateScene } from '../navigation/candidate-scene.ts';
 import { localPerceptionRadius } from '../navigation/local-perception.ts';
+import { hasClearInteractionEdge } from '../navigation/interaction-reach.ts';
 import { observeLocations } from '../navigation/observed-locations.ts';
 import { hasObservedRefreshEvidence } from '../navigation/observed-refresh.ts';
 import { findRoute } from '../navigation/route.ts';
@@ -461,18 +462,15 @@ export class HostInteraction {
     const adjacent = (tile: LocalTile): boolean =>
       !inFootprint(tile) &&
       [
-        { x: tile.x + 1, z: tile.z, edge: 4, opposite: 1 },
-        { x: tile.x - 1, z: tile.z, edge: 1, opposite: 4 },
-        { x: tile.x, z: tile.z + 1, edge: 2, opposite: 8 },
-        { x: tile.x, z: tile.z - 1, edge: 8, opposite: 2 },
+        { x: tile.x + 1, z: tile.z },
+        { x: tile.x - 1, z: tile.z },
+        { x: tile.x, z: tile.z + 1 },
+        { x: tile.x, z: tile.z - 1 },
       ].some(
         (next) =>
           inFootprint(next) &&
           // A wall between the two tiles means the server does not count the item as reached.
-          (!wallAware ||
-            !inGrid(next) ||
-            (((scene.grid.edges[tile.x * 64 + tile.z] ?? 0) & next.edge) === 0 &&
-              ((scene.grid.edges[next.x * 64 + next.z] ?? 0) & next.opposite) === 0)),
+          (!wallAware || !inGrid(next) || hasClearInteractionEdge(scene.grid, tile, next)),
       );
     if (adjacent(start)) return [];
     let best: readonly LocalTile[] | undefined;
