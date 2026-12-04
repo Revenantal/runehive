@@ -1,5 +1,14 @@
 import type { Tile } from '../state/position.ts';
 
+/** Bounded planning evidence; masked tiles must not be interpreted as confirmed obstacles. */
+export type RouteDiagnostics = Readonly<{
+  target:
+    'outside-window' | 'outside-perception' | 'unrefreshed' | 'walkable' | 'not-walkable-or-masked';
+  openableDoors: number;
+  attributableDoors: number;
+  interactionGoals: number | null;
+}>;
+
 /** Navigation observations and decisions; an observed obstacle is not proof of a blocked journey. */
 export type JourneyUpdate =
   | Readonly<{ type: 'started'; position: Tile; destination: Tile }>
@@ -9,6 +18,7 @@ export type JourneyUpdate =
   | Readonly<{ type: 'route-found'; position: Tile }>
   | Readonly<{ type: 'backtracking'; position: Tile }>
   | Readonly<{ type: 'waiting-for-scene'; position: Tile }>
+  | Readonly<{ type: 'route-unavailable'; position: Tile; diagnostics: RouteDiagnostics }>
   | Readonly<{ type: 'transition-observed'; position: Tile; transition: Tile }>;
 
 /** A terminal result; unknown does not assert that a sent action was cancelled or failed. */
@@ -45,6 +55,12 @@ function copyUpdate(update: JourneyUpdate): JourneyUpdate {
         type: update.type,
         position: copyTile(update.position),
         obstacle: copyTile(update.obstacle),
+      };
+    case 'route-unavailable':
+      return {
+        type: update.type,
+        position: copyTile(update.position),
+        diagnostics: { ...update.diagnostics },
       };
     case 'transition-observed':
       return {

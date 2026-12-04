@@ -152,6 +152,35 @@ test('a refusal after an interrupted walk does not imply the earlier walk stoppe
   });
 });
 
+test('no-route progress retains copied bounded observed diagnostics', async () => {
+  const diagnostics = {
+    target: 'not-walkable-or-masked',
+    openableDoors: 1,
+    attributableDoors: 0,
+    interactionGoals: null,
+  };
+  const position = tile(0);
+  const runner = new JourneyRunner({
+    plan: () => ({
+      kind: 'unavailable',
+      reason: 'no-route-in-observed-scene',
+      evidence: { position, diagnostics },
+    }),
+    execute: async () => assert.fail('must not dispatch'),
+  });
+  assert.deepEqual(await runner.run(tile(5), new AbortController().signal), {
+    status: 'unknown',
+    reason: 'no-route-in-observed-scene',
+  });
+  position.x = 999;
+  diagnostics.openableDoors = 999;
+  const view = runner.progress.read();
+  assert.equal(view.events[0].update.position.x, 0);
+  assert.equal(view.events[0].update.diagnostics.openableDoors, 1);
+  view.events[0].update.diagnostics.openableDoors = 5;
+  assert.equal(runner.progress.read().events[0].update.diagnostics.openableDoors, 1);
+});
+
 test('budget exhaustion and an unavailable scene remain unknown', async () => {
   let calls = 0;
   const runner = new JourneyRunner({

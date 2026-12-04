@@ -106,7 +106,11 @@ export function createLocalJourneyOperations(
     )
       return { kind: 'unavailable', reason: 'state-changed-during-planning' };
     if (result.route.status === 'none')
-      return { kind: 'unavailable', reason: 'no-route-in-observed-scene' };
+      return {
+        kind: 'unavailable',
+        reason: 'no-route-in-observed-scene',
+        evidence: { position: position.tile, diagnostics: result.diagnostics },
+      };
     if (sameTile(position.tile, destination) || (interaction && result.route.path.length === 0))
       return { kind: 'arrived', position: position.tile };
     const first = result.route.crossings[0];

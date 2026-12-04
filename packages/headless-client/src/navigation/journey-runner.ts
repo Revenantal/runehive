@@ -1,11 +1,15 @@
 import { JourneyProgress } from './journey-progress.ts';
-import type { JourneyResult } from './journey-progress.ts';
+import type { JourneyResult, RouteDiagnostics } from './journey-progress.ts';
 import type { Tile } from '../state/position.ts';
 
 /** One freshly planned action; the host owns all target validation and action authority. */
 export type JourneyStep =
   | Readonly<{ kind: 'arrived'; position: Tile }>
-  | Readonly<{ kind: 'unavailable'; reason: string }>
+  | Readonly<{
+      kind: 'unavailable';
+      reason: string;
+      evidence?: Readonly<{ position: Tile; diagnostics: RouteDiagnostics }>;
+    }>
   | Readonly<{ kind: 'walk'; position: Tile; target: Tile; handoffWithin?: number }>
   | Readonly<{
       kind: 'transition';
@@ -91,6 +95,7 @@ export class JourneyRunner {
         return finish('unknown', 'planning-failed');
       }
       if (step.kind === 'unavailable') {
+        if (step.evidence) this.progress.append({ type: 'route-unavailable', ...step.evidence });
         const transient = [
           'scene-stale',
           'scene-unavailable',

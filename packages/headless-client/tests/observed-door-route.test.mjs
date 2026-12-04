@@ -103,6 +103,29 @@ test('overlapping wall, missing option and unobserved destination are not bypass
   );
 });
 
+test('diagnostics distinguish masked targets and bounded observed door attribution', () => {
+  const { assets, journal, scene, region } = fixture();
+  let result = planObservedDoorRoute(assets, journal, scene, start, target);
+  assert.equal(result.status, 'planned');
+  assert.deepEqual(result.diagnostics, {
+    target: 'walkable',
+    openableDoors: 1,
+    attributableDoors: 1,
+    interactionGoals: null,
+  });
+  region.placements.push({ id: 3, x: 27, z: 28, level: 0, shape: 0, rotation: 3 });
+  scene.grid = zoneOnly(buildCandidateScene(assets, journal, assets.origin, 0, window).grid);
+  result = planObservedDoorRoute(assets, journal, scene, start, target);
+  assert.equal(result.diagnostics.attributableDoors, 0);
+  scene.grid.blocked[(target.x - window.x) * 64 + target.z - window.z] = 1;
+  result = planObservedDoorRoute(assets, journal, scene, start, target, true);
+  assert.equal(result.diagnostics.target, 'not-walkable-or-masked');
+  assert.ok(result.diagnostics.interactionGoals <= 5);
+  result = planObservedDoorRoute(assets, journal, scene, start, { x: 3250, z: 3226, level: 0 });
+  assert.equal(result.diagnostics.target, 'outside-perception');
+  assert.equal(result.diagnostics.interactionGoals, null);
+});
+
 test('item approach reaches a clear side through an observed door', () => {
   const { assets, journal, scene } = fixture();
   const item = { x: 3225, z: 3228, level: 0 };

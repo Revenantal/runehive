@@ -11,6 +11,7 @@ import type { StaticAssets } from './client-assets.ts';
 import type { SceneJournalSnapshot } from './scene-journal.ts';
 import type { MovementScene } from '../actions/movement-controller.ts';
 import type { Tile } from '../state/position.ts';
+import type { RouteDiagnostics } from './journey-progress.ts';
 
 /** A fresh planning result, not permission to execute a movement or location action. */
 export type ObservedDoorRoute =
@@ -21,6 +22,7 @@ export type ObservedDoorRoute =
       options: ReadonlyMap<PlannerDoor, number>;
       /** True when the destination lies beyond the observed area and the route only heads for it. */
       partial: boolean;
+      diagnostics: RouteDiagnostics;
     }>;
 
 /** Plans only through observed, fresh and independently attributable door edges. */
@@ -111,6 +113,26 @@ export function planObservedDoorRoute(
     (local.x >= 0 && local.x < 64 && local.z >= 0 && local.z < 64
       ? scene.grid.blocked[local.x * 64 + local.z] !== 0
       : true);
+  const inWindow = local.x >= 0 && local.x < 64 && local.z >= 0 && local.z < 64;
+  const inPerception =
+    Math.max(Math.abs(destination.x - position.x), Math.abs(destination.z - position.z)) <=
+    localPerceptionRadius;
+  const targetZone = `${Math.floor(destination.x / 8) * 8}:${Math.floor(destination.z / 8) * 8}`;
+  const target: RouteDiagnostics['target'] = !inWindow
+    ? 'outside-window'
+    : !inPerception
+      ? 'outside-perception'
+      : !observed.zoneMap.has(targetZone)
+        ? 'unrefreshed'
+        : scene.grid.blocked[local.x * 64 + local.z]
+          ? 'not-walkable-or-masked'
+          : 'walkable';
+  const diagnostics = (interactionGoals: number | null): RouteDiagnostics => ({
+    target,
+    openableDoors: candidates,
+    attributableDoors: doors.length,
+    interactionGoals,
+  });
   try {
     const start = { x: position.x - scene.origin.x, z: position.z - scene.origin.z };
     if (
@@ -138,7 +160,13 @@ export function planObservedDoorRoute(
       }
       route = planRoute(scene.grid, start, goals, doors);
       if (!scene.ticket.isCurrent()) return unknown('scene-stale');
-      return { status: 'planned', route, options, partial: true };
+      return {
+        status: 'planned',
+        route,
+        options,
+        partial: true,
+        diagnostics: diagnostics(goals.length),
+      };
     }
     route = partial
       ? planTowards(
@@ -160,5 +188,5 @@ export function planObservedDoorRoute(
     return unknown('unsupported-scene-or-destination');
   }
   if (!scene.ticket.isCurrent()) return unknown('scene-stale');
-  return { status: 'planned', route, options, partial };
+  return { status: 'planned', route, options, partial, diagnostics: diagnostics(null) };
 }
