@@ -58,6 +58,35 @@ test('a script uses cached views and typed actions through the wall', { skip }, 
   assert.deepEqual(log, [{ x: 3200, z: 3202, level: 0 }]);
 });
 
+test('sealed item-on-item requests receive the host-owned signal', { skip }, async (t) => {
+  const file = await script(
+    t,
+    `export async function run(player, signal) {
+    const result = await player.useInventoryOnInventory({slot:1,item:2}, {slot:3,item:4}, signal);
+    if (result.status !== 'completed') throw new Error('bad result');
+  }`,
+  );
+  const calls = [];
+  const player = {
+    ...fakePlayer(),
+    useInventoryOnInventory: async (source, target, signal) => {
+      assert.ok(signal instanceof AbortSignal);
+      calls.push([source, target]);
+      return { status: 'completed' };
+    },
+  };
+  assert.deepEqual(await runSealedScript({ scriptPath: file, player }), {
+    status: 'finished',
+    reason: 'completed',
+  });
+  assert.deepEqual(calls, [
+    [
+      { slot: 1, item: 2 },
+      { slot: 3, item: 4 },
+    ],
+  ]);
+});
+
 test('a committed sample runs unchanged and stops on cancellation', { skip }, async () => {
   assert.equal(typeof walkLoop, 'function');
   const log = [];
@@ -173,6 +202,73 @@ test('refuses to run when the wall is unavailable', async () => {
     runSealedScript({ scriptPath: import.meta.filename, player: fakePlayer(), signal: undefined }),
   );
 });
+
+test('a child that stops reading cannot accumulate unbounded host output', { skip }, async (t) => {
+  const file = await script(
+    t,
+    `export async function run() { process.stdin.pause(); setInterval(() => {}, 1000); await new Promise(() => {}); }`,
+  );
+  let sequence = 0;
+  const player = {
+    ...fakePlayer(),
+    position: () => ({ value: 'x'.repeat(400000), sequence: sequence++ }),
+  };
+  assert.deepEqual(
+    await runSealedScript({
+      scriptPath: file,
+      player,
+      limits: { deadlineMs: 10000, viewIntervalMs: 1 },
+    }),
+    { status: 'killed', reason: 'HOST_BACKPRESSURE' },
+  );
+});
+
+test('sealed child message limits count UTF-8 bytes', { skip }, async (t) => {
+  const file = await script(
+    t,
+    `export async function run() {
+      process.stdout.write(JSON.stringify({t:'call',id:1,method:'walkTo',args:['é'.repeat(60)]}) + '\\n');
+      await new Promise(() => {});
+    }`,
+  );
+  assert.deepEqual(
+    await runSealedScript({
+      scriptPath: file,
+      player: fakePlayer(),
+      limits: { messageBytes: 128 },
+    }),
+    {
+      status: 'killed',
+      reason: 'MESSAGE_TOO_LARGE',
+    },
+  );
+});
+
+test(
+  'sealed child cannot substitute an extra action argument for the host deadline',
+  { skip },
+  async (t) => {
+    let calls = 0;
+    const file = await script(
+      t,
+      `export async function run() {
+      process.stdout.write(JSON.stringify({t:'call',id:1,method:'walkTo',args:[{x:1,z:1,level:0},{aborted:false}]}) + '\\n');
+      await new Promise(() => {});
+    }`,
+    );
+    const player = {
+      ...fakePlayer(),
+      walkTo: async () => {
+        calls++;
+      },
+    };
+    assert.deepEqual(await runSealedScript({ scriptPath: file, player }), {
+      status: 'killed',
+      reason: 'INVALID_REQUEST',
+    });
+    assert.equal(calls, 0);
+  },
+);
 
 test('sealed child cannot issue an action after declaring completion', { skip }, async (t) => {
   const log = [];

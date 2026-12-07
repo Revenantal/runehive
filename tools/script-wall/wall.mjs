@@ -25,16 +25,18 @@ const viewNames = [
 /** Log views the child filters itself by sequence number. */
 const logNames = ['messages', 'publicChat'];
 /** Typed action requests the host validates and performs. */
-const actionNames = [
-  'say',
-  'walkTo',
-  'interact',
-  'interactNpc',
-  'continueDialogue',
-  'chooseDialogue',
-  'pressMainButton',
-  'interactInventory',
-];
+const actionArities = Object.freeze({
+  say: 1,
+  walkTo: 1,
+  interact: 2,
+  interactNpc: 2,
+  continueDialogue: 0,
+  chooseDialogue: 1,
+  pressMainButton: 1,
+  interactInventory: 1,
+  useInventoryOnInventory: 2,
+});
+const actionNames = Object.keys(actionArities);
 
 export const defaultLimits = Object.freeze({
   /** Wall-clock deadline for the whole script. */
@@ -164,7 +166,9 @@ export function wallSelfCheck() {
 function plain(read, limit) {
   try {
     const text = JSON.stringify(read());
-    return text !== undefined && text.length <= limit ? JSON.parse(text) : undefined;
+    return text !== undefined && Buffer.byteLength(text, 'utf8') <= limit
+      ? JSON.parse(text)
+      : undefined;
   } catch {
     return undefined;
   }
@@ -214,7 +218,13 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
     child.kill('SIGKILL');
   };
   const write = (message) => {
-    if (child.stdin.writable) child.stdin.write(`${JSON.stringify(message)}\n`);
+    if (!child.stdin.writable) return;
+    const line = `${JSON.stringify(message)}\n`;
+    if (child.stdin.writableLength + Buffer.byteLength(line, 'utf8') > 8 * 1024 * 1024) {
+      finish('killed', 'HOST_BACKPRESSURE');
+      return;
+    }
+    child.stdin.write(line);
   };
   const snapshot = () => {
     const snapshotViews = {};
@@ -243,7 +253,7 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
       !Number.isSafeInteger(id) ||
       !actions.includes(method) ||
       !Array.isArray(args) ||
-      args.length > 4
+      args.length !== actionArities[method]
     )
       return finish('killed', 'INVALID_REQUEST');
     const now = Date.now();
@@ -267,16 +277,18 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
       pendingActions--;
     }
   }
+  child.stdout.setEncoding('utf8');
   child.stdout.on('data', (chunk) => {
     if (!accepting) return;
     buffer += chunk;
-    if (buffer.length > config.messageBytes && !buffer.includes('\n'))
+    if (Buffer.byteLength(buffer, 'utf8') > config.messageBytes && !buffer.includes('\n'))
       return finish('killed', 'MESSAGE_TOO_LARGE');
     let end;
     while ((end = buffer.indexOf('\n')) >= 0) {
       const line = buffer.slice(0, end);
       buffer = buffer.slice(end + 1);
-      if (line.length > config.messageBytes) return finish('killed', 'MESSAGE_TOO_LARGE');
+      if (Buffer.byteLength(line, 'utf8') > config.messageBytes)
+        return finish('killed', 'MESSAGE_TOO_LARGE');
       let message;
       try {
         message = JSON.parse(line);
