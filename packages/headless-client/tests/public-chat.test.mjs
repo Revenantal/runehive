@@ -152,3 +152,59 @@ test('packs chat text so the pinned decoder reads it back, and refuses unsupport
   assert.throws(() => packWord('hello ☃'), RangeError);
   assert.throws(() => packWord(5), RangeError);
 });
+
+test('records only complete local animation instructions without inferring idleness', async () => {
+  const { PublicChatLog } = await import('../src/state/public-chat-log.ts');
+  const log = new PublicChatLog();
+  assert.deepEqual(log.animation(), { status: 'unknown', instruction: null });
+  const local = bits([
+    [1, 1],
+    [0, 2],
+    [0, 8],
+    [2047, 11],
+  ]);
+  log.apply(Buffer.concat([local, Buffer.from([2, 0x12, 0x34, 7])]));
+  assert.deepEqual(log.animation(), {
+    status: 'known',
+    instruction: { sequence: 1, animation: 0x1234, delay: 7 },
+  });
+  const noUpdate = bits([
+    [0, 1],
+    [0, 8],
+    [2047, 11],
+  ]);
+  log.apply(noUpdate);
+  assert.equal(log.animation().instruction.animation, 0x1234, 'silence does not establish idle');
+  log.apply(Buffer.concat([local, Buffer.from([2, 0xff, 0xff, 0])]));
+  assert.deepEqual(log.animation().instruction, { sequence: 2, animation: null, delay: 0 });
+  log.apply(Buffer.concat([local, Buffer.from([2, 0, 1])]));
+  assert.deepEqual(log.animation(), {
+    status: 'stale',
+    instruction: { sequence: 2, animation: null, delay: 0 },
+  });
+});
+
+test('remote animation masks do not become local observations', async () => {
+  const { PublicChatLog } = await import('../src/state/public-chat-log.ts');
+  const log = new PublicChatLog();
+  const added = bits([
+    [0, 1],
+    [0, 8],
+    [42, 11],
+    [0, 5],
+    [0, 5],
+    [0, 1],
+    [0, 1],
+    [2047, 11],
+  ]);
+  log.apply(added);
+  const remote = bits([
+    [0, 1],
+    [1, 8],
+    [1, 1],
+    [0, 2],
+    [2047, 11],
+  ]);
+  log.apply(Buffer.concat([remote, Buffer.from([2, 0, 9, 0])]));
+  assert.deepEqual(log.animation(), { status: 'unknown', instruction: null });
+});

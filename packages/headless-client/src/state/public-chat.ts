@@ -70,6 +70,21 @@ export class PublicChatTracker {
   /** Appearance names by slot, kept after a player leaves as the client caches appearances. */
   private readonly names = new Map<number, string>();
   private broken = false;
+  private animationUpdate: Readonly<{
+    sequence: number;
+    animation: number | null;
+    delay: number;
+  }> | null = null;
+  private animationSequence = 0;
+
+  /** The latest explicit local animation instruction, not the client's current animation state. */
+  get localAnimation(): Readonly<{
+    sequence: number;
+    animation: number | null;
+    delay: number;
+  }> | null {
+    return this.broken || !this.animationUpdate ? null : { ...this.animationUpdate };
+  }
 
   /** How many other players the last complete update left in view, or null if tracking was lost. */
   get visibleCount(): number | null {
@@ -124,6 +139,7 @@ export class PublicChatTracker {
         return value;
       };
       const messages: PackedPublicChat[] = [];
+      let animation: Readonly<{ animation: number | null; delay: number }> | null = null;
       const learned = new Map<number, string>();
       const nameOf = (id: number | null): string | null =>
         learned.get(id ?? -1) ?? this.names.get(id ?? -1) ?? null;
@@ -135,7 +151,12 @@ export class PublicChatTracker {
           const name = appearanceName(take(byte()));
           if (name !== null) learned.set(id ?? -1, name);
         }
-        if ((mask & 2) !== 0) take(3);
+        if ((mask & 2) !== 0) {
+          const fields = take(3);
+          const value = ((fields[0] ?? 0) << 8) | (fields[1] ?? 0);
+          if (id === null)
+            animation = { animation: value === 65535 ? null : value, delay: fields[2] ?? 0 };
+        }
         if ((mask & 4) !== 0) take(2);
         if ((mask & 8) !== 0)
           while (byte() !== 10) {
@@ -163,6 +184,7 @@ export class PublicChatTracker {
       }
       if (offset !== payload.length) throw new Error('TRAILING_PLAYER_INFO');
       this.visible = next;
+      if (animation) this.animationUpdate = { sequence: ++this.animationSequence, ...animation };
       for (const [id, name] of learned) this.names.set(id, name);
       return messages;
     } catch {

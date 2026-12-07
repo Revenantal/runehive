@@ -18,6 +18,7 @@
 These methods are called on the `player` object supplied to trusted scripts; they are not HTTP endpoints or visual interfaces. Availability depends on the host's grants. See the linked contracts for freshness, side effects and uncertainty.
 
 - [`session.player.position()`](position.md) — read the most recent supported position observation.
+- [`session.player.localAnimation()`](local-animation.md) — read the last explicit local animation instruction, not a current idle state.
 
 - [`session.player.inventory()`](inventory.md) and [`session.player.skills()`](skills.md) — read the last server-reported backpack, worn items, and skill levels, each with freshness.
 - [`session.player.messages(after?)`](messages.md) — read the game messages the server sent, in order, with a gap flag.

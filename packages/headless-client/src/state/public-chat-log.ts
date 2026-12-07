@@ -19,6 +19,12 @@ export type PublicChatView = Readonly<{
   missed: boolean;
 }>;
 
+/** An explicit local animation instruction, not a current activity or idle determination. */
+export type LocalAnimationView = Readonly<{
+  status: Freshness;
+  instruction: Readonly<{ sequence: number; animation: number | null; delay: number }> | null;
+}>;
+
 /** Keeps the latest 100 public chat lines the client would display. */
 export class PublicChatLog {
   private readonly tracker = new PublicChatTracker();
@@ -27,6 +33,7 @@ export class PublicChatLog {
   private seen = false;
   private stale = false;
   private readonly limit = 100;
+  private lastAnimation: LocalAnimationView['instruction'] = null;
 
   /** Applies one complete player-info payload; a protocol loss makes the log stale. */
   apply(payload: Uint8Array): void {
@@ -36,6 +43,7 @@ export class PublicChatLog {
       return;
     }
     this.seen = true;
+    this.lastAnimation = this.tracker.localAnimation;
     for (const chat of chats) {
       // The client shows nothing without a known sender, and does not display its own text-less updates.
       if (chat.sender === null) continue;
@@ -54,6 +62,14 @@ export class PublicChatLog {
   /** Marks the log as no longer current after disconnect or protocol failure. */
   invalidate(): void {
     this.stale = true;
+  }
+
+  /** Returns the last explicit animation instruction; absence is not evidence of idleness. */
+  animation(): LocalAnimationView {
+    return {
+      status: this.stale ? 'stale' : this.lastAnimation ? 'known' : 'unknown',
+      instruction: this.lastAnimation ? { ...this.lastAnimation } : null,
+    };
   }
 
   /** Returns copies of the lines after a sequence number with their freshness. */
