@@ -239,10 +239,15 @@ export class HostInteraction {
     target: InteractionTarget,
     option: number,
     signal: AbortSignal,
+    policy?: Readonly<{ until: 'location-changed' }>,
   ): Promise<InteractionOutcome> {
+    if (policy !== undefined && policy?.until !== 'location-changed')
+      return unsent('invalid-completion-policy');
     if ((target as { kind?: string } | null)?.kind === 'ground-item')
-      return this.interactGroundItem(target as NearbyGroundItem, option, signal);
-    return this.interactLocation(target as NearbyLocation, option, signal);
+      return policy
+        ? unsent('invalid-completion-policy')
+        : this.interactGroundItem(target as NearbyGroundItem, option, signal);
+    return this.interactLocation(target as NearbyLocation, option, signal, policy);
   }
 
   /** Walks beside a currently observed location, requests one option and reports evidence. */
@@ -250,6 +255,7 @@ export class HostInteraction {
     target: NearbyLocation,
     option: number,
     signal: AbortSignal,
+    policy?: Readonly<{ until: 'location-changed' }>,
   ): Promise<InteractionOutcome> {
     if (this.state !== 'idle' || this.session.hasUnresolvedMovement())
       return unsent('action-unresolved');
@@ -325,7 +331,14 @@ export class HostInteraction {
         evidence: [],
       };
     }
-    const result = await this.observe(current, mark, eventsBefore, signal, undefined, cannotReach);
+    const result = await this.observe(
+      current,
+      mark,
+      eventsBefore,
+      signal,
+      policy ? (evidence) => evidence.some((item) => item.kind === 'location-changed') : undefined,
+      cannotReach,
+    );
     this.state =
       result.status === 'completed' || result.reason === 'cannot-reach-reported'
         ? 'idle'

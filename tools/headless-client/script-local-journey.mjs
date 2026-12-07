@@ -19,9 +19,9 @@ export function withLocalJourney({ session, player, signal }) {
     /** Sent-free refusals that only mean the target is not yet within the observed scene's reach. */
     const needsApproach = (outcome) =>
       outcome?.requestSent === false && outcome.reason === 'no-route-in-scene';
-    wrapped.interact = async (target, option, deadline) => {
+    wrapped.interact = async (target, option, deadline, policy) => {
       if (control.busy()) throw new Error('JOURNEY_ALREADY_ACTIVE');
-      let result = await player.interact(target, option, deadline);
+      let result = await player.interact(target, option, deadline, policy);
       for (let leg = 0; leg < 4 && needsApproach(result) && !deadline?.aborted; leg++) {
         const tile = target?.tile;
         if (!tile) break;
@@ -50,7 +50,7 @@ export function withLocalJourney({ session, player, signal }) {
             requestSent: false,
             evidence: [],
           };
-        const again = await player.interact(target, option, deadline);
+        const again = await player.interact(target, option, deadline, policy);
         if (needsApproach(again) && !again.requestSent) {
           result = again;
           continue;

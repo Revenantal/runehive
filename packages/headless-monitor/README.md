@@ -15,6 +15,8 @@ npm run runehive -- bot-service bot start <name>
 
 Open <http://127.0.0.1:4310/>. Each bot starts idle; stop or switch scripts via the monitor picker without logging out. To preview the interface without a server, run `npm run experiment:monitor:demo` instead.
 
+Select `skilling/makeArrowshafts.mjs` to gather logs and fletch until the backpack contains at least 100 arrow shafts. It needs a knife and an axe usable for observed trees. It waits for tree changes or newly observed trees rather than treating elapsed time or missing routes as failure, and verifies log consumption and shaft gains. It can wait until stopped when there is no usable observation or an action outcome remains unresolved; character-idle detection is not yet available. The current implementation requires the trusted sample host; the experimental sealed sample host does not yet support the script's extended interaction and dialogue-choice arguments.
+
 | Command | Purpose |
 | --- | --- |
 | `bot-service start --monitor` | Start the service with one shared monitor |

@@ -26,6 +26,7 @@ const interactionCategory = Object.freeze({
   continueDialogue: 'dialogue',
   chooseDialogue: 'dialogue',
   interactInventory: 'inventory',
+  useInventoryOnInventory: 'inventory',
   pressMainButton: 'interface',
 });
 

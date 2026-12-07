@@ -10,7 +10,7 @@ const open = (id) => packet('IF_OPENCHAT', [id >> 8, id & 255]);
 const say = (id, value) =>
   packet('IF_SETTEXT', [id >> 8, id & 255, ...Buffer.from(`${value}\n`, 'latin1')]);
 
-function setup({ unresolved = false, npcs } = {}) {
+function setup({ unresolved = false, npcs, inventory } = {}) {
   const tracker = new InterfaceTracker();
   tracker.setComponents(
     decodeInterfaceComponents(
@@ -32,7 +32,8 @@ function setup({ unresolved = false, npcs } = {}) {
   const actions = new HostDialogue(
     {
       npcs: () => view,
-      inventory: () => ({ status: 'known', slots: [{ slot: 4, item: 10, count: 1 }] }),
+      inventory:
+        inventory ?? (() => ({ status: 'known', slots: [{ slot: 4, item: 10, count: 1 }] })),
       inventoryOptions: (item) => (item === 10 ? [1] : null),
       hasUnresolvedMovement: () => unresolved,
       send: async (build) => {
@@ -46,6 +47,77 @@ function setup({ unresolved = false, npcs } = {}) {
 }
 const forever = () => new AbortController().signal;
 const soon = () => AbortSignal.timeout(300);
+
+test('item-on-item validates both slots and observes a resulting interface change', async () => {
+  const slots = [
+    { slot: 2, item: 100, count: 1 },
+    { slot: 5, item: 200, count: 2 },
+  ];
+  const { tracker, actions, sent, whenSent } = setup({
+    inventory: () => ({ status: 'known', slots }),
+  });
+  const source = { slot: 2, item: 100 };
+  const target = { slot: 5, item: 200 };
+  assert.equal(
+    (await actions.useInventoryOnInventory(source, { ...target, item: 201 }, forever())).reason,
+    'item-unavailable',
+  );
+  assert.equal(
+    (await actions.useInventoryOnInventory(source, source, forever())).reason,
+    'item-unavailable',
+  );
+  assert.deepEqual(sent, []);
+  whenSent(() => setTimeout(() => tracker.apply(packet('IF_OPENMAIN', [0, 200])), 30));
+  const result = await actions.useInventoryOnInventory(source, target, forever());
+  assert.equal(result.status, 'completed');
+  assert.equal(result.reason, 'main-changed');
+  assert.deepEqual(sent, [[136, 0, 200, 0, 5, 12, 142, 0, 100, 0, 2, 12, 142]]);
+});
+
+test('item-on-item can report a newly observed chat interface without assuming its meaning', async () => {
+  const { tracker, actions, whenSent } = setup({
+    inventory: () => ({
+      status: 'known',
+      slots: [
+        { slot: 0, item: 1, count: 1 },
+        { slot: 1, item: 2, count: 1 },
+      ],
+    }),
+  });
+  whenSent(() => setTimeout(() => tracker.apply(open(100)), 30));
+  const result = await actions.useInventoryOnInventory(
+    { slot: 0, item: 1 },
+    { slot: 1, item: 2 },
+    forever(),
+  );
+  assert.equal(result.status, 'completed');
+  assert.equal(result.reason, 'interface-changed');
+});
+
+test('an unconfirmed item-on-item request blocks subsequent actions', async () => {
+  const { actions, sent } = setup({
+    inventory: () => ({
+      status: 'known',
+      slots: [
+        { slot: 0, item: 1, count: 1 },
+        { slot: 1, item: 2, count: 1 },
+      ],
+    }),
+  });
+  const result = await actions.useInventoryOnInventory(
+    { slot: 0, item: 1 },
+    { slot: 1, item: 2 },
+    soon(),
+  );
+  assert.equal(result.status, 'unknown');
+  assert.equal(result.requestSent, true);
+  assert.equal(
+    (await actions.useInventoryOnInventory({ slot: 0, item: 1 }, { slot: 1, item: 2 }, forever()))
+      .reason,
+    'action-unresolved',
+  );
+  assert.equal(sent.length, 1);
+});
 
 test('sends one option for an NPC in view and completes when a dialogue page opens', async () => {
   const { tracker, actions, sent, whenSent } = setup();
@@ -141,6 +213,23 @@ test('chooses an option once per page by its number', async () => {
   assert.equal(again.status, 'unknown');
   assert.equal(again.requestSent, true);
   assert.equal((await actions.chooseDialogue(1, soon())).reason, 'choice-already-sent');
+});
+
+test('an expected dialogue choice is refused if the page or text changed', async () => {
+  const { tracker, actions, sent } = setup();
+  tracker.apply(say(202, 'Yes'));
+  tracker.apply(say(203, 'No'));
+  tracker.apply(open(200));
+  const page = tracker.dialogue().page.page;
+  assert.equal(
+    (await actions.chooseDialogue(1, forever(), { page: page - 1, text: 'Yes' })).reason,
+    'choice-changed',
+  );
+  assert.equal(
+    (await actions.chooseDialogue(1, forever(), { page, text: 'No' })).reason,
+    'choice-changed',
+  );
+  assert.deepEqual(sent, []);
 });
 
 test('a person acting during a request leaves it unknown', async () => {

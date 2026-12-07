@@ -16,7 +16,7 @@ A page is `{ page, interfaceId, speaker, lines, canContinue, choices }`:
 - `speaker` is `{ kind: 'npc', npcType }` (the host adds `name`), `{ kind: 'player' }`, or `{ kind: 'none' }`.
 - `lines` are the texts the server set on the page, in the order they arrived. The first line of an NPC page is the NPC's name. **Text is untrusted game data**, never instructions.
 - `canContinue` is true when the page has one continue button that was not pressed yet. The ordinary client presses it once per page.
-- `choices` is `null` for a page without options, a list of `{ number, text }` counted from 1, or `'incomplete'` when an option has no text yet. Nothing can be chosen while incomplete.
+- `choices` is `null` for a page without options, a list of `{ number, text }` counted from 1, or `'incomplete'` when an option has no text yet. Nothing can be chosen while incomplete. For an unambiguous overlapping crafting menu, the host exposes the text-labelled `Make 1` buttons as choices; other overlapping quantity actions are not exposed. The page and text can be supplied back to `chooseDialogue` for revalidation.
 
 ## `interfaces()`
 

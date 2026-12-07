@@ -19,6 +19,7 @@ import { loadInterfaceComponents } from './interface/components.ts';
 import { HostDialogue } from './session/host-dialogue.ts';
 import type {
   DialogueOutcome,
+  HeldItemTarget,
   InventoryTarget,
   MainButtonOutcome,
   MainButtonTarget,
@@ -113,11 +114,21 @@ export type PlayerView = Readonly<{
   /** Presses the open page's continue button; completes when the page changes. */
   continueDialogue?: (signal: AbortSignal) => Promise<DialogueOutcome>;
   /** Presses option `number` (from 1) on the open page; completes when the page changes. */
-  chooseDialogue?: (number: number, signal: AbortSignal) => Promise<DialogueOutcome>;
+  chooseDialogue?: (
+    number: number,
+    signal: AbortSignal,
+    expected?: Readonly<{ page: number; text: string }>,
+  ) => Promise<DialogueOutcome>;
   /** Presses one observed main-interface button against an exact snapshot. */
   pressMainButton?: (target: MainButtonTarget, signal: AbortSignal) => Promise<MainButtonOutcome>;
   /** Requests an observed backpack item's validated menu option. */
   interactInventory?: (target: InventoryTarget, signal: AbortSignal) => Promise<MainButtonOutcome>;
+  /** Uses one currently observed backpack item on another. */
+  useInventoryOnInventory?: (
+    source: HeldItemTarget,
+    target: HeldItemTarget,
+    signal: AbortSignal,
+  ) => Promise<MainButtonOutcome>;
   /** Sends one public chat message (at most 80 supported characters). */
   say?: (text: string, signal: AbortSignal) => Promise<SayOutcome>;
   walkTo?: (destination: Tile, signal: AbortSignal) => Promise<WalkOutcome>;
@@ -129,6 +140,7 @@ export type PlayerView = Readonly<{
     target: InteractionTarget,
     option: number,
     signal: AbortSignal,
+    policy?: Readonly<{ until: 'location-changed' }>,
   ) => Promise<InteractionOutcome>;
 }>;
 /** Session lifecycle authority retained by the trusted host. */
@@ -161,6 +173,7 @@ export type HostLoginResult =
 export type { HumanInputPacket } from './protocol/human-input.ts';
 export type {
   DialogueOutcome,
+  HeldItemTarget,
   InventoryTarget,
   MainButtonOutcome,
   MainButtonTarget,
@@ -284,12 +297,20 @@ export async function openHostSession(
             interactNpc: (target: NpcTarget, option: number, deadline: AbortSignal) =>
               dialogue.interactNpc(target, option, deadline),
             continueDialogue: (deadline: AbortSignal) => dialogue.continueDialogue(deadline),
-            chooseDialogue: (number: number, deadline: AbortSignal) =>
-              dialogue.chooseDialogue(number, deadline),
+            chooseDialogue: (
+              number: number,
+              deadline: AbortSignal,
+              expected?: Readonly<{ page: number; text: string }>,
+            ) => dialogue.chooseDialogue(number, deadline, expected),
             pressMainButton: (target: MainButtonTarget, deadline: AbortSignal) =>
               dialogue.pressMainButton(target, deadline),
             interactInventory: (target: InventoryTarget, deadline: AbortSignal) =>
               dialogue.interactInventory(target, deadline),
+            useInventoryOnInventory: (
+              source: HeldItemTarget,
+              target: HeldItemTarget,
+              deadline: AbortSignal,
+            ) => dialogue.useInventoryOnInventory(source, target, deadline),
           }
         : {}),
       messages: (after?: number) =>
@@ -343,8 +364,12 @@ export async function openHostSession(
         ? {
             nearbyLocations: () => interaction.nearby(),
             nearbyObjects: (filter?: NearbyObjectsFilter) => interaction.nearbyObjects(filter),
-            interact: (target: InteractionTarget, option: number, deadline: AbortSignal) =>
-              interaction.interact(target, option, deadline),
+            interact: (
+              target: InteractionTarget,
+              option: number,
+              deadline: AbortSignal,
+              policy?: Readonly<{ until: 'location-changed' }>,
+            ) => interaction.interact(target, option, deadline, policy),
           }
         : {}),
     });

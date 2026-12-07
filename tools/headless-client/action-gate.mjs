@@ -10,6 +10,7 @@ export const actionMethods = Object.freeze([
   'chooseDialogue',
   'pressMainButton',
   'interactInventory',
+  'useInventoryOnInventory',
 ]);
 
 /**
@@ -77,12 +78,16 @@ export function createActionGate({ settleMs = 5000 } = {}) {
       const original = player[name];
       if (typeof original !== 'function') continue;
       wrapped[name] = async (...args) => {
-        const last = args.at(-1);
-        const caller = last instanceof AbortSignal ? last : undefined;
+        // `interact` may carry a completion policy after its signal. Preserve the argument
+        // position so caller cancellation and emergency preemption still reach the host action.
+        const signalIndex = args.findIndex((arg) => arg instanceof AbortSignal);
+        const caller = signalIndex < 0 ? undefined : args[signalIndex];
         while (eventScriptRunning) await untilEventScriptDone(caller);
         if (caller?.aborted) throw new Error('ACTION_CANCELLED');
         const signal = AbortSignal.any([...(caller ? [caller] : []), preempt.signal]);
-        const next = caller ? [...args.slice(0, -1), signal] : [...args, signal];
+        const next = [...args];
+        if (signalIndex < 0) next.push(signal);
+        else next[signalIndex] = signal;
         activeInFlight++;
         try {
           return await original(...next);

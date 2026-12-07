@@ -8,7 +8,9 @@ With the host's `dialogue` grant, `player.pressMainButton({ interfaceId, revisio
 
 `player.interactInventory({ slot, item, option }, signal)` requests one numbered backpack item option. The slot and item must still match a known backpack observation, and the host must provide a resolver confirming the client offers that option. The bot launcher adds names and numbered options to observed backpack items after verified client definitions load. The action reports a main-interface change or a change in the targeted slot as observation, not proof of causation.
 
-Both actions require a caller-supplied abort signal. A timeout, failed send, disconnect or human interruption yields `unknown`; after a possibly sent action has an unknown outcome, further bot actions and logout remain gated. A fresh session is needed to recover. No action executes arbitrary interface text or determines a puzzle's answer.
+`player.useInventoryOnInventory(source, target, signal)` uses one observed backpack item on another. Each target is `{ slot, item }` from a current known backpack view; both slots are revalidated and must differ. It sends the ordinary client item-on-item request once. It reports `completed` when a main or other open-interface snapshot changes, or either selected inventory slot changes; this is observed change, not proof of a particular product. An unconfirmed sent request remains `unknown` and blocks subsequent actions. The caller must inspect the resulting interface and inventory rather than infer a recipe.
+
+All three actions require a caller-supplied abort signal. A timeout, failed send, disconnect or human interruption yields `unknown`; after a possibly sent action has an unknown outcome, further bot actions and logout remain gated. A fresh session is needed to recover. No action executes arbitrary interface text or determines a puzzle's answer.
 
 For example, a trusted script can inspect the current evidence without choosing an answer:
 

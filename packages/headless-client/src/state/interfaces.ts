@@ -185,7 +185,7 @@ export class InterfaceTracker {
     const chat = this.chat;
     if (!chat) return { status, page: null };
     if (chat.members.size === 0) return { status: 'unknown', page: null };
-    const choiceIds = findChoiceButtons(this.components, chat.members);
+    const choiceIds = this.singleItemChoices() ?? findChoiceButtons(this.components, chat.members);
     const choiceSet = new Set(choiceIds);
     const lines: string[] = [];
     let speaker: DialogueSpeaker = { kind: 'none' };
@@ -283,9 +283,53 @@ export class InterfaceTracker {
   choiceComponent(number: number): number | null {
     const chat = this.chat;
     if (this.broken || !this.components || !chat || !Number.isInteger(number)) return null;
-    const ids = findChoiceButtons(this.components, chat.members);
+    const ids = this.singleItemChoices() ?? findChoiceButtons(this.components, chat.members);
     if (ids.length === 0 || !ids.every((id) => chat.states.get(id)?.text)) return null;
     return ids[number - 1] ?? null;
+  }
+
+  /** Recognises overlapping ordinary-client Make 1 menus only when every group is unambiguous. */
+  private singleItemChoices(): number[] | null {
+    const chat = this.chat;
+    const components = this.components;
+    if (!chat || !components) return null;
+    const root = components.get(chat.id);
+    if (!root || root.hidden || root.scrollable || root.conditional || root.clientCode !== 0)
+      return null;
+    const choices = findChoiceButtons(components, chat.members);
+    const groups = new Map<string, number[]>();
+    for (const id of choices) {
+      const index = root.children.indexOf(id);
+      const component = components.get(id);
+      const position = root.childPositions[index];
+      const state = chat.states.get(id);
+      if (
+        index < 0 ||
+        !component ||
+        !position ||
+        component.hidden ||
+        component.conditional ||
+        component.clientCode !== 0 ||
+        state?.layoutChanged ||
+        state?.hidden
+      )
+        return null;
+      const key = `${position.x},${position.y},${component.width},${component.height}`;
+      const group = groups.get(key) ?? [];
+      group.push(id);
+      groups.set(key, group);
+    }
+    if (groups.size === 0) return null;
+    const result: number[] = [];
+    for (const group of groups.values()) {
+      if (group.length < 2) return null;
+      const labelled = group.filter((id) => Boolean(chat.states.get(id)?.text));
+      if (labelled.length !== 1) return null;
+      const id = labelled[0] as number;
+      if (components.get(id)?.buttonText !== 'Make 1') return null;
+      result.push(id);
+    }
+    return result.sort((a, b) => a - b);
   }
 
   /** Tracks which interface fills each role; this needs no definitions. */

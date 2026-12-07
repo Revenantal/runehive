@@ -28,7 +28,7 @@ These methods are called on the `player` object supplied to trusted scripts; the
 - [`session.player.dialogue()`](dialogue.md) and [`session.player.interfaces()`](dialogue.md) — read the open chat page and which interfaces are open.
 - [`session.player.interactNpc()`](interact-npc.md), [`session.player.continueDialogue()`](interact-npc.md), and [`session.player.chooseDialogue()`](interact-npc.md) — talk to an NPC and answer a page; present only when the host grants `dialogue`.
 - [`session.player.talkTo()`](interact-npc.md) — bot-host helper that selects an observed NPC's `Talk-to` option.
-- [`session.player.mainInterface()`](main-interface.md), [`session.player.pressMainButton()`](main-interface.md), and [`session.player.interactInventory()`](main-interface.md) — inspect a main interface and request a checked button or backpack option.
+- [`session.player.mainInterface()`](main-interface.md), [`session.player.pressMainButton()`](main-interface.md), [`session.player.interactInventory()`](main-interface.md), and [`session.player.useInventoryOnInventory()`](main-interface.md) — inspect a main interface and request checked backpack or interface actions.
 
 - [`session.player.walkTo(destination, signal)`](walk-to.md) — one short same-region walk; present only when the host grants walking.
 - [`player.navigateTo(destination, signal)`, `navigationProgress(after?)`, and `cancelNavigation()`](navigate-to.md) — experimental trusted-active-script local navigation, progress and cancellation; not available in sealed mode.

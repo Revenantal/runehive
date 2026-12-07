@@ -233,3 +233,37 @@ test('keeps clickable graphics and nearby labels as separate layout components',
   assert.equal(textComponent.text, 'Blue');
   assert.deepEqual([button.x, button.y], [textComponent.x, textComponent.y]);
 });
+
+test('offers only labelled Make 1 buttons in unambiguous overlapping crafting menus', () => {
+  const base = components();
+  const labelComponent = base.get(202);
+  const root = base.get(200);
+  const defs = new Map(base);
+  defs.set(200, {
+    ...root,
+    children: [202, 203, 204, 205],
+    childPositions: [
+      { x: 0, y: 0 },
+      { x: 0, y: 0 },
+      { x: 20, y: 0 },
+      { x: 20, y: 0 },
+    ],
+  });
+  defs.set(202, { ...labelComponent, id: 202, buttonText: 'Make 5' });
+  defs.set(203, { ...labelComponent, id: 203, buttonText: 'Make 1' });
+  defs.set(204, { ...labelComponent, id: 204, buttonText: 'Make 5' });
+  defs.set(205, { ...labelComponent, id: 205, buttonText: 'Make 1' });
+  const tracker = new InterfaceTracker();
+  tracker.setComponents(defs);
+  tracker.apply(open(200));
+  tracker.apply(say(203, '15 Arrow Shafts'));
+  assert.equal(tracker.dialogue().page.choices, 'incomplete');
+  assert.equal(tracker.choiceComponent(1), null);
+  tracker.apply(say(205, 'Short Bow'));
+  assert.deepEqual(tracker.dialogue().page.choices, [
+    { number: 1, text: '15 Arrow Shafts' },
+    { number: 2, text: 'Short Bow' },
+  ]);
+  assert.equal(tracker.choiceComponent(1), 203);
+  assert.equal(tracker.choiceComponent(2), 205);
+});

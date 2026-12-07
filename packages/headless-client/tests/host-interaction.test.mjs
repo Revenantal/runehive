@@ -168,3 +168,24 @@ test('human input with no active interaction changes nothing', async () => {
   const outcome = await interaction.interact(tree, 1, AbortSignal.timeout(2000));
   assert.equal(outcome.status, 'completed');
 });
+
+test('target-change policy ignores other completion evidence until the location changes', async () => {
+  const climb = { level: 0 };
+  const { interaction } = fixture(({ journal }) => {
+    climb.level = 1;
+    setTimeout(
+      () =>
+        journal.events.push({
+          kind: 'location',
+          change: { id: 2, x: 3230, z: 3230, level: 0, shape: 10, rotation: 0 },
+        }),
+      200,
+    );
+  }, climb);
+  const [tree] = interaction.nearby().locations;
+  const outcome = await interaction.interact(tree, 1, AbortSignal.timeout(2000), {
+    until: 'location-changed',
+  });
+  assert.equal(outcome.status, 'completed');
+  assert.ok(outcome.evidence.some((item) => item.kind === 'location-changed'));
+});

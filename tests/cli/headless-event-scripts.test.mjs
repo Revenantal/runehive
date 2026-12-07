@@ -456,3 +456,21 @@ test('event handler action budgets include talkTo and devGive', async (t) => {
     assert.ok(events.some((event) => event.name === 'event-script-ended'));
   }
 });
+
+test('an emergency preempts a location interaction with a trailing completion policy', async () => {
+  const gate = createActionGate({ settleMs: 500 });
+  const policy = { until: 'location-changed' };
+  let observed;
+  const player = gate.wrapActive({
+    interact: async (_target, _option, signal, receivedPolicy) => {
+      observed = receivedPolicy;
+      await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+      return { status: 'unknown', reason: 'cancelled' };
+    },
+  });
+  const action = player.interact({}, 1, new AbortController().signal, policy);
+  await sleep(10);
+  await gate.runExclusive({ emergency: true }, async () => {});
+  assert.equal((await action).status, 'unknown');
+  assert.equal(observed, policy);
+});

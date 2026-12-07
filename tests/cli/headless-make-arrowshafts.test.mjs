@@ -1,0 +1,126 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { run } from '../../tools/headless-client/scripts/skilling/makeArrowshafts.mjs';
+
+const item = (slot, name, count = 1) => ({ slot, item: slot + 1, name, count });
+const known = (slots) => ({ backpack: { status: 'known', slots } });
+
+test('fletches observed logs and finishes only after observed shaft and log changes', async () => {
+  let made = false;
+  const calls = [];
+  const player = {
+    messages: () => ({ status: 'known', missed: false, messages: [] }),
+    inventory: () =>
+      known(
+        made
+          ? [item(1, 'Knife'), item(2, 'Arrow shaft', 105)]
+          : [item(1, 'Knife'), item(2, 'Logs'), item(3, 'Arrow shaft', 90)],
+      ),
+    useInventoryOnInventory: async (...args) => {
+      calls.push(['use', ...args]);
+      return { status: 'completed' };
+    },
+    dialogue: () => ({
+      status: 'known',
+      page: { choices: [{ number: 2, text: '15 Arrow Shafts' }] },
+    }),
+    chooseDialogue: async (number) => {
+      calls.push(['choose', number]);
+      made = true;
+      return { status: 'completed' };
+    },
+  };
+  const result = await run(player, new AbortController().signal);
+  assert.equal(result.status, 'success');
+  assert.match(result.message, /105 arrow shafts/);
+  assert.equal(calls[1][1], 2);
+});
+
+test('waits for observed location change and stops after uncertain sent tree action', async () => {
+  const tree = {
+    id: 5,
+    name: 'Tree',
+    tile: { x: 1, z: 2, level: 0 },
+    options: [{ number: 1, label: 'Chop down' }],
+  };
+  let policy;
+  const player = {
+    messages: () => ({ status: 'known', missed: false, messages: [] }),
+    useInventoryOnInventory: async () => ({ status: 'unknown' }),
+    dialogue: () => ({ status: 'known', page: null }),
+    position: () => ({ status: 'known', tile: { x: 1, z: 1, level: 0 } }),
+    inventory: () => known([item(1, 'Knife'), item(2, 'Bronze axe')]),
+    nearbyLocations: () => ({ status: 'known', locations: [tree] }),
+    interact: async (_tree, _option, _signal, value) => {
+      policy = value;
+      return { status: 'unknown', reason: 'evidence-lost', requestSent: true };
+    },
+  };
+  const result = await run(player, new AbortController().signal);
+  assert.deepEqual(policy, { until: 'location-changed' });
+  assert.match(result.message, /evidence-lost/);
+});
+
+test('acknowledges a level-up and waits for delayed fletching evidence without replay', async () => {
+  let levelUp = false;
+  let continued = false;
+  let made = false;
+  let choices = 0;
+  const player = {
+    messages: () => ({
+      status: 'known',
+      missed: false,
+      messages: levelUp
+        ? [{ seq: 1, text: 'Congratulations, you just advanced a woodcutting level.' }]
+        : [],
+    }),
+    inventory: () =>
+      known(
+        made
+          ? [item(1, 'Knife'), item(2, 'Arrow shaft', 105)]
+          : [item(1, 'Knife'), item(2, 'Logs'), item(3, 'Arrow shaft', 90)],
+      ),
+    useInventoryOnInventory: async () => ({ status: 'completed' }),
+    dialogue: () =>
+      levelUp && !continued
+        ? { status: 'known', page: { canContinue: true, choices: null } }
+        : { status: 'known', page: { choices: [{ number: 1, text: '15 Arrow Shafts' }] } },
+    chooseDialogue: async () => {
+      choices++;
+      levelUp = true;
+      return { status: 'completed', reason: 'dialogue-advanced' };
+    },
+    continueDialogue: async () => {
+      continued = true;
+      setTimeout(() => {
+        made = true;
+      }, 10);
+      return { status: 'completed' };
+    },
+  };
+  const result = await run(player, new AbortController().signal);
+  assert.equal(result.status, 'success');
+  assert.equal(continued, true);
+  assert.equal(choices, 1);
+});
+
+test('waits for an observed tree rather than declaring absence a blocker', async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  const player = {
+    useInventoryOnInventory: async () => ({ status: 'unknown' }),
+    messages: () => ({ status: 'known', missed: false, messages: [] }),
+    dialogue: () => ({ status: 'known', page: null }),
+    inventory: () => known([item(1, 'Knife'), item(2, 'Bronze axe')]),
+    position: () => ({ status: 'known', tile: { x: 1, z: 1, level: 0 } }),
+    nearbyLocations: () => {
+      calls++;
+      return { status: 'known', locations: [] };
+    },
+  };
+  const running = run(player, controller.signal);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.ok(calls >= 2);
+  controller.abort();
+  assert.match((await running).message, /Cancelled/);
+});

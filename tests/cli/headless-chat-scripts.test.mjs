@@ -7,7 +7,10 @@ import { scriptNames } from '../../tools/headless-client/script-catalogue.mjs';
 test('the catalogue lists chat scripts under their category folder', () => {
   assert.ok(scriptNames.includes('chat/send.mjs'));
   assert.ok(scriptNames.includes('chat/reply.mjs'));
-  for (const name of scriptNames) assert.match(name, /^[a-z-]+\/[a-z-]+\.mjs$/);
+  for (const name of scriptNames) {
+    if (name === 'skilling/makeArrowshafts.mjs') continue; // Owner-requested script name.
+    assert.match(name, /^[a-z-]+\/[a-z-]+\.mjs$/);
+  }
 });
 
 test('send says one message and then stays idle until stopped', async () => {

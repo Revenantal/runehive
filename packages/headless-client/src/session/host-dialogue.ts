@@ -2,6 +2,7 @@ import {
   encodeButton,
   encodeContinue,
   encodeHeldOption,
+  encodeHeldUse,
   encodeNpcOption,
 } from '../protocol/intent.ts';
 import { BACKPACK_COMPONENT } from '../state/evidence.ts';
@@ -28,6 +29,8 @@ export type DialogueOutcome = Readonly<{
 
 /** An explicitly observed button in a particular main-interface snapshot. */
 export type InventoryTarget = Readonly<{ slot: number; item: number; option: number }>;
+/** An observed backpack slot and item, revalidated immediately before use. */
+export type HeldItemTarget = Readonly<{ slot: number; item: number }>;
 export type MainButtonTarget = Readonly<{
   interfaceId: number;
   revision: number;
@@ -125,12 +128,23 @@ export class HostDialogue {
   }
 
   /** Presses option `number` (from 1) once on the open page and waits for the page to change. */
-  async chooseDialogue(number: number, signal: AbortSignal): Promise<DialogueOutcome> {
+  async chooseDialogue(
+    number: number,
+    signal: AbortSignal,
+    expected?: Readonly<{ page: number; text: string }>,
+  ): Promise<DialogueOutcome> {
     const refusal = this.refuse(signal);
     if (refusal) return refusal;
     const page = this.tracker.dialogue().page;
     const component = this.tracker.choiceComponent(number);
     if (!page || component === null) return this.unsent('choice-unavailable');
+    if (
+      expected &&
+      (page.page !== expected.page ||
+        !Array.isArray(page.choices) ||
+        !page.choices.some((choice) => choice.number === number && choice.text === expected.text))
+    )
+      return this.unsent('choice-changed');
     if (this.choicePage === page.page) return this.unsent('choice-already-sent');
     return this.run(
       (cipher) => encodeButton(cipher, component),
@@ -237,6 +251,68 @@ export class HostDialogue {
           const now = observed.slots.find((entry) => entry.slot === target.slot);
           if (!now || now.item !== slot.item || now.count !== slot.count)
             return 'inventory-changed';
+        }
+        return null;
+      },
+      () => undefined,
+    );
+    if (result.status === 'completed') this.mainUnresolved = false;
+    return outcome(result.status, result.reason, result.requestSent);
+  }
+
+  /** Uses one observed backpack item on another and reports only an observed change. */
+  async useInventoryOnInventory(
+    source: HeldItemTarget,
+    target: HeldItemTarget,
+    signal: AbortSignal,
+  ): Promise<MainButtonOutcome> {
+    const outcome = (
+      status: 'completed' | 'unknown',
+      reason: string,
+      requestSent: boolean,
+    ): MainButtonOutcome => ({ status, reason, requestSent, view: this.tracker.mainInterface() });
+    const refusal = this.refuse(signal);
+    if (refusal) return outcome(refusal.status, refusal.reason, false);
+    const inventory = this.session.inventory?.();
+    if (!source || !target || inventory?.status !== 'known')
+      return outcome('unknown', 'inventory-unavailable', false);
+    const first = inventory.slots.find(
+      (slot) => slot.slot === source.slot && slot.item === source.item,
+    );
+    const second = inventory.slots.find(
+      (slot) => slot.slot === target.slot && slot.item === target.item,
+    );
+    if (!first || !second || source.slot === target.slot)
+      return outcome('unknown', 'item-unavailable', false);
+    const before = this.tracker.mainInterface();
+    const interfaces = this.tracker.interfaces();
+    if (before.status !== 'known' || interfaces.status !== 'known')
+      return outcome('unknown', 'interface-unavailable', false);
+    this.mainUnresolved = true;
+    const result = await this.run(
+      (cipher) => encodeHeldUse(cipher, first, second, BACKPACK_COMPONENT),
+      signal,
+      () => {
+        const current = this.tracker.mainInterface();
+        const nowInterfaces = this.tracker.interfaces();
+        if (
+          current.status === 'known' &&
+          JSON.stringify(current.main) !== JSON.stringify(before.main)
+        )
+          return 'main-changed';
+        if (
+          nowInterfaces.status === 'known' &&
+          JSON.stringify(nowInterfaces.open) !== JSON.stringify(interfaces.open)
+        )
+          return 'interface-changed';
+        const observed = this.session.inventory?.();
+        if (observed?.status === 'known') {
+          const matches = (item: typeof first) =>
+            observed.slots.some(
+              (slot) =>
+                slot.slot === item.slot && slot.item === item.item && slot.count === item.count,
+            );
+          if (!matches(first) || !matches(second)) return 'inventory-changed';
         }
         return null;
       },

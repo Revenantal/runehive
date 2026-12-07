@@ -115,9 +115,9 @@ export function monitorPlayer(player, notify) {
         observeDialogueAction(notify, 'dialogue-continue', {}, () =>
           player.continueDialogue(signal),
         ),
-      chooseDialogue: (number, signal) =>
+      chooseDialogue: (number, signal, expected) =>
         observeDialogueAction(notify, 'dialogue-choice', { choice: number }, () =>
-          player.chooseDialogue(number, signal),
+          player.chooseDialogue(number, signal, expected),
         ),
     }),
     ...(player.pressMainButton && {
@@ -135,8 +135,22 @@ export function monitorPlayer(player, notify) {
           () => player.interactInventory(target, signal),
         ),
     }),
+    ...(player.useInventoryOnInventory && {
+      useInventoryOnInventory: (source, target, signal) =>
+        observeDialogueAction(
+          notify,
+          'inventory-use',
+          {
+            sourceItem: source?.item,
+            sourceSlot: source?.slot,
+            targetItem: target?.item,
+            targetSlot: target?.slot,
+          },
+          () => player.useInventoryOnInventory(source, target, signal),
+        ),
+    }),
     ...(player.interact && {
-      interact: async (location, option, signal) => {
+      interact: async (location, option, signal, policy) => {
         notify('event', {
           type: 'interaction',
           source: 'script',
@@ -149,7 +163,7 @@ export function monitorPlayer(player, notify) {
             z: location.tile.z,
           },
         });
-        const outcome = await player.interact(location, option, signal);
+        const outcome = await player.interact(location, option, signal, policy);
         // Messages, experience and slot changes are published live by the host's evidence drain.
         for (const item of outcome.evidence) {
           if (item.kind === 'location-changed' || item.kind === 'level-changed')

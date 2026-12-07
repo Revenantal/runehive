@@ -40,6 +40,31 @@ export function encodeHeldOption(
   ]);
 }
 
+/** Encodes using one observed backpack item on another in ordinary-client field order. */
+export function encodeHeldUse(
+  cipher: OpcodeCipher,
+  source: Readonly<{ item: number; slot: number }>,
+  target: Readonly<{ item: number; slot: number }>,
+  component: number,
+): Uint8Array {
+  if (
+    !source ||
+    !target ||
+    !valid16(source.item) ||
+    !valid16(source.slot) ||
+    !valid16(target.item) ||
+    !valid16(target.slot) ||
+    !valid16(component) ||
+    source.slot === target.slot
+  )
+    throw new Error('INVALID_ITEM_USE');
+  const words = [target.item, target.slot, component, source.item, source.slot, component];
+  return Buffer.from([
+    (136 + cipher.nextInt) & 255,
+    ...words.flatMap((word) => [word >> 8, word & 255]),
+  ]);
+}
+
 /** Encodes pressing a dialogue page's continue button. */
 export function encodeContinue(cipher: OpcodeCipher, component: number): Uint8Array {
   if (!valid16(component)) throw new Error('INVALID_DIALOGUE_BUTTON');

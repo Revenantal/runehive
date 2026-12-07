@@ -18,6 +18,8 @@ export type InterfaceComponent = Readonly<{
   scrollable: boolean;
   conditional: boolean;
   text: string | null;
+  /** Menu action text displayed by the ordinary client for this button. */
+  buttonText?: string | null;
   children: readonly number[];
   childPositions: readonly Readonly<{ x: number; y: number }>[];
 }>;
@@ -122,7 +124,12 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
       skipString();
       take(2);
     }
-    if ([1, 4, 5, 6].includes(buttonType)) skipString();
+    let buttonText: string | null = null;
+    if ([1, 4, 5, 6].includes(buttonType)) {
+      buttonText = string();
+      if (buttonText.length === 0)
+        buttonText = buttonType === 1 ? 'Ok' : buttonType === 6 ? 'Continue' : 'Select';
+    }
     components.set(id, {
       id,
       type,
@@ -134,6 +141,7 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
       scrollable,
       conditional: comparators > 0 || scripts > 0,
       text,
+      buttonText,
       children,
       childPositions,
     });
