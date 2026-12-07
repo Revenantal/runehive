@@ -92,3 +92,10 @@ test('public chat reading and saying pass through, and a say is published as an 
   );
   assert.equal(monitorPlayer({}, () => {}).say, undefined);
 });
+
+test('local animation observations remain available through the monitored facade', () => {
+  const snapshot = { status: 'known', instruction: { sequence: 1, animation: 42, delay: 0 } };
+  const observed = monitorPlayer({ localAnimation: () => snapshot }, () => {});
+  assert.equal(observed.localAnimation(), snapshot);
+  assert.equal(monitorPlayer({}, () => {}).localAnimation, undefined);
+});
