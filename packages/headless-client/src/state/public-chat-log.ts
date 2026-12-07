@@ -25,6 +25,11 @@ export type LocalAnimationView = Readonly<{
   instruction: Readonly<{ sequence: number; animation: number | null; delay: number }> | null;
 }>;
 
+/** Conservative idle observation from the latest complete local-player update. */
+export type IdleView =
+  | Readonly<{ status: 'known'; idle: false; evidence: 'movement-step' }>
+  | Readonly<{ status: 'unknown' | 'stale' }>;
+
 /** Keeps the latest 100 public chat lines the client would display. */
 export class PublicChatLog {
   private readonly tracker = new PublicChatTracker();
@@ -62,6 +67,14 @@ export class PublicChatLog {
   /** Marks the log as no longer current after disconnect or protocol failure. */
   invalidate(): void {
     this.stale = true;
+  }
+
+  /** Reports observed movement; no movement or animation instruction proves idle. */
+  isIdle(): IdleView {
+    if (this.stale) return { status: 'stale' };
+    return this.seen && this.tracker.localMoved
+      ? { status: 'known', idle: false, evidence: 'movement-step' }
+      : { status: 'unknown' };
   }
 
   /** Returns the last explicit animation instruction; absence is not evidence of idleness. */

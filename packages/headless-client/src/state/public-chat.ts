@@ -76,6 +76,12 @@ export class PublicChatTracker {
     delay: number;
   }> | null = null;
   private animationSequence = 0;
+  private movedInLastUpdate = false;
+
+  /** Whether the last complete player update explicitly contained a local walk or run step. */
+  get localMoved(): boolean {
+    return !this.broken && this.movedInLastUpdate;
+  }
 
   /** The latest explicit local animation instruction, not the client's current animation state. */
   get localAnimation(): Readonly<{
@@ -98,9 +104,11 @@ export class PublicChatTracker {
       const bits = new Bits(payload, 'TRUNCATED_PLAYER_INFO');
       const updates: (number | null)[] = [];
       const next: number[] = [];
+      let localMoved = false;
       const movement = (id: number | null, local: boolean): boolean => {
         if (bits.read(1) === 0) return true;
         const operation = bits.read(2);
+        if (local && (operation === 1 || operation === 2)) localMoved = true;
         if (operation === 3 && !local) return false;
         if (operation === 0) updates.push(id);
         else {
@@ -184,6 +192,7 @@ export class PublicChatTracker {
       }
       if (offset !== payload.length) throw new Error('TRAILING_PLAYER_INFO');
       this.visible = next;
+      this.movedInLastUpdate = localMoved;
       if (animation) this.animationUpdate = { sequence: ++this.animationSequence, ...animation };
       for (const [id, name] of learned) this.names.set(id, name);
       return messages;

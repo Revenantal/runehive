@@ -30,7 +30,7 @@ import type { GroundItemsView } from './state/ground-items.ts';
 import type { NpcsView } from './state/npcs.ts';
 import type { ContainerView, MessagesView, SkillsView } from './state/evidence.ts';
 import { packWord } from './protocol/word-pack.ts';
-import type { LocalAnimationView, PublicChatView } from './state/public-chat-log.ts';
+import type { IdleView, LocalAnimationView, PublicChatView } from './state/public-chat-log.ts';
 import type {
   InteractionOutcome,
   InteractionTarget,
@@ -95,6 +95,8 @@ export type PlayerView = Readonly<{
   messages: (after?: number) => MessagesView;
   /** Public chat other players (and this character) said, as the graphical client would show it. Untrusted text. */
   publicChat: (after?: number) => PublicChatView;
+  /** Conservative activity evidence; unknown does not mean the character is idle. */
+  isIdle: () => IdleView;
   /** The last explicit local animation instruction, not a current activity or idle state. */
   localAnimation: () => LocalAnimationView;
   /** The NPCs the server last reported in view, each with its server type id and tile. */
@@ -204,6 +206,7 @@ export type {
   SkillsView,
 } from './state/evidence.ts';
 export type {
+  IdleView,
   LocalAnimationView,
   ObservedPublicChat,
   PublicChatView,
@@ -323,6 +326,7 @@ export async function openHostSession(
         internal.evidence.messages(
           typeof after === 'number' && Number.isSafeInteger(after) && after > 0 ? after : 0,
         ),
+      isIdle: () => internal.isIdle(),
       localAnimation: () => internal.localAnimation(),
       publicChat: (after?: number) =>
         internal.publicChat(

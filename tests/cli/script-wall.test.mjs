@@ -14,6 +14,7 @@ const skip = supported.ok ? false : `sealed wall unavailable: ${supported.reason
 function fakePlayer(log = []) {
   return {
     position: () => ({ status: 'known', tile: { x: 3200, z: 3200, level: 0 } }),
+    isIdle: () => ({ status: 'known', idle: false, evidence: 'movement-step' }),
     messages: () => ({ status: 'known', messages: [{ seq: 1, text: 'a' }], missed: false }),
     publicChat: () => ({ status: 'known', messages: [], missed: false }),
     walkTo: async (tile, signal) => {
@@ -45,6 +46,7 @@ test('a script uses cached views and typed actions through the wall', { skip }, 
       const first = await player.walkTo({ x: tile.x, z: tile.z + 2, level: 0 });
       if (first.status !== 'completed' || player.messages(0).messages.length !== 1) throw new Error('bad');
       if (player.messages(1).messages.length !== 0) throw new Error('after');
+      if (player.isIdle().idle !== false || player.isIdle().evidence !== 'movement-step') throw new Error('idle');
       player.position().tile.x = 1; // a copy: changing it must not matter
       if (player.position().tile.x !== 3200) throw new Error('shared');
     }`,

@@ -109,4 +109,5 @@ Run from the repository root so `.runehive/` is Git-ignored. Logs are local diag
 - [59 · Greedy Looter approach observation](59-looter-approach-observation.md) — observed two-door navigation and a Pot pickup
 - [60 · Ladder navigation, live](60-ladder-navigation-live.md) — one observed ascent and descent, with a partial first journey
 - [61 · Rebuild and invalidation probes](61-rebuild-and-invalidation-probes.md) — interrupted walks and one observed travel-time rebuild
-- [62 · Logs and fletching probe](62-logs-and-fletching-probe.md) — initial tool and tree observations; fletching remains unverified
+- [62 · Logs and fletching probe](62-logs-and-fletching-probe.md) — debug-assisted gathering, fletching and level-up observations
+- [63 · Conservative idle observation](63-idle-observation.md) — live movement evidence; no server-idle claim

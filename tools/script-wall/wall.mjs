@@ -14,6 +14,7 @@ const viewNames = [
   'position',
   'inventory',
   'skills',
+  'isIdle',
   'localAnimation',
   'npcs',
   'groundItems',

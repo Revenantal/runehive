@@ -53,6 +53,7 @@ export function monitorPlayer(player, notify) {
     skills: () => player.skills(),
     messages: (after) => player.messages(after),
     publicChat: (after) => player.publicChat(after),
+    ...(player.isIdle && { isIdle: () => player.isIdle() }),
     ...(player.localAnimation && { localAnimation: () => player.localAnimation() }),
     npcs: () => player.npcs(),
     groundItems: () => player.groundItems(),

@@ -99,3 +99,10 @@ test('local animation observations remain available through the monitored facade
   assert.equal(observed.localAnimation(), snapshot);
   assert.equal(monitorPlayer({}, () => {}).localAnimation, undefined);
 });
+
+test('idle observations remain available through the monitored facade', () => {
+  const snapshot = { status: 'known', idle: false, evidence: 'movement-step' };
+  const observed = monitorPlayer({ isIdle: () => snapshot }, () => {});
+  assert.equal(observed.isIdle(), snapshot);
+  assert.equal(monitorPlayer({}, () => {}).isIdle, undefined);
+});

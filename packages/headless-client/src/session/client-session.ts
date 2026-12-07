@@ -19,7 +19,7 @@ import { loginSession } from './login-session.ts';
 import type { LoginResult, LoginTransport, SessionLoginInputs } from './login-session.ts';
 import { packWord } from '../protocol/word-pack.ts';
 import { SessionObservations } from './observations.ts';
-import type { LocalAnimationView, PublicChatView } from '../state/public-chat-log.ts';
+import type { IdleView, LocalAnimationView, PublicChatView } from '../state/public-chat-log.ts';
 import type { PositionObservation, Tile } from '../state/position.ts';
 
 /** Host-owned transport that can hand off login bytes to ordered session observation. */
@@ -127,6 +127,11 @@ export class ClientSession {
   /** Returns recent public chat the graphical client would show, with freshness. */
   publicChat(after: number): PublicChatView {
     return this.observations.publicChat.view(after);
+  }
+
+  /** Reports activity only when the latest player update explicitly shows movement. */
+  isIdle(): IdleView {
+    return this.observations.publicChat.isIdle();
   }
 
   /** Returns the last received local animation instruction, not current idle status. */

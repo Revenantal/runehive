@@ -177,6 +177,7 @@ test('records only complete local animation instructions without inferring idlen
   assert.equal(log.animation().instruction.animation, 0x1234, 'silence does not establish idle');
   log.apply(Buffer.concat([local, Buffer.from([2, 0xff, 0xff, 0])]));
   assert.deepEqual(log.animation().instruction, { sequence: 2, animation: null, delay: 0 });
+  assert.deepEqual(log.isIdle(), { status: 'unknown' });
   log.apply(Buffer.concat([local, Buffer.from([2, 0, 1])]));
   assert.deepEqual(log.animation(), {
     status: 'stale',
@@ -207,4 +208,63 @@ test('remote animation masks do not become local observations', async () => {
   ]);
   log.apply(Buffer.concat([remote, Buffer.from([2, 0, 9, 0])]));
   assert.deepEqual(log.animation(), { status: 'unknown', instruction: null });
+});
+
+test('idle observation reports only an explicitly observed local movement step', async () => {
+  const { PublicChatLog } = await import('../src/state/public-chat-log.ts');
+  const log = new PublicChatLog();
+  assert.deepEqual(log.isIdle(), { status: 'unknown' });
+  const move = bits([
+    [1, 1],
+    [1, 2],
+    [4, 3],
+    [0, 1],
+    [0, 8],
+    [2047, 11],
+  ]);
+  log.apply(move);
+  assert.deepEqual(log.isIdle(), { status: 'known', idle: false, evidence: 'movement-step' });
+  const noMove = bits([
+    [0, 1],
+    [0, 8],
+    [2047, 11],
+  ]);
+  log.apply(noMove);
+  assert.deepEqual(log.isIdle(), { status: 'unknown' }, 'silence never proves idle');
+  log.apply(move);
+  log.apply(Uint8Array.of(0xff));
+  assert.deepEqual(
+    log.isIdle(),
+    { status: 'stale' },
+    'malformed data cannot preserve a current claim',
+  );
+});
+
+test('a remote movement update does not imply the local character moved', async () => {
+  const { PublicChatLog } = await import('../src/state/public-chat-log.ts');
+  const log = new PublicChatLog();
+  log.apply(
+    bits([
+      [0, 1],
+      [0, 8],
+      [42, 11],
+      [0, 5],
+      [0, 5],
+      [0, 1],
+      [0, 1],
+      [2047, 11],
+    ]),
+  );
+  log.apply(
+    bits([
+      [0, 1],
+      [1, 8],
+      [1, 1],
+      [1, 2],
+      [4, 3],
+      [0, 1],
+      [2047, 11],
+    ]),
+  );
+  assert.deepEqual(log.isIdle(), { status: 'unknown' });
 });
