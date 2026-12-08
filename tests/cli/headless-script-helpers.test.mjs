@@ -28,6 +28,53 @@ test('inventory helpers distinguish unknown or unnamed items from an observed ab
   }
 });
 
+test('inventory names match exactly by default and search only when requested', () => {
+  const backpack = {
+    status: 'known',
+    slots: [
+      { slot: 0, item: 1, count: 3, name: 'Arrow shaft' },
+      { slot: 1, item: 2, count: 5, name: 'Bronze arrow' },
+    ],
+  };
+  const h = withScriptHelpers(
+    fixture({ inventory: () => ({ backpack }) }),
+    new AbortController().signal,
+  ).helpers;
+  assert.equal(h.inventory.count('arrow'), 0);
+  assert.equal(h.inventory.count('arrow shaft'), 3);
+  assert.equal(h.inventory.count('arrow', { contains: true }), 8);
+  assert.equal(h.inventory.find('bronze', { contains: true }).item, 2);
+});
+
+test('dialogue substring search remains explicit and rejects ambiguous choices', async () => {
+  let calls = 0;
+  const player = fixture({
+    dialogue: () => ({
+      status: 'known',
+      page: {
+        page: 1,
+        choices: [
+          { number: 1, text: '15 Arrow shafts' },
+          { number: 2, text: '30 Arrow shafts' },
+        ],
+      },
+    }),
+    chooseDialogue: async () => {
+      calls++;
+      return { status: 'completed' };
+    },
+  });
+  const h = withScriptHelpers(player, new AbortController().signal).helpers;
+  assert.match((await h.run(() => h.dialogue.select('Arrow shafts'))).message, /unavailable/);
+  assert.match(
+    (await h.run(() => h.dialogue.select('Arrow shafts', { contains: true }))).message,
+    /ambiguous/,
+  );
+  assert.equal(calls, 0);
+  await h.dialogue.select('15 arrow shafts');
+  assert.equal(calls, 1);
+});
+
 test('dialogue helper rejects ambiguous choices without issuing an action', async () => {
   let calls = 0;
   const player = fixture({
@@ -48,6 +95,27 @@ test('dialogue helper rejects ambiguous choices without issuing an action', asyn
   const h = withScriptHelpers(player, new AbortController().signal).helpers;
   assert.match((await h.run(() => h.dialogue.select('Make one'))).message, /ambiguous/);
   assert.equal(calls, 0);
+});
+
+test('shared interruption checks use the current page, not old message history', async () => {
+  let continuePage = false;
+  let continued = 0;
+  const player = fixture({
+    messages: () => {
+      throw new Error('message history is not needed');
+    },
+    dialogue: () => ({ status: 'known', page: continuePage ? { canContinue: true } : null }),
+    continueDialogue: async () => {
+      continued++;
+    },
+  });
+  const h = withScriptHelpers(player, new AbortController().signal).helpers;
+  await h.wait.until(() => true);
+  continuePage = true;
+  assert.match((await h.run(() => h.wait.until(() => true))).message, /interruption needs review/);
+  continuePage = false;
+  await h.wait.until(() => true);
+  assert.equal(continued, 0);
 });
 
 test('a sent but uncertain location action is never automatically retried', async () => {

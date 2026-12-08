@@ -106,7 +106,7 @@ test('waits for delayed log evidence after a tree changes before acting again', 
   assert.equal(treeCalls, 1);
 });
 
-test('acknowledges a level-up and waits for delayed fletching evidence without replay', async () => {
+test('stops for a possible interruption without dismissing or replaying the choice', async () => {
   let levelUp = false;
   let continued = false;
   let made = false;
@@ -144,8 +144,9 @@ test('acknowledges a level-up and waits for delayed fletching evidence without r
     },
   };
   const result = await run(player, new AbortController().signal);
-  assert.equal(result.status, 'success');
-  assert.equal(continued, true);
+  assert.equal(result.status, 'warning');
+  assert.match(result.message, /interruption needs review/);
+  assert.equal(continued, false);
   assert.equal(choices, 1);
 });
 

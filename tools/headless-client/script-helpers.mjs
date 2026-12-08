@@ -6,12 +6,23 @@ export function withScriptHelpers(player, signal) {
   const stop = (message) => {
     throw new ScriptHalt(message);
   };
-  const matches = (pattern, text) => {
+  const matches = (pattern, text, options = {}) => {
     if (typeof text !== 'string') return false;
-    if (typeof pattern === 'string') return text.toLowerCase() === pattern.toLowerCase();
-    if (!(pattern instanceof RegExp)) throw new ScriptHalt('Invalid name filter.');
+    if (typeof pattern === 'string') {
+      const expected = pattern.toLowerCase();
+      const actual = text.toLowerCase();
+      return options.contains === true ? actual.includes(expected) : actual === expected;
+    }
+    if (!(pattern instanceof RegExp) || options.contains === true)
+      throw new ScriptHalt('Invalid name filter.');
     pattern.lastIndex = 0;
     return pattern.test(text);
+  };
+  const checkInterruption = () => {
+    if (typeof player.dialogue !== 'function') return;
+    const view = player.dialogue();
+    if (view.status === 'known' && view.page?.canContinue)
+      stop('Possible interruption needs review; no dialogue was dismissed.');
   };
   const pause = () =>
     new Promise((resolve) => {
@@ -36,22 +47,23 @@ export function withScriptHelpers(player, signal) {
         stop('Backpack item names unavailable.');
       return view.slots;
     },
-    find(name) {
-      return inventory.items().find((item) => matches(name, item.name)) ?? null;
+    find(name, options) {
+      return inventory.items().find((item) => matches(name, item.name, options)) ?? null;
     },
-    require(name, label = 'Required item') {
-      return inventory.find(name) ?? stop(`${label} is required in the backpack.`);
+    require(name, label = 'Required item', options) {
+      return inventory.find(name, options) ?? stop(`${label} is required in the backpack.`);
     },
-    count(name) {
+    count(name, options) {
       return inventory
         .items()
-        .filter((item) => matches(name, item.name))
+        .filter((item) => matches(name, item.name, options))
         .reduce((sum, item) => sum + item.count, 0);
     },
     full() {
       return inventory.items().length >= 28;
     },
     async useOn(source, target, label = 'Item-on-item') {
+      checkInterruption();
       if (typeof player.useInventoryOnInventory !== 'function')
         stop('Item-on-item action is unavailable in this script host.');
       return check(
@@ -65,38 +77,22 @@ export function withScriptHelpers(player, signal) {
     },
   };
   const dialogue = {
-    continueAfterMessage(pattern, label = 'Dialogue continuation') {
-      let cursor = 0;
-      let pending = false;
-      return async () => {
-        const messages = player.messages(cursor);
-        if (messages.status !== 'known' || messages.missed)
-          stop('Game message observation unavailable.');
-        for (const message of messages.messages) {
-          cursor = message.seq;
-          if (matches(pattern, message.text)) pending = true;
-        }
-        const view = player.dialogue();
-        if (pending && view.status === 'known' && view.page?.canContinue) {
-          check(await player.continueDialogue(signal), label);
-          pending = false;
-        }
-      };
-    },
-    async select(name) {
+    async select(name, options) {
+      checkInterruption();
       let view = player.dialogue();
       while (!signal.aborted && view.status === 'known' && view.page?.choices === 'incomplete') {
         await pause();
+        checkInterruption();
         view = player.dialogue();
       }
       if (signal.aborted) stop('Cancelled; no unobserved outcome was assumed.');
-      const options =
+      const choices =
         view.status === 'known' && Array.isArray(view.page?.choices)
-          ? view.page.choices.filter((choice) => matches(name, choice.text))
+          ? view.page.choices.filter((choice) => matches(name, choice.text, options))
           : [];
-      if (options.length !== 1 || !Number.isSafeInteger(view.page?.page))
+      if (choices.length !== 1 || !Number.isSafeInteger(view.page?.page))
         stop('Dialogue option unavailable or ambiguous.');
-      const choice = options[0];
+      const choice = choices[0];
       return check(
         await player.chooseDialogue(choice.number, signal, {
           page: view.page.page,
@@ -109,6 +105,7 @@ export function withScriptHelpers(player, signal) {
   const wait = {
     async until(predicate, onWait = async () => {}) {
       while (!signal.aborted) {
+        checkInterruption();
         if (predicate()) return;
         await onWait();
         await pause();
@@ -121,6 +118,7 @@ export function withScriptHelpers(player, signal) {
       const skipped = new Set();
       let previous = null;
       while (!signal.aborted) {
+        checkInterruption();
         const view = player.nearbyLocations();
         const position = player.position();
         if (position.status === 'stale' || view.status === 'stale')

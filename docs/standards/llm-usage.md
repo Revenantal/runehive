@@ -26,6 +26,7 @@
 - Prompts: where they live, how they are versioned, and how untrusted text (human nudges, in-game chat, discoveries) is kept out of instructions.
 - Output: schema validation, retry limits, and how a failure shows up in the decision record (see [data boundaries](data-boundaries.md)).
 - Reproducibility: what a decision record stores so a choice can be explained or replayed.
+- Script authoring: when agent-generated scripts are designed, derive readability guidance from polished, verified gameplay examples. Prefer understandable ordinary names and clear logical grouping; use automated formatting and lint rules where they help, but do not mistake mechanical formatting for readable code. Decide the exact agent instructions and examples at that milestone, after the script API has matured.
 - Testing: a model interface with a fake for unit tests and recorded fixtures, so `npm test` needs no credentials.
 
 Record each choice in [decisions](../decisions/README.md) as it is made, then replace this page with the rules.
