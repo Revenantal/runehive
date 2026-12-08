@@ -15,7 +15,7 @@
 
 ## Script-facing capabilities
 
-These methods are called on the `player` object supplied to trusted scripts; they are not HTTP endpoints or visual interfaces. Availability depends on the host's grants. See the linked contracts for freshness, side effects and uncertainty. Optional [readable script helpers](script-helpers.md) wrap these primitives without replacing them.
+These methods are called on the `player` object supplied to trusted scripts; they are not HTTP endpoints or visual interfaces. Availability depends on the host's grants. See the linked contracts for freshness, side effects and uncertainty. Optional [readable script helpers](script-helpers.md) wrap these primitives without replacing them. Use [script validation and formatting](script-validation.md) to check script source without executing it.
 
 - [`session.player.position()`](position.md) — read the most recent supported position observation.
 - [`session.player.isIdle()`](is-idle.md) — conservative activity evidence; stationary state remains unknown.
