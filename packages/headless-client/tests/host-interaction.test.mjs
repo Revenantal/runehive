@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
 import { test } from 'node:test';
 import { HostInteraction } from '../src/session/host-interaction.ts';
 import { GameEvidence } from '../src/state/evidence.ts';
@@ -118,6 +119,19 @@ test('a deadline without evidence is unknown and blocks the next action', async 
   const second = await interaction.interact(tree, 1, AbortSignal.timeout(100));
   assert.deepEqual([second.reason, second.requestSent], ['action-unresolved', false]);
   assert.equal(sends.length, 1);
+});
+
+test('long-running interaction polling removes completed abort listeners', async () => {
+  const { interaction } = fixture();
+  const [tree] = interaction.nearby().locations;
+  const controller = new AbortController();
+  const pending = interaction.interact(tree, 1, controller.signal, { until: 'location-changed' });
+  await new Promise((resolve) => setTimeout(resolve, 800));
+  assert.ok(getEventListeners(controller.signal, 'abort').length <= 1);
+  controller.abort();
+  const outcome = await pending;
+  assert.deepEqual([outcome.status, outcome.requestSent], ['unknown', true]);
+  assert.equal(getEventListeners(controller.signal, 'abort').length, 0);
 });
 
 test('unlisted locations and unavailable options are refused before sending', async () => {

@@ -51,6 +51,9 @@ export const defaultLimits = Object.freeze({
   /** Action requests allowed per rolling second, and in total. */
   callsPerSecond: 20,
   totalCalls: 5000,
+  /** All inbound protocol messages, including calls, cancellation and completion. */
+  messagesPerSecond: 80,
+  totalMessages: 12000,
   /** Largest message line accepted from the child. */
   messageBytes: 64 * 1024,
   /** Largest view update sent to the child; bigger views are withheld. */
@@ -216,7 +219,9 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
   const locationChangeActions = new Set();
   let preservePending = false;
   let calls = 0;
+  let messages = 0;
   const recent = [];
+  const recentMessages = [];
   let buffer = '';
   let last = '';
   const controller = new AbortController();
@@ -342,6 +347,12 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
         return finish('killed', 'INVALID_MESSAGE');
       }
       if (!accepting) return;
+      const now = Date.now();
+      while (recentMessages.length && recentMessages[0] < now - 1000) recentMessages.shift();
+      recentMessages.push(now);
+      messages++;
+      if (recentMessages.length > config.messagesPerSecond || messages > config.totalMessages)
+        return finish('killed', 'MESSAGE_QUOTA_EXCEEDED');
       if (message?.t === 'call') {
         const action = act(message);
         activeActions.add(action);

@@ -501,6 +501,38 @@ test('sealed child cannot smuggle forged optional action arguments', { skip }, a
   }
 });
 
+test(
+  'sealed cancellation messages are subject to a separate protocol quota',
+  { skip },
+  async (t) => {
+    const file = await script(
+      t,
+      `export async function run() {
+      const call = JSON.stringify({t:'call',id:1,method:'walkTo',args:[{x:1,z:1,level:0}]});
+      const cancel = JSON.stringify({t:'cancel',id:1});
+      process.stdout.write(call + '\\n' + (cancel + '\\n').repeat(30));
+      await new Promise(() => {});
+    }`,
+    );
+    const player = {
+      ...fakePlayer(),
+      walkTo: async (_tile, signal) => {
+        if (!signal.aborted)
+          await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+        return { status: 'unknown' };
+      },
+    };
+    assert.deepEqual(
+      await runSealedScript({
+        scriptPath: file,
+        player,
+        limits: { messagesPerSecond: 10 },
+      }),
+      { status: 'killed', reason: 'MESSAGE_QUOTA_EXCEEDED' },
+    );
+  },
+);
+
 test('sealed child cannot issue an action after declaring completion', { skip }, async (t) => {
   const log = [];
   const file = await script(
