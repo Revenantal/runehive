@@ -10,7 +10,7 @@ const open = (id) => packet('IF_OPENCHAT', [id >> 8, id & 255]);
 const say = (id, value) =>
   packet('IF_SETTEXT', [id >> 8, id & 255, ...Buffer.from(`${value}\n`, 'latin1')]);
 
-function setup({ unresolved = false, npcs, inventory } = {}) {
+function setup({ unresolved = false, npcs, npcOptions = () => [1, 2], inventory } = {}) {
   const tracker = new InterfaceTracker();
   tracker.setComponents(
     decodeInterfaceComponents(
@@ -32,6 +32,7 @@ function setup({ unresolved = false, npcs, inventory } = {}) {
   const actions = new HostDialogue(
     {
       npcs: () => view,
+      npcOptions,
       inventory:
         inventory ?? (() => ({ status: 'known', slots: [{ slot: 4, item: 10, count: 1 }] })),
       inventoryOptions: (item) => (item === 10 ? [1] : null),
@@ -158,6 +159,54 @@ test('refuses without sending when the NPC, option or state is not usable', asyn
     'npcs-unavailable',
   );
   assert.deepEqual(sent, []);
+});
+
+test('NPC options must be offered by known client definitions', async () => {
+  const missing = setup({ npcOptions: () => null });
+  assert.equal(
+    (await missing.actions.interactNpc({ index: 9, type: 5 }, 1, forever())).reason,
+    'npc-options-unavailable',
+  );
+  const unoffered = setup();
+  assert.equal(
+    (await unoffered.actions.interactNpc({ index: 9, type: 5 }, 3, forever())).reason,
+    'option-unavailable',
+  );
+  assert.equal(
+    (await unoffered.actions.interactNpc({ index: 9, type: 5 }, 1, forever(), { until: 'wrong' }))
+      .reason,
+    'policy-unavailable',
+  );
+  assert.deepEqual([...missing.sent, ...unoffered.sent], []);
+});
+
+test('an offered NPC option can wait for an observed main-interface change', async () => {
+  const { tracker, actions, sent, whenSent } = setup();
+  whenSent(() => {
+    tracker.apply(open(100));
+    setTimeout(() => tracker.apply(packet('IF_OPENMAIN', [0, 200])), 30);
+  });
+  const outcome = await actions.interactNpc({ index: 9, type: 5 }, 2, forever(), {
+    until: 'main-interface-changed',
+  });
+  assert.equal(outcome.status, 'completed');
+  assert.equal(outcome.reason, 'main-interface-changed');
+  assert.equal(sent.length, 1);
+  assert.equal(tracker.mainInterface().main.id, 200);
+});
+
+test('an uncertain NPC action retains the action barrier', async () => {
+  const { actions, sent } = setup();
+  const outcome = await actions.interactNpc({ index: 9, type: 5 }, 2, soon(), {
+    until: 'main-interface-changed',
+  });
+  assert.deepEqual([outcome.status, outcome.requestSent], ['unknown', true]);
+  assert.equal(actions.mainActionUnresolved, true);
+  assert.equal(
+    (await actions.interactNpc({ index: 9, type: 5 }, 1, forever())).reason,
+    'action-unresolved',
+  );
+  assert.equal(sent.length, 1);
 });
 
 test('stays unknown, never completed, when no dialogue opens before the deadline', async () => {

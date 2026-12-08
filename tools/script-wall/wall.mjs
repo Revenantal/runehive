@@ -278,7 +278,7 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
       !Array.isArray(args) ||
       (args.length !== actionArities[method] &&
         !(
-          ['interact', 'chooseDialogue'].includes(method) &&
+          ['interact', 'interactNpc', 'chooseDialogue'].includes(method) &&
           args.length === actionArities[method] + 1
         ))
     )
@@ -291,6 +291,8 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
       if (
         (method === 'interact' &&
           (keys.join(',') !== 'until' || trailing.until !== 'location-changed')) ||
+        (method === 'interactNpc' &&
+          (keys.join(',') !== 'until' || trailing.until !== 'main-interface-changed')) ||
         (method === 'chooseDialogue' &&
           (keys.join(',') !== 'page,text' ||
             !Number.isSafeInteger(trailing.page) ||

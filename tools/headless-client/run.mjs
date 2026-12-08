@@ -181,6 +181,8 @@ export async function runFormalClient({
                     source: assetSource,
                     inventoryOptions: (item) =>
                       labels.inventoryOptions(item)?.map((option) => option.number) ?? null,
+                    npcOptions: (type) =>
+                      labels.npc(type)?.options.map((option) => option.number) ?? null,
                   },
                 }
               : undefined,

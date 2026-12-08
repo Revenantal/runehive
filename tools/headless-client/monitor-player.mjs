@@ -109,9 +109,9 @@ export function monitorPlayer(player, notify) {
       },
     }),
     ...(player.interactNpc && {
-      interactNpc: (target, option, signal) =>
+      interactNpc: (target, option, signal, policy) =>
         observeDialogueAction(notify, 'npc-option', { option, npc: target?.index }, () =>
-          player.interactNpc(target, option, signal),
+          player.interactNpc(target, option, signal, policy),
         ),
       continueDialogue: (signal) =>
         observeDialogueAction(notify, 'dialogue-continue', {}, () =>

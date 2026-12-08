@@ -100,6 +100,23 @@ test('local animation observations remain available through the monitored facade
   assert.equal(monitorPlayer({}, () => {}).localAnimation, undefined);
 });
 
+test('monitor forwards an NPC interface-change observation policy', async () => {
+  let received;
+  const observed = monitorPlayer(
+    {
+      interactNpc: async (...args) => {
+        received = args;
+        return { status: 'completed', requestSent: true };
+      },
+    },
+    () => {},
+  );
+  const signal = new AbortController().signal;
+  const policy = { until: 'main-interface-changed' };
+  await observed.interactNpc({ index: 1, type: 2 }, 3, signal, policy);
+  assert.deepEqual(received, [{ index: 1, type: 2 }, 3, signal, policy]);
+});
+
 test('idle observations remain available through the monitored facade', () => {
   const snapshot = { status: 'known', idle: false, evidence: 'movement-step' };
   const observed = monitorPlayer({ isIdle: () => snapshot }, () => {});

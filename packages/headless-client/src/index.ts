@@ -62,6 +62,8 @@ export type HostSessionOptions = Readonly<{
     source: ClientAssetSource;
     /** Host-only option resolver for a currently observed backpack item. */
     inventoryOptions?: (item: number) => readonly number[] | null;
+    /** Host-only option resolver for a currently observed NPC type. */
+    npcOptions?: (type: number) => readonly number[] | null;
   }>;
 }>;
 export type {
@@ -109,11 +111,12 @@ export type PlayerView = Readonly<{
   mainInterface: () => MainInterfaceView;
   /** The open dialogue page: speaker, lines, whether it can continue, and any options. */
   dialogue: () => DialogueView;
-  /** Sends one numbered option for an NPC in view; completes when a dialogue page opens. */
+  /** Sends an offered NPC option and waits for the requested supported observation. */
   interactNpc?: (
     target: NpcTarget,
     option: number,
     signal: AbortSignal,
+    policy?: Readonly<{ until: 'main-interface-changed' }>,
   ) => Promise<DialogueOutcome>;
   /** Presses the open page's continue button; completes when the page changes. */
   continueDialogue?: (signal: AbortSignal) => Promise<DialogueOutcome>;
@@ -268,6 +271,7 @@ export async function openHostSession(
             npcs: () => internal.npcs(),
             inventory: () => internal.evidence.container(BACKPACK_COMPONENT),
             inventoryOptions: (item) => options.dialogue?.inventoryOptions?.(item) ?? null,
+            npcOptions: (type) => options.dialogue?.npcOptions?.(type) ?? null,
             hasUnresolvedMovement: () =>
               internal.hasUnresolvedMovement() || Boolean(interaction?.unresolved),
             send: (build, deadline) => internal.sendIntent(build, deadline),
@@ -305,8 +309,12 @@ export async function openHostSession(
       dialogue: () => internal.interfaceState.dialogue(),
       ...(dialogue
         ? {
-            interactNpc: (target: NpcTarget, option: number, deadline: AbortSignal) =>
-              dialogue.interactNpc(target, option, deadline),
+            interactNpc: (
+              target: NpcTarget,
+              option: number,
+              deadline: AbortSignal,
+              policy?: Readonly<{ until: 'main-interface-changed' }>,
+            ) => dialogue.interactNpc(target, option, deadline, policy),
             continueDialogue: (deadline: AbortSignal) => dialogue.continueDialogue(deadline),
             chooseDialogue: (
               number: number,

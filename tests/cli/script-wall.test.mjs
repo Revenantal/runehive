@@ -288,6 +288,36 @@ test('sealed action results follow an immediate refreshed observation', { skip }
   );
 });
 
+test('sealed NPC actions preserve a validated interface-change criterion', { skip }, async (t) => {
+  const file = await script(
+    t,
+    `export async function run(player, signal) {
+    const result = await player.interactNpc({index: 9, type: 5}, 2, signal, {until: 'main-interface-changed'});
+    if (result.reason !== 'main-interface-changed') throw new Error('outcome');
+  }`,
+  );
+  const calls = [];
+  const player = {
+    ...fakePlayer(),
+    interactNpc: async (target, option, signal, policy) => {
+      assert.ok(signal instanceof AbortSignal);
+      calls.push({ target, option, policy });
+      return { status: 'completed', reason: 'main-interface-changed' };
+    },
+  };
+  assert.deepEqual(await runSealedScript({ scriptPath: file, player }), {
+    status: 'finished',
+    reason: 'completed',
+  });
+  assert.deepEqual(calls, [
+    {
+      target: { index: 9, type: 5 },
+      option: 2,
+      policy: { until: 'main-interface-changed' },
+    },
+  ]);
+});
+
 test('sealed item-on-item requests receive the host-owned signal', { skip }, async (t) => {
   const file = await script(
     t,

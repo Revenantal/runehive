@@ -47,6 +47,7 @@ export type MainButtonOutcome = Readonly<{
 /** Session pieces the actions need; none expose credentials or lifecycle control. */
 export type DialogueSession = Readonly<{
   npcs(): NpcsView;
+  npcOptions?(type: number): readonly number[] | null;
   inventory?(): ContainerView;
   inventoryOptions?(item: number): readonly number[] | null;
   hasUnresolvedMovement(): boolean;
@@ -84,11 +85,12 @@ export class HostDialogue {
     return this.tracker.dialogue();
   }
 
-  /** Sends one numbered option for an NPC in view and waits for a dialogue page to open. */
+  /** Sends an offered NPC option and waits for the caller's supported observation criterion. */
   async interactNpc(
     target: NpcTarget,
     option: number,
     signal: AbortSignal,
+    policy?: Readonly<{ until: 'main-interface-changed' }>,
   ): Promise<DialogueOutcome> {
     const refusal = this.refuse(signal);
     if (refusal) return refusal;
@@ -100,16 +102,49 @@ export class HostDialogue {
       (npc) => target !== null && npc.index === target.index && npc.type === target.type,
     );
     if (!present) return this.unsent('npc-unavailable');
+    let options: readonly number[] | null;
+    try {
+      options = this.session.npcOptions?.(target.type) ?? null;
+    } catch {
+      options = null;
+    }
+    if (!Array.isArray(options)) return this.unsent('npc-options-unavailable');
+    if (!options.includes(option)) return this.unsent('option-unavailable');
+    if (
+      policy !== undefined &&
+      (!policy ||
+        typeof policy !== 'object' ||
+        Object.keys(policy).join(',') !== 'until' ||
+        policy.until !== 'main-interface-changed')
+    )
+      return this.unsent('policy-unavailable');
     const before = this.tracker.dialogue().page?.page ?? 0;
-    return this.run(
+    const main = this.tracker.mainInterface();
+    if (policy && main.status !== 'known') return this.unsent('main-unavailable');
+    this.mainUnresolved = true;
+    const outcome = await this.run(
       (cipher) => encodeNpcOption(cipher, target.index, option),
       signal,
       () => {
+        if (policy) {
+          const current = this.tracker.mainInterface();
+          if (
+            current.status === 'known' &&
+            current.main &&
+            (!main.main ||
+              current.main.id !== main.main.id ||
+              current.main.revision !== main.main.revision)
+          )
+            return 'main-interface-changed';
+          return null;
+        }
         const page = this.tracker.dialogue().page;
         return page && page.page !== before ? 'dialogue-opened' : null;
       },
       () => undefined,
     );
+    if (outcome.status === 'completed') this.mainUnresolved = false;
+    return outcome;
   }
 
   /** Presses the open page's single continue button once and waits for the page to change. */
