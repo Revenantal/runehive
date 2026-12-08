@@ -25,6 +25,8 @@ import type {
   MainButtonTarget,
   NpcTarget,
   RunModeOutcome,
+  ContainerTarget,
+  ContainersView,
 } from './session/host-dialogue.ts';
 import type { DialogueView, InterfacesView, MainInterfaceView } from './state/interfaces.ts';
 import type { GroundItemsView } from './state/ground-items.ts';
@@ -140,6 +142,12 @@ export type PlayerView = Readonly<{
   ) => Promise<DialogueOutcome>;
   /** Requests the persistent walk or run setting; refused unless the server's controls tab and state are observed. */
   setRunMode?: (mode: 'walk' | 'run', signal: AbortSignal) => Promise<RunModeOutcome>;
+  /** Item grids in the open main interface, with only clickable occupied slots. */
+  containers?: () => ContainersView;
+  /** Scrolls the layer around an observed grid locally, as the client's scrollbar would. */
+  scrollContainer?: (component: number, offset: number) => number | null;
+  /** Requests a numbered option on an observed, clickable grid slot. */
+  interactContainer?: (target: ContainerTarget, signal: AbortSignal) => Promise<MainButtonOutcome>;
   /** Presses one observed main-interface button against an exact snapshot. */
   pressMainButton?: (target: MainButtonTarget, signal: AbortSignal) => Promise<MainButtonOutcome>;
   /** Requests an observed backpack item's validated menu option. */
@@ -200,6 +208,10 @@ export type {
   MainButtonTarget,
   NpcTarget,
   RunModeOutcome,
+  ContainerTarget,
+  ContainersView,
+  ContainerSlot,
+  ObservedContainer,
 } from './session/host-dialogue.ts';
 export type {
   DialogueChoice,
@@ -288,6 +300,7 @@ export async function openHostSession(
             inventoryOptions: (item) => options.dialogue?.inventoryOptions?.(item) ?? null,
             npcOptions: (type) => options.dialogue?.npcOptions?.(type) ?? null,
             runMode: () => internal.evidence.runMode(),
+            container: (component: number) => internal.evidence.container(component),
             runEnergy: () => internal.evidence.runEnergy(),
             controlsTabAssigned: () => internal.evidence.controlsTabAssigned(),
             hasUnresolvedMovement: () =>
@@ -345,6 +358,11 @@ export async function openHostSession(
               dialogue.pressMainButton(target, deadline),
             setRunMode: (mode: 'walk' | 'run', deadline: AbortSignal) =>
               dialogue.setRunMode(mode, deadline),
+            containers: () => dialogue.containers(),
+            scrollContainer: (component: number, offset: number) =>
+              dialogue.scrollContainer(component, offset),
+            interactContainer: (target: ContainerTarget, deadline: AbortSignal) =>
+              dialogue.interactContainer(target, deadline),
             interactInventory: (target: InventoryTarget, deadline: AbortSignal) =>
               dialogue.interactInventory(target, deadline),
             useInventoryOnInventory: (

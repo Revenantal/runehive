@@ -164,6 +164,9 @@ test('NPC and dialogue actions need the dialogue grant, and its definitions load
     'chooseDialogue',
     'pressMainButton',
     'setRunMode',
+    'containers',
+    'scrollContainer',
+    'interactContainer',
     'interactInventory',
   ])
     assert.equal(typeof granted.session.player[name], 'function');

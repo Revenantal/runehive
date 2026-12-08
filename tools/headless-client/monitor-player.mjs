@@ -128,6 +128,19 @@ export function monitorPlayer(player, notify) {
       setRunMode: (mode, signal) =>
         observeDialogueAction(notify, 'run-mode', { mode }, () => player.setRunMode(mode, signal)),
     }),
+    ...(player.containers && { containers: () => player.containers() }),
+    ...(player.scrollContainer && {
+      scrollContainer: (component, offset) => player.scrollContainer(component, offset),
+    }),
+    ...(player.interactContainer && {
+      interactContainer: (target, signal) =>
+        observeDialogueAction(
+          notify,
+          'container-option',
+          { component: target?.component, slot: target?.slot, option: target?.option },
+          () => player.interactContainer(target, signal),
+        ),
+    }),
     ...(player.pressMainButton && {
       pressMainButton: (target, signal) =>
         observeDialogueAction(notify, 'main-button', { component: target?.component }, () =>

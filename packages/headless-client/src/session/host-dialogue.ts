@@ -3,6 +3,7 @@ import {
   encodeContinue,
   encodeHeldOption,
   encodeHeldUse,
+  encodeInventoryButton,
   encodeNpcOption,
 } from '../protocol/intent.ts';
 import {
@@ -10,7 +11,7 @@ import {
   RUN_BUTTON_COMPONENT,
   WALK_BUTTON_COMPONENT,
 } from '../state/evidence.ts';
-import type { ContainerView, RunEnergyView, RunModeView } from '../state/evidence.ts';
+import type { ContainerView, Freshness, RunEnergyView, RunModeView } from '../state/evidence.ts';
 import type { OpcodeCipher } from '../protocol/packet-stream.ts';
 import type {
   DialoguePage,
@@ -56,8 +57,37 @@ export type RunModeOutcome = Readonly<{
   runMode: RunModeView;
 }>;
 
+/** One occupied, currently clickable slot of an item grid in the open main interface. */
+export type ContainerSlot = Readonly<{ slot: number; item: number; count: number }>;
+/** An item grid with the slots a player could click at the current local scroll positions. */
+export type ObservedContainer = Readonly<{
+  component: number;
+  /** The grid's slot count; slots outside `slots` may be empty, scrolled away or covered. */
+  total: number;
+  /** The grid's own numbered options, for example a bank's withdraw amounts. */
+  options: readonly Readonly<{ number: number; label: string }>[];
+  slots: readonly ContainerSlot[];
+  /** The enclosing scrollable layer's local offset and limit in pixels, or null if unscrolled. */
+  scroll: Readonly<{ offset: number; limit: number }> | null;
+}>;
+/** The open main interface's item grids; hidden slots are withheld, not reported as empty. */
+export type ContainersView = Readonly<{
+  status: Freshness;
+  interfaceId: number | null;
+  revision: number;
+  containers: readonly ObservedContainer[];
+}>;
+/** An observed grid slot and the numbered option to request on it. */
+export type ContainerTarget = Readonly<{
+  component: number;
+  slot: number;
+  item: number;
+  option: number;
+}>;
+
 /** Session pieces the actions need; none expose credentials or lifecycle control. */
 export type DialogueSession = Readonly<{
+  container?(component: number): ContainerView;
   runMode?(): RunModeView;
   runEnergy?(): RunEnergyView;
   controlsTabAssigned?(): boolean;
@@ -287,6 +317,107 @@ export class HostDialogue {
         if (!current.main) return 'main-closed';
         if (current.main.id !== main.id || JSON.stringify(current.main.components) !== before)
           return 'main-changed';
+        return null;
+      },
+      () => undefined,
+    );
+    if (result.status === 'completed') this.mainUnresolved = false;
+    return outcome(result.status, result.reason, result.requestSent);
+  }
+
+  /** Lists the item grids in the open main interface with only their clickable occupied slots. */
+  containers(): ContainersView {
+    const main = this.tracker.mainInterface();
+    if (main.status !== 'known' || !main.main)
+      return {
+        status: main.status,
+        interfaceId: null,
+        revision: this.tracker.revision,
+        containers: [],
+      };
+    const grids = this.tracker.visibleGrids();
+    const containers: ObservedContainer[] = [];
+    for (const grid of grids.values()) {
+      const view = this.session.container?.(grid.id);
+      const options = this.tracker.gridOptions(grid.id);
+      if (!view || view.status !== 'known' || !options) continue;
+      const visible = new Set(grid.slots);
+      containers.push({
+        component: grid.id,
+        total: grid.total,
+        options,
+        scroll: grid.scroller ? { offset: grid.scroller.offset, limit: grid.scroller.limit } : null,
+        slots: view.slots
+          .filter((entry) => visible.has(entry.slot))
+          .map(({ slot, item, count }) => ({ slot, item, count })),
+      });
+    }
+    return {
+      status: main.status,
+      interfaceId: main.main.id,
+      revision: this.tracker.revision,
+      containers,
+    };
+  }
+
+  /**
+   * Moves the local scroll of the layer around an observed grid, as the graphical client's
+   * scrollbar would; nothing is sent. Returns the clamped offset, or null if there is no such layer.
+   */
+  scrollContainer(component: number, offset: number): number | null {
+    const grid = this.tracker.visibleGrids().get(component);
+    if (!grid?.scroller) return null;
+    return this.tracker.scrollLayer(grid.scroller.layer, offset);
+  }
+
+  /**
+   * Requests one numbered option on an observed, currently clickable grid slot, then waits for that
+   * slot's contents or the main interface to change. A change is evidence, not proof of the terms.
+   */
+  async interactContainer(
+    target: ContainerTarget,
+    signal: AbortSignal,
+  ): Promise<MainButtonOutcome> {
+    const outcome = (
+      status: 'completed' | 'unknown',
+      reason: string,
+      requestSent: boolean,
+    ): MainButtonOutcome => ({ status, reason, requestSent, view: this.tracker.mainInterface() });
+    const refusal = this.refuse(signal);
+    if (refusal) return outcome(refusal.status, refusal.reason, false);
+    if (
+      !target ||
+      !Number.isSafeInteger(target.component) ||
+      !Number.isSafeInteger(target.slot) ||
+      !Number.isSafeInteger(target.item) ||
+      !Number.isInteger(target.option)
+    )
+      return outcome('unknown', 'invalid-target', false);
+    const view = this.containers();
+    if (view.status !== 'known' || view.interfaceId === null)
+      return outcome('unknown', 'containers-unavailable', false);
+    const container = view.containers.find((entry) => entry.component === target.component);
+    const slot = container?.slots.find(
+      (entry) => entry.slot === target.slot && entry.item === target.item,
+    );
+    if (!container || !slot) return outcome('unknown', 'slot-unavailable', false);
+    if (!container.options.some((entry) => entry.number === target.option))
+      return outcome('unknown', 'option-unavailable', false);
+    const before = this.tracker.mainInterface();
+    this.mainUnresolved = true;
+    const result = await this.run(
+      (cipher) =>
+        encodeInventoryButton(cipher, target.item, target.slot, target.component, target.option),
+      signal,
+      () => {
+        const current = this.tracker.mainInterface();
+        if (current.status === 'known' && current.main?.id !== before.main?.id)
+          return 'main-changed';
+        const observed = this.session.container?.(target.component);
+        if (observed?.status === 'known') {
+          const now = observed.slots.find((entry) => entry.slot === target.slot);
+          if (!now || now.item !== slot.item || now.count !== slot.count) return 'slot-changed';
+        }
         return null;
       },
       () => undefined,

@@ -1,0 +1,27 @@
+# `player.containers()`, `player.scrollContainer()` and `player.interactContainer()`
+
+[API index](README.md)
+
+Item grids other than the backpack, such as a bank, are read and used only through slots a player could currently click. These capabilities are present only when the host grants `dialogue`. `containers()` and `scrollContainer()` send nothing; `interactContainer()` sends one request.
+
+## `containers()`
+
+Returns `{ status, interfaceId, revision, containers }` for the open **main** interface. Each container has the grid's `component`, its `total` slot count, its numbered `options` (`{ number, label }` from the client's own definition), the occupied clickable `slots` (`{ slot, item, count }`), and `scroll` (`{ offset, limit }` of the enclosing scrollable layer, or `null`).
+
+A slot is listed only when every check passes: its whole 32-pixel rectangle lies inside the interface and every enclosing layer at the current local scroll offsets, no component drawn later overlaps it, no layer in its path is hidden or has an unknown layout or scroll, and the server reported an item in it. A scrolled-away or covered slot is withheld, not reported as empty, and an empty visible slot is simply absent. Declared component sizes are not a bound on everything a client paints, so this is a conservative filter rather than proof that the slot is unobscured. Names are not attached; the item identifier is the server's.
+
+The side interface (for example a bank's backpack grid) is not covered yet.
+
+## `scrollContainer(component, offset)`
+
+Sets the local scroll offset, in pixels, of the layer around one observed grid, as the graphical client's scrollbar or wheel would. Nothing is sent: the server never learns the scroll position. It returns the clamped offset, or `null` if the component is not an observed grid in a scrollable layer. A server-requested scroll position replaces a local one, and the offset survives closing and reopening the interface, as the client's component field does.
+
+## `interactContainer({ component, slot, item, option }, signal)`
+
+Requests one numbered option on an observed, currently clickable slot and resolves to `{ status, reason, requestSent, view }`. It is refused before sending (`requestSent: false`) for an invalid target, an unobserved or non-clickable slot or a different item (`slot-unavailable`), or an option the grid does not define (`option-unavailable`), and for the same arbitration reasons as other actions. After sending, `completed` means that slot's contents (`slot-changed`) or the main interface (`main-changed`) changed, which is evidence and not proof of the amount or cause; `unknown` leaves the request unresolved and blocks further bot actions. It is never retried automatically.
+
+## Limits to know
+
+- Some grid options cannot complete through this API. A bank's "Withdraw-X" asks the player to type a number, which is not supported, and a withdrawal that fails (for example a full backpack) only sends a game message and leaves the slot unchanged. Both end `unknown` with `requestSent: true`, which blocks further bot actions until recovery. Prefer the fixed-amount options, and check backpack space first.
+- `scrollContainer` is available to trusted scripts and the monitor, not to sealed samples, which therefore see only the slots clickable at the initial offset. Local scrolling does not change `revision`, which counts server interface updates.
+- A layer the server has repositioned, or whose scroll is unknown, is treated as covering its parent's whole area, which hides the slots it overlaps.

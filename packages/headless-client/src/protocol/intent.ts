@@ -7,6 +7,7 @@ const CONTINUE_OPCODE = 72;
 /** IF_BUTTON: press an interface button. */
 const BUTTON_OPCODE = 9;
 const heldOpcodes = [185, 2, 123, 216, 42] as const;
+const inventoryButtonOpcodes = [74, 82, 239, 179, 46] as const;
 
 const valid16 = (value: number): boolean =>
   Number.isSafeInteger(value) && value >= 0 && value <= 0xffff;
@@ -29,6 +30,28 @@ export function encodeHeldOption(
   const opcode = Number.isInteger(option) ? heldOpcodes[option - 1] : undefined;
   if (opcode === undefined || !valid16(item) || !valid16(slot) || !valid16(component))
     throw new Error('INVALID_ITEM_ACTION');
+  return Buffer.from([
+    (opcode + cipher.nextInt) & 255,
+    item >> 8,
+    item & 255,
+    slot >> 8,
+    slot & 255,
+    component >> 8,
+    component & 255,
+  ]);
+}
+
+/** Encodes a component-defined item-grid option in ordinary-client field order. */
+export function encodeInventoryButton(
+  cipher: OpcodeCipher,
+  item: number,
+  slot: number,
+  component: number,
+  option: number,
+): Uint8Array {
+  const opcode = Number.isInteger(option) ? inventoryButtonOpcodes[option - 1] : undefined;
+  if (opcode === undefined || !valid16(item) || !valid16(slot) || !valid16(component))
+    throw new Error('INVALID_INVENTORY_BUTTON');
   return Buffer.from([
     (opcode + cipher.nextInt) & 255,
     item >> 8,

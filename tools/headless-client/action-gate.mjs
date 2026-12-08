@@ -10,6 +10,7 @@ export const actionMethods = Object.freeze([
   'chooseDialogue',
   'pressMainButton',
   'setRunMode',
+  'interactContainer',
   'interactInventory',
   'useInventoryOnInventory',
 ]);

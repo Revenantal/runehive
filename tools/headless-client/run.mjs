@@ -29,6 +29,7 @@ const interactionCategory = Object.freeze({
   useInventoryOnInventory: 'inventory',
   pressMainButton: 'interface',
   setRunMode: 'interface',
+  interactContainer: 'inventory',
 });
 
 /** Runs one trusted script against one formal host-owned ordinary-player session. */

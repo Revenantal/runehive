@@ -3,6 +3,8 @@ import {
   findContinueButtons,
   interfaceMembers,
 } from '../interface/components.ts';
+import { visibleGridSlots } from '../interface/grid-visibility.ts';
+import type { VisibleGrid } from '../interface/grid-visibility.ts';
 import type { InterfaceComponents } from '../interface/components.ts';
 import type { ServerPacket } from '../protocol/packet-stream.ts';
 import type { Freshness } from './evidence.ts';
@@ -110,6 +112,7 @@ export class InterfaceTracker {
   private mainContent: Chat | null = null;
   private mainHistory = new Map<number, ComponentState>();
   private mainHistoryLost = false;
+  private readonly localScroll = new Map<number, number>();
   private recent = new Map<number, ComponentState>();
   private backlog: ServerPacket[] = [];
   private pageCount = 0;
@@ -299,6 +302,70 @@ export class InterfaceTracker {
     return { status, main: { id: main.id, revision: this.changes, components: result, complete } };
   }
 
+  /**
+   * Moves the ordinary player's local scroll of a layer in the open main interface, as the
+   * graphical client's scrollbar or wheel would; nothing is sent. Returns the clamped offset, or
+   * null when the layer is not a scrollable member of the observed interface.
+   */
+  scrollLayer(id: number, offset: number): number | null {
+    const main = this.mainContent;
+    const component = this.components?.get(id);
+    if (
+      this.broken ||
+      this.mainHistoryLost ||
+      !main ||
+      main.id !== this.main ||
+      !main.members.has(id) ||
+      !component ||
+      component.type !== 0 ||
+      !component.scrollable ||
+      !Number.isSafeInteger(offset)
+    )
+      return null;
+    const limit = Math.max(0, (component.scrollHeight ?? 0) - component.height);
+    const clamped = Math.min(Math.max(offset, 0), limit);
+    // A local scroll is not a server interface change, so it does not advance the revision.
+    this.localScroll.set(id, clamped);
+    return clamped;
+  }
+
+  /**
+   * The item-grid slots a player could currently click in the open main interface, given local
+   * scrolling. Unknown state hides slots; this is not evidence of what each slot contains.
+   */
+  visibleGrids(): ReadonlyMap<number, VisibleGrid> {
+    const main = this.mainContent;
+    if (
+      this.broken ||
+      this.stale ||
+      this.mainHistoryLost ||
+      !this.components ||
+      !main ||
+      main.id !== this.main
+    )
+      return new Map();
+    const components = this.components;
+    return visibleGridSlots(components, main.id, {
+      hidden: (id) => main.states.get(id)?.hidden ?? components.get(id)?.hidden ?? false,
+      layoutKnown: (id) => main.states.get(id)?.serverPosition === undefined,
+      scroll: (id) => {
+        const local = this.localScroll.get(id);
+        if (local !== undefined) return local;
+        const requested = main.states.get(id)?.serverScrollRequest;
+        return requested ?? 0;
+      },
+    });
+  }
+
+  /** The client's numbered options for an item grid in the open main interface, or null. */
+  gridOptions(id: number): readonly Readonly<{ number: number; label: string }>[] | null {
+    const main = this.mainContent;
+    const component = this.components?.get(id);
+    if (!main || main.id !== this.main || !main.members.has(id) || component?.type !== 2)
+      return null;
+    return component.inventory?.options ?? null;
+  }
+
   /** The component to press to continue the open page, or null if not exactly one. */
   continueComponent(): number | null {
     if (this.broken || !this.components || !this.chat || this.resumed) return null;
@@ -473,6 +540,7 @@ export class InterfaceTracker {
       else if (name === 'IF_SETPOSITION')
         change = { layoutChanged: true, serverPosition: { x: signed(2), y: signed(4) } };
       else change = { layoutChanged: true, serverScrollRequest: short(2) };
+      if (name === 'IF_SETSCROLLPOS') this.localScroll.delete(component);
       if (!this.mainHistoryLost) {
         this.mainHistory.set(component, { ...(this.mainHistory.get(component) ?? {}), ...change });
         if (this.mainHistory.size > 1000) {
