@@ -46,6 +46,7 @@ test('separates read-only player capabilities from host lifecycle and credential
     'position',
     'inventory',
     'skills',
+    'runEnergy',
     'npcs',
     'groundItems',
     'interfaces',
@@ -57,6 +58,7 @@ test('separates read-only player capabilities from host lifecycle and credential
     'publicChat',
   ]);
   assert.deepEqual(session.player.position(), { status: 'unknown' });
+  assert.deepEqual(session.player.runEnergy(), { status: 'unknown', percent: null });
   assert.equal('planLocalJourney' in session.player, false);
   assert.deepEqual(session.planLocalJourney({ x: 3200, z: 3200, level: 0 }), {
     kind: 'unavailable',
@@ -88,14 +90,18 @@ test('separates read-only player capabilities from host lifecycle and credential
       0,
       player.length,
       ...player,
+      (83 + cipher.nextInt) & 255,
+      62,
     ]),
   );
   assert.deepEqual(session.player.position(), {
     status: 'known',
     tile: { x: 3250, z: 3248, level: 0 },
   });
+  assert.deepEqual(session.player.runEnergy(), { status: 'known', percent: 62 });
   socket.failure('TRANSPORT_CLOSED');
   assert.deepEqual(session.player.position(), { status: 'stale' });
+  assert.deepEqual(session.player.runEnergy(), { status: 'stale', percent: 62 });
   await assert.rejects(
     session.keepAlive(new AbortController().signal),
     /^Error: KEEPALIVE_FAILED$/,

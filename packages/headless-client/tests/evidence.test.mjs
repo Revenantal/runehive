@@ -104,6 +104,25 @@ test('overflow makes an old mark unusable', () => {
   assert.equal(evidence.since(evidence.mark() - 1)?.length, 1);
 });
 
+test('reports only valid server-observed whole-percent run energy', () => {
+  const evidence = new GameEvidence();
+  assert.deepEqual(evidence.runEnergy(), { status: 'unknown', percent: null });
+  evidence.apply(packet('UPDATE_RUNENERGY', [100]));
+  assert.deepEqual(evidence.runEnergy(), { status: 'known', percent: 100 });
+  evidence.apply(packet('UPDATE_RUNENERGY', [0]));
+  assert.deepEqual(evidence.runEnergy(), { status: 'known', percent: 0 });
+  evidence.invalidate();
+  assert.deepEqual(evidence.runEnergy(), { status: 'stale', percent: 0 });
+
+  for (const payload of [[], [101], [1, 2]]) {
+    const malformed = new GameEvidence();
+    malformed.apply(packet('UPDATE_RUNENERGY', payload));
+    malformed.apply(packet('UPDATE_RUNENERGY', [50]));
+    assert.deepEqual(malformed.runEnergy(), { status: 'unknown', percent: null });
+    assert.deepEqual(malformed.since(0), []);
+  }
+});
+
 test('reports unknown, not empty, before anything is observed', () => {
   const evidence = new GameEvidence();
   assert.deepEqual(evidence.container(3214), { status: 'unknown', slots: [] });

@@ -39,6 +39,16 @@ test('decodes fragmented region and player packets and invalidates on disconnect
   assert.equal(session.error, 'DISCONNECTED');
 });
 
+test('records framed run energy and invalidates it on disconnect', () => {
+  const session = new SessionObservations({ nextInt: 0 });
+  session.receive(Uint8Array.from([83]));
+  assert.deepEqual(session.evidence.runEnergy(), { status: 'unknown', percent: null });
+  session.receive(Uint8Array.from([42]));
+  assert.deepEqual(session.evidence.runEnergy(), { status: 'known', percent: 42 });
+  session.disconnect();
+  assert.deepEqual(session.evidence.runEnergy(), { status: 'stale', percent: 42 });
+});
+
 test('crossing a zone invalidates previously issued scene tickets', () => {
   const session = new SessionObservations({ nextInt: 0 });
   const update = (payload) => Uint8Array.from([167, 0, payload.length, ...payload]);

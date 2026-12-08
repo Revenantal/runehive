@@ -51,6 +51,8 @@ export type MessagesView = Readonly<{
 }>;
 /** Observed skills; `unknown` means none were observed yet. */
 export type SkillsView = Readonly<{ status: Freshness; skills: readonly ObservedSkill[] }>;
+/** The last displayed whole-percent run energy reported by the server, if available. */
+export type RunEnergyView = Readonly<{ status: Freshness; percent: number | null }>;
 
 /** Keeps bounded evidence while retaining other item-grid updates only for host use. */
 export class GameEvidence {
@@ -60,6 +62,8 @@ export class GameEvidence {
   private readonly inventories = new Map<number, Slot[]>();
   private readonly experience = new Map<number, number>();
   private readonly levels = new Map<number, number>();
+  private runEnergyPercent: number | null = null;
+  private runEnergyInvalid = false;
   private stale = false;
   private readonly recent: ObservedMessage[] = [];
   private messageCount = 0;
@@ -80,6 +84,13 @@ export class GameEvidence {
       if (entry.item !== null) occupied.push({ slot, item: entry.item, count: entry.count });
     });
     return { status: this.stale ? 'stale' : 'known', slots: occupied };
+  }
+
+  /** Returns the server's last whole-percent energy display, not exact internal energy. */
+  runEnergy(): RunEnergyView {
+    if (this.invalid || this.runEnergyInvalid || this.runEnergyPercent === null)
+      return { status: this.stale ? 'stale' : 'unknown', percent: null };
+    return { status: this.stale ? 'stale' : 'known', percent: this.runEnergyPercent };
   }
 
   /** Returns game messages with a sequence number above `after`, oldest first. */
@@ -116,7 +127,11 @@ export class GameEvidence {
     try {
       if (packet.name === 'MESSAGE_GAME') this.message(packet.payload);
       else if (packet.name === 'UPDATE_STAT') this.stat(packet.payload);
-      else if (packet.name === 'UPDATE_INV_FULL') this.fullInventory(packet.payload);
+      else if (packet.name === 'UPDATE_RUNENERGY') {
+        if (packet.payload.length !== 1 || (packet.payload[0] ?? 255) > 100)
+          this.runEnergyInvalid = true;
+        else if (!this.runEnergyInvalid) this.runEnergyPercent = packet.payload[0] ?? null;
+      } else if (packet.name === 'UPDATE_INV_FULL') this.fullInventory(packet.payload);
       else if (packet.name === 'UPDATE_INV_PARTIAL') this.partialInventory(packet.payload);
       else if (packet.name === 'UPDATE_INV_STOP_TRANSMIT') {
         const payload = packet.payload;

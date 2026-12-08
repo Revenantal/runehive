@@ -93,6 +93,13 @@ test('public chat reading and saying pass through, and a say is published as an 
   assert.equal(monitorPlayer({}, () => {}).say, undefined);
 });
 
+test('run energy remains available through the monitored facade', () => {
+  const view = { status: 'known', percent: 73 };
+  const observed = monitorPlayer({ runEnergy: () => view }, () => {});
+  assert.equal(observed.runEnergy(), view);
+  assert.equal(monitorPlayer({}, () => {}).runEnergy, undefined);
+});
+
 test('local animation observations remain available through the monitored facade', () => {
   const snapshot = { status: 'known', instruction: { sequence: 1, animation: 42, delay: 0 } };
   const observed = monitorPlayer({ localAnimation: () => snapshot }, () => {});

@@ -112,3 +112,5 @@ Run from the repository root so `.runehive/` is Git-ignored. Logs are local diag
 - [62 · Logs and fletching probe](62-logs-and-fletching-probe.md) — debug-assisted gathering, fletching and level-up observations
 - [63 · Conservative idle observation](63-idle-observation.md) — live movement evidence; no server-idle claim
 - [64 · Bank entry survey](64-bank-entry-survey.md) — two observed ladder ascents, no bank entry observed
+- [65 · Bank survey death](65-bank-survey-death.md) — observed death, backpack loss and unsafe continuation after a respawn
+- [66 · Run energy and controls](66-run-energy-controls.md) — static run-setting, depletion and button-side-effect research

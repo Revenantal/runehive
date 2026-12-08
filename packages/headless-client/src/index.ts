@@ -28,7 +28,7 @@ import type {
 import type { DialogueView, InterfacesView, MainInterfaceView } from './state/interfaces.ts';
 import type { GroundItemsView } from './state/ground-items.ts';
 import type { NpcsView } from './state/npcs.ts';
-import type { ContainerView, MessagesView, SkillsView } from './state/evidence.ts';
+import type { ContainerView, MessagesView, RunEnergyView, SkillsView } from './state/evidence.ts';
 import { packWord } from './protocol/word-pack.ts';
 import type { IdleView, LocalAnimationView, PublicChatView } from './state/public-chat-log.ts';
 import type {
@@ -78,6 +78,7 @@ export type {
 } from './session/host-interaction.ts';
 export type { ClientAssetSource } from './navigation/client-assets.ts';
 export type { WalkOutcome } from './session/host-walking.ts';
+export type { RunEnergyView } from './state/evidence.ts';
 /** The shortest gap between two messages one script may send. */
 const sayIntervalMs = 1200;
 /** Whether a public chat message was written; `sent` is not proof it was seen. */
@@ -93,6 +94,8 @@ export type PlayerView = Readonly<{
   inventory: () => Readonly<{ backpack: ContainerView; worn: ContainerView }>;
   /** Skill levels and experience last reported by the server, with freshness. */
   skills: () => SkillsView;
+  /** The server-reported whole-percent energy display, not exact energy or run mode. */
+  runEnergy: () => RunEnergyView;
   /** Game messages the server sent after a sequence number (default: all recent ones). */
   messages: (after?: number) => MessagesView;
   /** Public chat other players (and this character) said, as the graphical client would show it. Untrusted text. */
@@ -302,6 +305,7 @@ export async function openHostSession(
         worn: internal.evidence.container(WORN_COMPONENT),
       }),
       skills: () => internal.evidence.skills(),
+      runEnergy: () => internal.evidence.runEnergy(),
       npcs: () => internal.npcs(),
       groundItems: () => internal.groundItems(),
       interfaces: () => internal.interfaceState.interfaces(),

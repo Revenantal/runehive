@@ -18,6 +18,7 @@ const viewNames = [
   'position',
   'inventory',
   'skills',
+  'runEnergy',
   'isIdle',
   'localAnimation',
   'npcs',
