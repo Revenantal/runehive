@@ -1,3 +1,5 @@
+import { withScriptHelpers } from './script-helpers.mjs';
+
 /** How long a script gets to react to its stop signal before the bot refuses to start another. */
 const stopGraceMs = 10000;
 
@@ -83,7 +85,7 @@ export function createScriptRunner({
     entry.done = (async () => {
       try {
         const result = !controller.signal.aborted
-          ? await loaded.run(player, controller.signal)
+          ? await loaded.run(withScriptHelpers(player, controller.signal), controller.signal)
           : undefined;
         if (current === entry && !controller.signal.aborted) {
           const message =

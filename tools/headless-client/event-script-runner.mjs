@@ -1,5 +1,6 @@
 import { actionMethods } from './action-gate.mjs';
 import { describeTrigger, loadEventScript, triggerKey } from './event-script-catalogue.mjs';
+import { withScriptHelpers } from './script-helpers.mjs';
 
 const tickMs = 250;
 const maxQueued = 4;
@@ -105,15 +106,22 @@ export function createEventScriptRunner({
     const limit = setTimeout(() => controller.abort(), def.maxRunMs);
     entry.controller = controller;
     try {
-      await gate.runExclusive(
+      const result = await gate.runExclusive(
         { emergency: def.priority === 'emergency', signal: controller.signal },
         () => {
           entry.started = true;
           publish();
-          return entry.run(budgeted(def), controller.signal, Object.freeze({ ...event }));
+          return entry.run(
+            withScriptHelpers(budgeted(def), controller.signal),
+            controller.signal,
+            Object.freeze({ ...event }),
+          );
         },
       );
-      record('event-script-ended', def, 'success', { key: event.key });
+      record('event-script-ended', def, result?.status === 'warning' ? 'warning' : 'success', {
+        key: event.key,
+        ...(typeof result?.message === 'string' ? { message: result.message.slice(0, 200) } : {}),
+      });
     } catch {
       if (!controller.signal.aborted)
         record('event-script-failed', def, 'error', { key: event.key });

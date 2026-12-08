@@ -261,6 +261,33 @@ test('the unchanged arrow-shaft sample fletches through the wall', { skip }, asy
   assert.deepEqual(calls, ['use', { page: 7, text: '15 Arrow Shafts' }]);
 });
 
+test('sealed action results follow an immediate refreshed observation', { skip }, async (t) => {
+  const file = await script(
+    t,
+    `export async function run(player, signal) {
+    await player.walkTo({x:1,z:1,level:0}, signal);
+    if (player.position().tile.x !== 2) throw new Error('stale view');
+  }`,
+  );
+  let x = 1;
+  const player = {
+    ...fakePlayer(),
+    position: () => ({ status: 'known', tile: { x, z: 1, level: 0 } }),
+    walkTo: async () => {
+      x = 2;
+      return { status: 'completed' };
+    },
+  };
+  assert.deepEqual(
+    await runSealedScript({
+      scriptPath: file,
+      player,
+      limits: { viewIntervalMs: 10000 },
+    }),
+    { status: 'finished', reason: 'completed' },
+  );
+});
+
 test('sealed item-on-item requests receive the host-owned signal', { skip }, async (t) => {
   const file = await script(
     t,

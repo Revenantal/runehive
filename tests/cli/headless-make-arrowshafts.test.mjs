@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { run } from '../../tools/headless-client/scripts/skilling/makeArrowshafts.mjs';
+import { run as runScript } from '../../tools/headless-client/scripts/skilling/makeArrowshafts.mjs';
+import { withScriptHelpers } from '../../tools/headless-client/script-helpers.mjs';
+
+const run = (player, signal) => runScript(withScriptHelpers(player, signal), signal);
 
 const item = (slot, name, count = 1) => ({ slot, item: slot + 1, name, count });
 const known = (slots) => ({ backpack: { status: 'known', slots } });
@@ -22,7 +25,7 @@ test('fletches observed logs and finishes only after observed shaft and log chan
     },
     dialogue: () => ({
       status: 'known',
-      page: { choices: [{ number: 2, text: '15 Arrow Shafts' }] },
+      page: { page: 1, choices: [{ number: 2, text: '15 Arrow Shafts' }] },
     }),
     chooseDialogue: async (number) => {
       calls.push(['choose', number]);
@@ -61,6 +64,48 @@ test('waits for observed location change and stops after uncertain sent tree act
   assert.match(result.message, /evidence-lost/);
 });
 
+test('waits for delayed log evidence after a tree changes before acting again', async () => {
+  let hasLog = false;
+  let made = false;
+  let treeCalls = 0;
+  const tree = {
+    id: 5,
+    name: 'Tree',
+    tile: { x: 1, z: 2, level: 0 },
+    options: [{ number: 1, label: 'Chop down' }],
+  };
+  const player = {
+    messages: () => ({ status: 'known', missed: false, messages: [] }),
+    position: () => ({ status: 'known', tile: { x: 1, z: 1, level: 0 } }),
+    nearbyLocations: () => ({ status: 'known', locations: [tree] }),
+    inventory: () =>
+      known(
+        made
+          ? [item(1, 'Knife'), item(3, 'Arrow shaft', 105)]
+          : [item(1, 'Knife'), item(3, 'Arrow shaft', 90), ...(hasLog ? [item(2, 'Logs')] : [])],
+      ),
+    dialogue: () => ({
+      status: 'known',
+      page: { page: 1, choices: [{ number: 1, text: '15 Arrow Shafts' }] },
+    }),
+    interact: async () => {
+      treeCalls++;
+      setTimeout(() => {
+        hasLog = true;
+      }, 20);
+      return { status: 'completed' };
+    },
+    useInventoryOnInventory: async () => ({ status: 'completed' }),
+    chooseDialogue: async () => {
+      made = true;
+      return { status: 'completed' };
+    },
+  };
+  const result = await run(player, new AbortController().signal);
+  assert.equal(result.status, 'success');
+  assert.equal(treeCalls, 1);
+});
+
 test('acknowledges a level-up and waits for delayed fletching evidence without replay', async () => {
   let levelUp = false;
   let continued = false;
@@ -84,7 +129,7 @@ test('acknowledges a level-up and waits for delayed fletching evidence without r
     dialogue: () =>
       levelUp && !continued
         ? { status: 'known', page: { canContinue: true, choices: null } }
-        : { status: 'known', page: { choices: [{ number: 1, text: '15 Arrow Shafts' }] } },
+        : { status: 'known', page: { page: 1, choices: [{ number: 1, text: '15 Arrow Shafts' }] } },
     chooseDialogue: async () => {
       choices++;
       levelUp = true;

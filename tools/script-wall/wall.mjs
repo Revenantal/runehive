@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const childPath = path.join(here, 'child.mjs');
 const probePath = path.join(here, 'probe.mjs');
+const helpersPath = path.resolve(here, '..', 'headless-client', 'script-helpers.mjs');
 const repoRoot = path.resolve(here, '..', '..');
 
 /** Perception views mirrored into the sealed child; each is plain, copied, read-only data. */
@@ -204,6 +205,7 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
     sealArguments(
       [
         [childPath, '/wall/child.mjs'],
+        [helpersPath, '/wall/helpers.mjs'],
         [script, '/wall/script.mjs'],
       ],
       [`--max-old-space-size=${config.memoryMb}`, '/wall/child.mjs', '/wall/script.mjs'],
@@ -318,8 +320,12 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
           : trailing === undefined
             ? await player[method](...args, deadline)
             : await player[method](...args.slice(0, -1), deadline, trailing);
-      if (accepting)
-        write({ t: 'resp', id, ok: true, value: JSON.parse(JSON.stringify(value ?? null)) });
+      if (accepting) {
+        // The result must not overtake the host's current perception in the child stream.
+        push();
+        if (accepting)
+          write({ t: 'resp', id, ok: true, value: JSON.parse(JSON.stringify(value ?? null)) });
+      }
     } catch {
       if (accepting) write({ t: 'resp', id, ok: false, error: 'REQUEST_REFUSED' });
     } finally {

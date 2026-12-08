@@ -1,5 +1,7 @@
 // Runs inside the sealed wall. It has no credentials, session or network; it only exchanges
 // plain JSON lines with the host over stdio. See docs/decisions/0018.
+import { withScriptHelpers } from './helpers.mjs';
+
 const scriptPath = process.argv[2];
 const controller = new AbortController();
 let views = {};
@@ -128,7 +130,7 @@ async function handle(message) {
     else entry.reject(new Error(String(message.error ?? 'REQUEST_FAILED')));
   } else if (message.t === 'init') {
     views = message.snapshot;
-    const player = buildPlayer(message);
+    const player = withScriptHelpers(buildPlayer(message), controller.signal);
     try {
       const module = await import(scriptPath);
       if (typeof module.run !== 'function') throw new Error('INVALID_SCRIPT');

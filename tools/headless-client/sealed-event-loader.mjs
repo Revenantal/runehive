@@ -25,6 +25,7 @@ export async function loadSealedEventScript(
       const result = await execute({ scriptPath: fileURLToPath(url), player, signal, event });
       if (result.status === 'cancelled' && signal.aborted) return;
       if (result.status !== 'finished') throw new Error('SEALED_SCRIPT_FAILED');
+      return result.value;
     },
   };
 }
