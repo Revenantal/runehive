@@ -124,6 +124,40 @@ test('unoffered options, wrong items and unknown components are refused, and sil
   assert.equal(sent.length, 1);
 });
 
+test('populated bank-mode grid exposes lower occupied rows only after scrolling', () => {
+  const tracker = new InterfaceTracker();
+  tracker.setComponents(
+    decodeInterfaceComponents(
+      archive(
+        positionedLayer(1, [{ id: 2, x: 0, y: 0 }], 500, 300, 0),
+        positionedLayer(2, [{ id: 3, x: 0, y: 3 }], 400, 229, 1145),
+        itemGrid(3, { width: 8, height: 30, clientCode: 206 }),
+      ),
+    ),
+  );
+  tracker.apply(packet('IF_SETTAB', [0, 1, 0]));
+  tracker.apply(packet('IF_OPENMAIN', [0, 1]));
+  const slots = Array.from({ length: 49 }, (_, slot) => ({ slot, item: 1000 + slot, count: 1 }));
+  const actions = new HostDialogue(
+    {
+      container: () => ({ status: 'known', slots }),
+      npcs: () => ({ status: 'known', npcs: [] }),
+      hasUnresolvedMovement: () => false,
+      send: async () => {},
+    },
+    tracker,
+  );
+  const first = actions.containers().containers[0];
+  assert.ok(first.slots.some((slot) => slot.slot === 0));
+  assert.ok(!first.slots.some((slot) => slot.slot === 48));
+  assert.equal(actions.scrollContainer(3, 38), 38);
+  const scrolled = actions.containers().containers[0];
+  assert.ok(scrolled.slots.some((slot) => slot.slot === 48));
+  assert.ok(!scrolled.slots.some((slot) => slot.slot === 0));
+  assert.equal(actions.scrollContainer(3, 0), 0);
+  assert.deepEqual(actions.containers().containers[0].slots, first.slots);
+});
+
 test('a bank-style side grid is observed in its own panel and hidden by server state', async () => {
   const tracker = new InterfaceTracker();
   tracker.setComponents(
