@@ -7,14 +7,14 @@ import { archive, itemGrid, positionedLayer } from './interface-fixture.mjs';
 
 const packet = (name, bytes) => ({ name, payload: Uint8Array.from(bytes) });
 
-function setup() {
+function setup(clientCode = 0) {
   const tracker = new InterfaceTracker();
   tracker.setComponents(
     decodeInterfaceComponents(
       archive(
         positionedLayer(1, [{ id: 2, x: 0, y: 0 }], 100, 70, 0),
         positionedLayer(2, [{ id: 3, x: 5, y: 5 }], 100, 70, 212),
-        itemGrid(3, { width: 2, height: 6 }),
+        itemGrid(3, { width: 2, height: 6, clientCode }),
       ),
     ),
   );
@@ -86,6 +86,21 @@ test('a visible slot sends the grid option and completes on the observed slot ch
   assert.deepEqual(sent, [[74, 0, 100, 0, 0, 0, 3]]);
 });
 
+test('bank-mode grid actions require a currently visible slot', async () => {
+  const { actions, sent, state, tracker, whenSent } = setup(206);
+  whenSent(() => {
+    state.slots = [{ slot: 0, item: 100, count: 6 }];
+  });
+  const target = { component: 3, slot: 0, item: 100, option: 1 };
+  const result = await actions.interactContainer(target, forever());
+  assert.deepEqual([result.status, result.reason], ['completed', 'slot-changed']);
+  assert.deepEqual(sent, [[74, 0, 100, 0, 0, 0, 3]]);
+  tracker.apply(packet('IF_SETHIDE', [0, 3, 1]));
+  const hidden = await actions.interactContainer(target, forever());
+  assert.deepEqual([hidden.reason, hidden.requestSent], ['slot-unavailable', false]);
+  assert.equal(sent.length, 1);
+});
+
 test('unoffered options, wrong items and unknown components are refused, and silence blocks follow-on', async () => {
   const { actions, sent } = setup();
   for (const [target, reason] of [
@@ -115,7 +130,7 @@ test('a bank-style side grid is observed in its own panel and hidden by server s
     decodeInterfaceComponents(
       archive(
         positionedLayer(1, [{ id: 3, x: 5, y: 5 }], 100, 70, 0),
-        itemGrid(3, { width: 2, height: 1 }),
+        itemGrid(3, { width: 2, height: 1, clientCode: 206 }),
         positionedLayer(10, [{ id: 11, x: 0, y: 0 }], 100, 100, 0),
         itemGrid(11, { width: 2, height: 2 }),
       ),

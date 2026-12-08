@@ -1,11 +1,11 @@
 /** Builds a synthetic interface archive in the client's encoding, for tests only. */
 const g2 = (value) => [value >> 8, value & 255];
 const text = (value = '') => [...Buffer.from(`${value}\n`, 'latin1')];
-const common = (id, type, buttonType, width = 10, height = 10) => [
+const common = (id, type, buttonType, width = 10, height = 10, clientCode = 0) => [
   ...g2(id),
   type,
   buttonType,
-  ...g2(0), // client code
+  ...g2(clientCode), // client code
   ...g2(width),
   ...g2(height), // width and height
   0, // transparency
@@ -31,8 +31,11 @@ export const positionedLayer = (id, children, width = 10, height = 10, scrollHei
   ...children.flatMap(({ id: child, x, y }) => [...g2(child), ...g2(x & 65535), ...g2(y & 65535)]),
 ];
 /** A client item grid with optional slot offset and numbered interface options. */
-export const itemGrid = (id, { width = 2, height = 2, offset = 0, offsetY = 0, slot = 0 } = {}) => [
-  ...common(id, 2, 0, width, height),
+export const itemGrid = (
+  id,
+  { width = 2, height = 2, offset = 0, offsetY = 0, slot = 0, clientCode = 0 } = {},
+) => [
+  ...common(id, 2, 0, width, height, clientCode),
   0,
   1,
   1,

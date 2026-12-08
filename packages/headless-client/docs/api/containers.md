@@ -10,6 +10,8 @@ Returns `{ status, interfaceId, revision, containers }` for the open **main and 
 
 A slot is listed only when every check passes: its whole 32-pixel rectangle lies inside the interface and every enclosing layer at the current local scroll offsets, no component drawn later overlaps it, no layer in its path is hidden or has an unknown layout or scroll, and the server reported an item in it. A scrolled-away or covered slot is withheld, not reported as empty, and an empty visible slot is simply absent. Declared component sizes are not a bound on everything a client paints, so this is a conservative filter rather than proof that the slot is unobscured. Names are not attached; the item identifier is the server's.
 
+Revision 274's bank grid uses client code 206 for drag arrangement; this grid is admitted under the same clipping and observation checks. Other unrecognized grid client codes remain unavailable. Drag rearrangement is not provided by this API.
+
 The ordinary side-tab backpack is not a side interface; use `inventory()` and `interactInventory()` for it.
 
 ## `scrollContainer(component, offset)`

@@ -32,6 +32,23 @@ test('only slots fully inside the scrolled layer clip are visible', () => {
   assert.deepEqual(scrolled.slots, [2, 3, 4, 5]);
 });
 
+test('bank drag client code preserves grid visibility while unknown codes fail closed', () => {
+  const grid = (clientCode) =>
+    decodeInterfaceComponents(
+      archive(
+        positionedLayer(1, [{ id: 2, x: 0, y: 0 }], 100, 70, 0),
+        positionedLayer(2, [{ id: 3, x: 5, y: 5 }], 100, 70, 212),
+        itemGrid(3, { width: 2, height: 6, clientCode }),
+      ),
+    );
+  assert.deepEqual(visibleGridSlots(grid(206), 1, open).get(3).slots, [0, 1]);
+  assert.deepEqual(
+    visibleGridSlots(grid(206), 1, { ...open, scroll: () => 40 }).get(3).slots,
+    [2, 3, 4, 5],
+  );
+  assert.equal(visibleGridSlots(grid(207), 1, open).has(3), false);
+});
+
 test('scroll is clamped, and an unknown scroll or layout shows nothing', () => {
   const components = bank();
   const clamped = visibleGridSlots(components, 1, { ...open, scroll: () => 9999 }).get(3);

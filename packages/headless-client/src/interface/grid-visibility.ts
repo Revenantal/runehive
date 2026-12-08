@@ -37,6 +37,9 @@ type Pending = {
 type Clip = Readonly<{ left: number; top: number; right: number; bottom: number }>;
 
 const MAX_COMPONENTS = 5000;
+// Revision 274 CC_BANKMODE only selects the client's bank drag arrangement; it does not alter
+// item-grid geometry or the numbered inventory menu options.
+const BANK_DRAG_MODE_CLIENT_CODE = 206;
 
 /** Largest legal scroll offset for a layer. */
 function maxScroll(layer: InterfaceComponent): number {
@@ -123,7 +126,12 @@ export function visibleGridSlots(
       return;
     }
     painted.push({ id: component.id, ...own });
-    if (component.type === 2 && component.inventory && known && component.clientCode === 0)
+    if (
+      component.type === 2 &&
+      component.inventory &&
+      known &&
+      (component.clientCode === 0 || component.clientCode === BANK_DRAG_MODE_CLIENT_CODE)
+    )
       grids.push({
         scroller,
         grid: component,
