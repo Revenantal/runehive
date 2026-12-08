@@ -73,6 +73,19 @@ test('reports backpack changes only against observed contents', () => {
   assert.equal(evidence.since(mark)?.length, 1);
 });
 
+test('arbitrary container changes remain internal and never enter action or monitor evidence', () => {
+  const evidence = new GameEvidence();
+  evidence.apply(full(99, [[5, 1]]));
+  const mark = evidence.mark();
+  evidence.apply(partial(99, 0, 6, 2));
+  evidence.apply(full(99, [[7, 3]]));
+  assert.deepEqual(evidence.since(mark), []);
+  assert.deepEqual(evidence.container(99), {
+    status: 'known',
+    slots: [{ slot: 0, item: 7, count: 3 }],
+  });
+});
+
 test('malformed or out-of-sync data invalidates later evidence instead of guessing', () => {
   const evidence = new GameEvidence();
   const mark = evidence.mark();

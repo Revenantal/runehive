@@ -52,7 +52,7 @@ export type MessagesView = Readonly<{
 /** Observed skills; `unknown` means none were observed yet. */
 export type SkillsView = Readonly<{ status: Freshness; skills: readonly ObservedSkill[] }>;
 
-/** Keeps a bounded, ordered log of messages, experience and backpack changes. */
+/** Keeps bounded evidence while retaining other item-grid updates only for host use. */
 export class GameEvidence {
   private readonly events: EvidenceEvent[] = [];
   private dropped = 0;
@@ -197,9 +197,13 @@ export class GameEvidence {
     return value;
   }
 
-  /** Records a slot change only when the previous contents were observed. */
+  /** Records established inventory views only when the previous contents were observed. */
   private change(component: number, slot: number, previous: Slot | undefined, next: Slot): void {
-    if (previous && (previous.item !== next.item || previous.count !== next.count))
+    if (
+      (component === BACKPACK_COMPONENT || component === WORN_COMPONENT) &&
+      previous &&
+      (previous.item !== next.item || previous.count !== next.count)
+    )
       this.add({
         kind: 'inventory',
         component,
