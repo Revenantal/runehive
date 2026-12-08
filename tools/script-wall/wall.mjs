@@ -23,6 +23,7 @@ const viewNames = [
   'dialogue',
   'nearbyLocations',
   'nearbyObjects',
+  'navigationProgress',
 ];
 /** Log views the child filters itself by sequence number. */
 const logNames = ['messages', 'publicChat'];
@@ -37,6 +38,8 @@ const actionArities = Object.freeze({
   pressMainButton: 1,
   interactInventory: 1,
   useInventoryOnInventory: 2,
+  navigateTo: 1,
+  cancelNavigation: 0,
 });
 const actionNames = Object.keys(actionArities);
 
@@ -207,7 +210,11 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
   let outcome = null;
   let accepting = true;
   let pendingActions = 0;
+  let lastCallId = 0;
   const activeActions = new Set();
+  const actionControllers = new Map();
+  const locationChangeActions = new Set();
+  let preservePending = false;
   let calls = 0;
   const recent = [];
   let buffer = '';
@@ -215,7 +222,13 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
   const controller = new AbortController();
   const finish = (status, reason) => {
     accepting = false;
-    controller.abort();
+    // A sandbox deadline is not evidence that a healthy location interaction stopped. Let the
+    // host keep observing an explicitly long-running action until it settles or the owner cancels.
+    if (reason === 'DEADLINE' && locationChangeActions.size > 0) {
+      preservePending = true;
+      for (const [id, action] of actionControllers)
+        if (!locationChangeActions.has(id)) action.abort();
+    } else controller.abort();
     outcome ??= { status, reason };
     child.kill('SIGKILL');
   };
@@ -253,29 +266,60 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
     const { id, method, args } = message;
     if (
       !Number.isSafeInteger(id) ||
+      id <= lastCallId ||
       !actions.includes(method) ||
       !Array.isArray(args) ||
-      args.length !== actionArities[method]
+      (args.length !== actionArities[method] &&
+        !(
+          ['interact', 'chooseDialogue'].includes(method) &&
+          args.length === actionArities[method] + 1
+        ))
     )
       return finish('killed', 'INVALID_REQUEST');
+    const trailing = args.length > actionArities[method] ? args.at(-1) : undefined;
+    if (trailing !== undefined) {
+      if (!trailing || typeof trailing !== 'object' || Array.isArray(trailing))
+        return finish('killed', 'INVALID_REQUEST');
+      const keys = Object.keys(trailing).sort();
+      if (
+        (method === 'interact' &&
+          (keys.join(',') !== 'until' || trailing.until !== 'location-changed')) ||
+        (method === 'chooseDialogue' &&
+          (keys.join(',') !== 'page,text' ||
+            !Number.isSafeInteger(trailing.page) ||
+            typeof trailing.text !== 'string'))
+      )
+        return finish('killed', 'INVALID_REQUEST');
+    } else if (args.length > actionArities[method]) return finish('killed', 'INVALID_REQUEST');
+    lastCallId = id;
     const now = Date.now();
     while (recent.length && recent[0] < now - 1000) recent.shift();
     recent.push(now);
     calls++;
     if (recent.length > config.callsPerSecond || calls > config.totalCalls)
       return finish('killed', 'QUOTA_EXCEEDED');
-    const deadline = AbortSignal.any([
-      controller.signal,
-      AbortSignal.timeout(config.actionTimeoutMs),
-    ]);
+    const actionController = new AbortController();
+    actionControllers.set(id, actionController);
+    const waitsForLocationChange = method === 'interact' && trailing?.until === 'location-changed';
+    const signals = [controller.signal, actionController.signal];
+    if (!waitsForLocationChange) signals.push(AbortSignal.timeout(config.actionTimeoutMs));
+    const deadline = AbortSignal.any(signals);
+    if (waitsForLocationChange) locationChangeActions.add(id);
     pendingActions++;
     try {
-      const value = await player[method](...args, deadline);
+      const value =
+        method === 'cancelNavigation'
+          ? await player.cancelNavigation()
+          : trailing === undefined
+            ? await player[method](...args, deadline)
+            : await player[method](...args.slice(0, -1), deadline, trailing);
       if (accepting)
         write({ t: 'resp', id, ok: true, value: JSON.parse(JSON.stringify(value ?? null)) });
     } catch {
       if (accepting) write({ t: 'resp', id, ok: false, error: 'REQUEST_REFUSED' });
     } finally {
+      locationChangeActions.delete(id);
+      actionControllers.delete(id);
       pendingActions--;
     }
   }
@@ -302,11 +346,30 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
         const action = act(message);
         activeActions.add(action);
         void action.finally(() => activeActions.delete(action));
+      } else if (message?.t === 'cancel') {
+        if (!Number.isSafeInteger(message.id) || message.id <= 0 || message.id > lastCallId)
+          return finish('killed', 'INVALID_REQUEST');
+        actionControllers.get(message.id)?.abort();
       } else if (message?.t === 'done') {
         if (pendingActions) return finish('killed', 'PENDING_ACTIONS');
+        if (typeof message.ok !== 'boolean') return finish('killed', 'INVALID_MESSAGE');
+        const value = message.value;
+        if (
+          value !== undefined &&
+          (!message.ok ||
+            !value ||
+            typeof value !== 'object' ||
+            Array.isArray(value) ||
+            Object.keys(value).some((key) => !['status', 'message'].includes(key)) ||
+            (value.status !== undefined &&
+              (typeof value.status !== 'string' || value.status.length > 100)) ||
+            (value.message !== undefined &&
+              (typeof value.message !== 'string' || value.message.length > 200)))
+        )
+          return finish('killed', 'INVALID_MESSAGE');
         accepting = false;
         outcome ??= message.ok
-          ? { status: 'finished', reason: 'completed' }
+          ? { status: 'finished', reason: 'completed', ...(value === undefined ? {} : { value }) }
           : { status: 'failed', reason: 'script-error' };
       } else return finish('killed', 'INVALID_MESSAGE');
     }
@@ -337,10 +400,11 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
   );
   clearInterval(interval);
   clearTimeout(deadlineTimer);
-  signal?.removeEventListener('abort', abort);
-  controller.abort();
+  if (!preservePending) controller.abort();
   // A dead child is not evidence that a host action stopped. Keep the runner occupied until
   // outstanding requests settle; a non-cooperative action must not permit a new script.
   await Promise.allSettled([...activeActions]);
+  signal?.removeEventListener('abort', abort);
+  controller.abort();
   return outcome ?? { status: 'killed', reason: code.exit === 0 ? 'EXITED' : 'CHILD_FAILED' };
 }

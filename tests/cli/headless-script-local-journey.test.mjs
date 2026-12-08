@@ -23,10 +23,10 @@ test('journey blocks competing script actions and supports polling and cancellat
   const result = journey.player.navigateTo(tile(2), new AbortController().signal);
   assert.equal(journey.player.navigationProgress().status, 'available');
   assert.throws(() => journey.player.say('hello'), /JOURNEY_ALREADY_ACTIVE/);
-  assert.equal(journey.player.cancelNavigation(), true);
+  assert.equal(await journey.player.cancelNavigation(), true);
   resolve({ status: 'unknown', reason: 'deadline', requestSent: true });
   assert.equal((await result).status, 'unknown');
-  assert.equal(journey.player.cancelNavigation(), false);
+  assert.equal(await journey.player.cancelNavigation(), false);
   assert.equal((await journey.player.say('hello')).status, 'sent');
 });
 

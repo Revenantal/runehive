@@ -15,6 +15,7 @@ export async function loadSealedSampleScript(name, execute = runSealedScript) {
       const result = await execute({ scriptPath: fileURLToPath(url), player, signal });
       if (result.status === 'cancelled' && signal.aborted) return;
       if (result.status !== 'finished') throw new Error('SEALED_SCRIPT_FAILED');
+      return result.value;
     },
   };
 }

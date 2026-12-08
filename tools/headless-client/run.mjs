@@ -499,9 +499,8 @@ export async function runFormalClient({
               console.error('Event scripts unavailable; bot continues.');
             }
             const activePlayer = gate.wrapActive(player);
-            // Sealed samples keep their existing fixed channel until navigation is integrated there.
+            // Both execution modes use the same guarded host-owned navigation controller.
             const scriptJourney =
-              !sealedSamples &&
               typeof session.planLocalJourney === 'function' &&
               typeof activePlayer.walkTo === 'function' &&
               typeof activePlayer.interact === 'function'

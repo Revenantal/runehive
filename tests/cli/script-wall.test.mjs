@@ -60,6 +60,207 @@ test('a script uses cached views and typed actions through the wall', { skip }, 
   assert.deepEqual(log, [{ x: 3200, z: 3202, level: 0 }]);
 });
 
+test(
+  'sealed actions preserve interaction policy, choice snapshot and call cancellation',
+  { skip },
+  async (t) => {
+    const file = await script(
+      t,
+      `export async function run(player) {
+      const result = await player.chooseDialogue(2, new AbortController().signal, {page: 7, text: 'Make 1'});
+      if (result.status !== 'completed') throw new Error('choice');
+      const c = new AbortController();
+      const waiting = player.interact({id: 1}, 1, c.signal, {until: 'location-changed'});
+      c.abort();
+      if ((await waiting).reason !== 'cancelled') throw new Error('cancel');
+    }`,
+    );
+    const calls = [];
+    const player = {
+      ...fakePlayer(),
+      chooseDialogue: async (number, signal, expected) => {
+        assert.ok(signal instanceof AbortSignal);
+        calls.push({ number, expected });
+        return { status: 'completed' };
+      },
+      interact: async (target, option, signal, policy) => {
+        calls.push({ target, option, policy });
+        if (!signal.aborted)
+          await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+        return { status: 'unknown', reason: 'cancelled' };
+      },
+    };
+    assert.deepEqual(await runSealedScript({ scriptPath: file, player }), {
+      status: 'finished',
+      reason: 'completed',
+    });
+    assert.deepEqual(calls, [
+      { number: 2, expected: { page: 7, text: 'Make 1' } },
+      { target: { id: 1 }, option: 1, policy: { until: 'location-changed' } },
+    ]);
+  },
+);
+
+test(
+  'sealed scripts can navigate, inspect progress and await cancellation',
+  { skip },
+  async (t) => {
+    const file = await script(
+      t,
+      `export async function run(player, signal) {
+      const navigating = player.navigateTo({x:3201,z:3200,level:0}, signal);
+      await new Promise(resolve => setTimeout(resolve, 250));
+      const progress = player.navigationProgress(1);
+      if (progress.status !== 'available' || progress.events.length !== 1 || progress.events[0].seq !== 2) throw new Error('progress');
+      if (await player.cancelNavigation() !== true) throw new Error('cancel');
+      if ((await navigating).status !== 'cancelled') throw new Error('outcome');
+    }`,
+    );
+    let resolveJourney;
+    let active = false;
+    const player = {
+      ...fakePlayer(),
+      navigateTo: async (destination, signal) => {
+        assert.deepEqual(destination, { x: 3201, z: 3200, level: 0 });
+        assert.ok(signal instanceof AbortSignal);
+        active = true;
+        return new Promise((resolve) => {
+          resolveJourney = resolve;
+        });
+      },
+      navigationProgress: () =>
+        active
+          ? { status: 'available', events: [{ seq: 1 }, { seq: 2 }], missed: false, result: null }
+          : { status: 'unavailable' },
+      cancelNavigation: async () => {
+        if (!active) return false;
+        active = false;
+        resolveJourney({ status: 'cancelled', reason: 'cancelled' });
+        return true;
+      },
+    };
+    assert.deepEqual(await runSealedScript({ scriptPath: file, player }), {
+      status: 'finished',
+      reason: 'completed',
+    });
+  },
+);
+
+test('wall deadlines do not interrupt a location-change action', { skip }, async (t) => {
+  const file = await script(
+    t,
+    `export async function run(player, signal) {
+      await player.interact({id:1}, 1, signal, {until:'location-changed'});
+    }`,
+  );
+  let release;
+  let started;
+  let observedSignal;
+  const actionStarted = new Promise((resolve) => {
+    started = resolve;
+  });
+  const player = {
+    ...fakePlayer(),
+    interact: (_target, _option, signal) => {
+      observedSignal = signal;
+      started();
+      return new Promise((resolve) => {
+        release = resolve;
+      });
+    },
+  };
+  let finished = false;
+  const running = runSealedScript({
+    scriptPath: file,
+    player,
+    limits: { actionTimeoutMs: 30, deadlineMs: 200 },
+  }).then((result) => {
+    finished = true;
+    return result;
+  });
+  await actionStarted;
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(observedSignal.aborted, false, 'deadlines do not terminate the action');
+  assert.equal(finished, false, 'the runner remains occupied while the host action is unresolved');
+  release({ status: 'completed', reason: 'outcome-observed' });
+  assert.deepEqual(await running, { status: 'killed', reason: 'DEADLINE' });
+});
+
+test('owner cancellation remains effective after a sealed deadline', { skip }, async (t) => {
+  const file = await script(
+    t,
+    `export async function run(player, signal) {
+      await player.interact({id:1}, 1, signal, {until:'location-changed'});
+    }`,
+  );
+  let started;
+  let aborted = false;
+  const actionStarted = new Promise((resolve) => {
+    started = resolve;
+  });
+  const player = {
+    ...fakePlayer(),
+    interact: async (_target, _option, signal) => {
+      started();
+      if (!signal.aborted)
+        await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+      aborted = signal.aborted;
+      return { status: 'unknown', reason: 'cancelled' };
+    },
+  };
+  const owner = new AbortController();
+  const running = runSealedScript({
+    scriptPath: file,
+    player,
+    signal: owner.signal,
+    limits: { deadlineMs: 200 },
+  });
+  await actionStarted;
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(aborted, false);
+  owner.abort();
+  assert.deepEqual(await running, { status: 'killed', reason: 'DEADLINE' });
+  assert.equal(aborted, true);
+});
+
+test('the unchanged arrow-shaft sample fletches through the wall', { skip }, async () => {
+  const item = (slot, name, count = 1) => ({ slot, item: slot + 1, name, count });
+  let made = false;
+  const calls = [];
+  const player = {
+    ...fakePlayer(),
+    inventory: () => ({
+      backpack: {
+        status: 'known',
+        slots: made
+          ? [item(1, 'Knife'), item(2, 'Arrow shaft', 105)]
+          : [item(1, 'Knife'), item(2, 'Logs'), item(3, 'Arrow shaft', 90)],
+      },
+    }),
+    messages: () => ({ status: 'known', missed: false, messages: [] }),
+    dialogue: () => ({
+      status: 'known',
+      page: { page: 7, choices: [{ number: 2, text: '15 Arrow Shafts' }] },
+    }),
+    useInventoryOnInventory: async () => {
+      calls.push('use');
+      return { status: 'completed' };
+    },
+    chooseDialogue: async (_number, _signal, expected) => {
+      calls.push(expected);
+      made = true;
+      return { status: 'completed' };
+    },
+  };
+  const scriptPath = path.resolve('tools/headless-client/scripts/skilling/makeArrowshafts.mjs');
+  assert.deepEqual(await runSealedScript({ scriptPath, player }), {
+    status: 'finished',
+    reason: 'completed',
+    value: { status: 'success', message: 'Finished: 105 arrow shafts observed.' },
+  });
+  assert.deepEqual(calls, ['use', { page: 7, text: '15 Arrow Shafts' }]);
+});
+
 test('sealed item-on-item requests receive the host-owned signal', { skip }, async (t) => {
   const file = await script(
     t,
@@ -271,6 +472,34 @@ test(
     assert.equal(calls, 0);
   },
 );
+
+test('sealed child cannot smuggle forged optional action arguments', { skip }, async (t) => {
+  for (const [method, args] of [
+    ['interact', [{ id: 1 }, 1, { until: 'location-changed', aborted: false }]],
+    ['chooseDialogue', [1, { page: 1, text: 'x', aborted: false }]],
+    ['interact', [{ id: 1 }, 1, null]],
+  ]) {
+    const file = await script(
+      t,
+      `export async function run() {
+        process.stdout.write(JSON.stringify(${JSON.stringify({ t: 'call', id: 1, method, args })}) + '\\n');
+        await new Promise(() => {});
+      }`,
+    );
+    let calls = 0;
+    const player = {
+      ...fakePlayer(),
+      [method]: async () => {
+        calls++;
+      },
+    };
+    assert.deepEqual(await runSealedScript({ scriptPath: file, player }), {
+      status: 'killed',
+      reason: 'INVALID_REQUEST',
+    });
+    assert.equal(calls, 0);
+  }
+});
 
 test('sealed child cannot issue an action after declaring completion', { skip }, async (t) => {
   const log = [];

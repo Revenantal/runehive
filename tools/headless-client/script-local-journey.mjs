@@ -67,7 +67,7 @@ export function withLocalJourney({ session, player, signal }) {
   };
   wrapped.navigationProgress = (after = 0) =>
     last ? { status: 'available', ...last.progress(after) } : { status: 'unavailable' };
-  wrapped.cancelNavigation = () => {
+  wrapped.cancelNavigation = async () => {
     if (!last || !control.busy()) return false;
     last.cancel();
     return true;
