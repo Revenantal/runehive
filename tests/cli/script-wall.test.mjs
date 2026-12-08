@@ -463,6 +463,40 @@ test('refuses to run when the wall is unavailable', async () => {
   );
 });
 
+test('sealed external memory is bounded by an operating-system limit', { skip }, async (t) => {
+  const file = await script(
+    t,
+    `export async function run(player, signal) {
+    await player.say('allocation-started', signal);
+    const buffers = [];
+    try {
+      for (let i = 0; i < 128; i++) {
+        const bytes = new Uint8Array(16 * 1024 * 1024);
+        bytes.fill(1, 0, 1024 * 1024);
+        buffers.push(bytes);
+      }
+    } catch { return { status: 'warning', message: 'allocation-bounded' }; }
+    return { status: 'warning', message: 'allocation-unbounded' };
+  }`,
+  );
+  const calls = [];
+  const player = {
+    ...fakePlayer(),
+    say: async (message) => {
+      calls.push(message);
+      return {};
+    },
+  };
+  const result = await runSealedScript({
+    scriptPath: file,
+    player,
+    limits: { deadlineMs: 10000 },
+  });
+  assert.deepEqual(calls, ['allocation-started']);
+  assert.equal(result.status, 'finished');
+  assert.equal(result.value?.message, 'allocation-bounded');
+});
+
 test('a child that stops reading cannot accumulate unbounded host output', { skip }, async (t) => {
   const file = await script(
     t,

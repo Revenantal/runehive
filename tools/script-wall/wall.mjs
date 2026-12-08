@@ -9,6 +9,9 @@ const childPath = path.join(here, 'child.mjs');
 const probePath = path.join(here, 'probe.mjs');
 const helpersPath = path.resolve(here, '..', 'headless-client', 'script-helpers.mjs');
 const repoRoot = path.resolve(here, '..', '..');
+// Address-space limits include V8 reservations, not just resident memory. The limit is fixed
+// on the host and inherited by bwrap and Node; no script API can change the limit.
+const addressSpaceBytes = 1536 * 1024 * 1024;
 
 /** Perception views mirrored into the sealed child; each is plain, copied, read-only data. */
 const viewNames = [
@@ -101,14 +104,25 @@ function sealArguments(files, nodeArguments) {
   ];
 }
 
+/** Applies a hard and soft OS address-space limit before entering the unchanged wall. */
+function limitedArguments(files, nodeArguments) {
+  return [
+    `--as=${addressSpaceBytes}`,
+    '--',
+    '/usr/bin/bwrap',
+    ...sealArguments(files, nodeArguments),
+  ];
+}
+
 /** Whether the wall's prerequisites exist on this machine. */
 export function wallSupported() {
   if (process.platform !== 'linux') return { ok: false, reason: 'WALL_REQUIRES_LINUX' };
   try {
     accessSync('/usr/bin/bwrap', constants.X_OK);
+    accessSync('/usr/bin/prlimit', constants.X_OK);
     accessSync('/usr/bin/node', constants.X_OK);
   } catch {
-    return { ok: false, reason: 'WALL_REQUIRES_BWRAP_AND_USR_BIN_NODE' };
+    return { ok: false, reason: 'WALL_REQUIRES_BWRAP_PRLIMIT_AND_USR_BIN_NODE' };
   }
   return { ok: true };
 }
@@ -132,14 +146,16 @@ export function wallSelfCheck() {
     try {
       const output = await new Promise((resolve) => {
         const child = spawn(
-          '/usr/bin/bwrap',
-          sealArguments(
+          '/usr/bin/prlimit',
+          limitedArguments(
             [[probePath, '/wall/probe.mjs']],
             ['/wall/probe.mjs', String(process.pid), String(port), repoRoot],
           ),
           { stdio: ['ignore', 'pipe', 'ignore'], env: {} },
         );
         let text = '';
+        // A launch error still emits `close`; treat the missing self-check output as failure.
+        child.on('error', () => {});
         child.stdout.on('data', (chunk) => {
           if (text.length < 4096) text += chunk;
         });
@@ -201,8 +217,8 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
   const views = viewNames.filter(available);
   const actions = actionNames.filter(available);
   const child = spawn(
-    '/usr/bin/bwrap',
-    sealArguments(
+    '/usr/bin/prlimit',
+    limitedArguments(
       [
         [childPath, '/wall/child.mjs'],
         [helpersPath, '/wall/helpers.mjs'],
@@ -336,6 +352,8 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
       pendingActions--;
     }
   }
+  // A launch error still emits `close` and becomes CHILD_FAILED, never an unsealed fallback.
+  child.on('error', () => {});
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', (chunk) => {
     if (!accepting) return;
