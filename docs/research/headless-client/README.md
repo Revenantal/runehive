@@ -111,3 +111,4 @@ Run from the repository root so `.runehive/` is Git-ignored. Logs are local diag
 - [61 · Rebuild and invalidation probes](61-rebuild-and-invalidation-probes.md) — interrupted walks and one observed travel-time rebuild
 - [62 · Logs and fletching probe](62-logs-and-fletching-probe.md) — debug-assisted gathering, fletching and level-up observations
 - [63 · Conservative idle observation](63-idle-observation.md) — live movement evidence; no server-idle claim
+- [64 · Bank entry survey](64-bank-entry-survey.md) — two observed ladder ascents, no bank entry observed
