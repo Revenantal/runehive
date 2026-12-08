@@ -31,6 +31,12 @@ Walking is designed around supported, sufficiently fresh **last-observed** evide
 
 Scripts stop on refusal, uncertainty, unavailable prerequisites or other unexpected outcomes and report structured evidence to the future AI/runtime for review. A script-level escape hatch to handle unexpected action results is not part of the agreed design; any future proposal requires owner review. Stopping does not authorize an automatic retry or another option, and reporting the result does not bypass the safe-follow-on gate.
 
+### Shared interruption handling
+
+Gameplay scripts should not each implement their own response to level-ups or other interruptions. The current helper boundaries only report a currently observed continuable dialogue for review; they do not dismiss it, infer its cause, interrupt an in-flight action, or protect arbitrary low-level calls. They can conservatively stop for a dialogue a script intended to handle. Explicit low-level dialogue actions remain available.
+
+A future shared coordinator needs evidence-backed recognizers and safe-point coordination across trusted and sealed scripts. Do not interpret arbitrary text or a generic continue button as permission to dismiss a page. Before enabling any automatic handler, establish an observed, discriminating signature, correlate its evidence without relying on stale message history, revalidate the exact page immediately before dispatch, arbitrate through the existing action gate and preserve unknown outcomes. A normal handler must not preempt healthy chopping or replay a prior choice. Unknown or unrecognized interruptions should be reported rather than guessed. How to pause foreground execution without racing background handlers and in-flight actions remains open.
+
 ### Interaction conditions and observed changes
 
 Use a combination of conservative, documented defaults and caller-selected observation conditions. A default may wait for a supported interaction-specific response, such as an observed dialogue opening, but does not claim that a conversation or quest is complete. The caller can instead choose reusable conditions based on observable state—for example, that a selected target changes or the inventory becomes full—without writing polling loops. Exact syntax, default criteria, evidence attribution and behavior when multiple conditions match remain open. These helpers must not encode unverified or preloaded game mechanics.
