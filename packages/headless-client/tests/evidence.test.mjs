@@ -123,6 +123,29 @@ test('reports only valid server-observed whole-percent run energy', () => {
   }
 });
 
+test('reports the persistent run setting only from valid server variable updates', () => {
+  const evidence = new GameEvidence();
+  assert.deepEqual(evidence.runMode(), { status: 'unknown', mode: null });
+  evidence.apply(packet('VARP_SMALL', [0, 12, 1]));
+  assert.deepEqual(evidence.runMode(), { status: 'unknown', mode: null });
+  evidence.apply(packet('VARP_SMALL', [0, 173, 1]));
+  assert.deepEqual(evidence.runMode(), { status: 'known', mode: 'run' });
+  evidence.apply(packet('VARP_LARGE', [0, 173, 0, 0, 0, 0]));
+  assert.deepEqual(evidence.runMode(), { status: 'known', mode: 'walk' });
+  evidence.invalidate();
+  assert.deepEqual(evidence.runMode(), { status: 'stale', mode: 'walk' });
+  for (const bad of [
+    ['VARP_SMALL', [0, 173, 2]],
+    ['VARP_SMALL', [0, 173, 255]],
+    ['VARP_LARGE', [0, 173, 0, 0, 1, 0]],
+  ]) {
+    const malformed = new GameEvidence();
+    malformed.apply(packet(bad[0], bad[1]));
+    malformed.apply(packet('VARP_SMALL', [0, 173, 1]));
+    assert.deepEqual(malformed.runMode(), { status: 'unknown', mode: null });
+  }
+});
+
 test('reports unknown, not empty, before anything is observed', () => {
   const evidence = new GameEvidence();
   assert.deepEqual(evidence.container(3214), { status: 'unknown', slots: [] });

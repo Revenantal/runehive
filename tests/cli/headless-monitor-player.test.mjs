@@ -100,6 +100,12 @@ test('run energy remains available through the monitored facade', () => {
   assert.equal(monitorPlayer({}, () => {}).runEnergy, undefined);
 });
 
+test('run mode remains available through the monitored facade', () => {
+  const view = { status: 'known', mode: 'run' };
+  assert.equal(monitorPlayer({ runMode: () => view }, () => {}).runMode(), view);
+  assert.equal(monitorPlayer({}, () => {}).runMode, undefined);
+});
+
 test('local animation observations remain available through the monitored facade', () => {
   const snapshot = { status: 'known', instruction: { sequence: 1, animation: 42, delay: 0 } };
   const observed = monitorPlayer({ localAnimation: () => snapshot }, () => {});

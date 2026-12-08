@@ -54,6 +54,11 @@ export type SkillsView = Readonly<{ status: Freshness; skills: readonly Observed
 /** The last displayed whole-percent run energy reported by the server, if available. */
 export type RunEnergyView = Readonly<{ status: Freshness; percent: number | null }>;
 
+/** The server's persistent run setting from its transmitted variable; not a per-walk modifier. */
+export type RunModeView = Readonly<{ status: Freshness; mode: 'walk' | 'run' | null }>;
+/** The transmitted `option_run` variable in the pinned revision; verify when the revision changes. */
+const RUN_MODE_VARP = 173;
+
 /** Keeps bounded evidence while retaining other item-grid updates only for host use. */
 export class GameEvidence {
   private readonly events: EvidenceEvent[] = [];
@@ -64,6 +69,8 @@ export class GameEvidence {
   private readonly levels = new Map<number, number>();
   private runEnergyPercent: number | null = null;
   private runEnergyInvalid = false;
+  private runModeValue: 'walk' | 'run' | null = null;
+  private runModeInvalid = false;
   private stale = false;
   private readonly recent: ObservedMessage[] = [];
   private messageCount = 0;
@@ -91,6 +98,13 @@ export class GameEvidence {
     if (this.invalid || this.runEnergyInvalid || this.runEnergyPercent === null)
       return { status: this.stale ? 'stale' : 'unknown', percent: null };
     return { status: this.stale ? 'stale' : 'known', percent: this.runEnergyPercent };
+  }
+
+  /** Returns the server-reported persistent run setting; unknown until a valid update arrives. */
+  runMode(): RunModeView {
+    if (this.invalid || this.runModeInvalid || this.runModeValue === null)
+      return { status: this.stale ? 'stale' : 'unknown', mode: null };
+    return { status: this.stale ? 'stale' : 'known', mode: this.runModeValue };
   }
 
   /** Returns game messages with a sequence number above `after`, oldest first. */
@@ -131,6 +145,26 @@ export class GameEvidence {
         if (packet.payload.length !== 1 || (packet.payload[0] ?? 255) > 100)
           this.runEnergyInvalid = true;
         else if (!this.runEnergyInvalid) this.runEnergyPercent = packet.payload[0] ?? null;
+      } else if (packet.name === 'VARP_SMALL' || packet.name === 'VARP_LARGE') {
+        const payload = packet.payload;
+        const id = ((payload[0] ?? 0) << 8) | (payload[1] ?? 0);
+        if (id === RUN_MODE_VARP) {
+          const small = packet.name === 'VARP_SMALL';
+          const value = small
+            ? payload.length === 3
+              ? ((payload[2] ?? 0) << 24) >> 24
+              : -1
+            : payload.length === 6
+              ? ((payload[2] ?? 0) << 24) |
+                ((payload[3] ?? 0) << 16) |
+                ((payload[4] ?? 0) << 8) |
+                (payload[5] ?? 0) |
+                0
+              : -1;
+          if (value === 0 || value === 1) {
+            if (!this.runModeInvalid) this.runModeValue = value === 1 ? 'run' : 'walk';
+          } else this.runModeInvalid = true;
+        }
       } else if (packet.name === 'UPDATE_INV_FULL') this.fullInventory(packet.payload);
       else if (packet.name === 'UPDATE_INV_PARTIAL') this.partialInventory(packet.payload);
       else if (packet.name === 'UPDATE_INV_STOP_TRANSMIT') {

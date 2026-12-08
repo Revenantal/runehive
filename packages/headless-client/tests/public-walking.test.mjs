@@ -73,6 +73,7 @@ test('a granted walk is unsent until assets are prepared from a known position',
     'position',
     'publicChat',
     'runEnergy',
+    'runMode',
     'skills',
     'walkTo',
   ]);
@@ -126,6 +127,7 @@ test('interaction needs both the walking and interaction grants', async () => {
     'position',
     'publicChat',
     'runEnergy',
+    'runMode',
     'skills',
     'walkTo',
   ]);

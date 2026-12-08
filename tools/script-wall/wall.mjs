@@ -19,6 +19,7 @@ const viewNames = [
   'inventory',
   'skills',
   'runEnergy',
+  'runMode',
   'isIdle',
   'localAnimation',
   'npcs',

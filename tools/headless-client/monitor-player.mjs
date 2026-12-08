@@ -52,6 +52,7 @@ export function monitorPlayer(player, notify) {
     inventory: () => player.inventory(),
     skills: () => player.skills(),
     ...(player.runEnergy && { runEnergy: () => player.runEnergy() }),
+    ...(player.runMode && { runMode: () => player.runMode() }),
     messages: (after) => player.messages(after),
     publicChat: (after) => player.publicChat(after),
     ...(player.isIdle && { isIdle: () => player.isIdle() }),

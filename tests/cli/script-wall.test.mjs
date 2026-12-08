@@ -18,6 +18,7 @@ function fakePlayer(log = []) {
     position: () => ({ status: 'known', tile: { x: 3200, z: 3200, level: 0 } }),
     isIdle: () => ({ status: 'known', idle: false, evidence: 'movement-step' }),
     runEnergy: () => ({ status: 'known', percent: 73 }),
+    runMode: () => ({ status: 'known', mode: 'run' }),
     messages: () => ({ status: 'known', messages: [{ seq: 1, text: 'a' }], missed: false }),
     publicChat: () => ({ status: 'known', messages: [], missed: false }),
     walkTo: async (tile, signal) => {
@@ -51,6 +52,7 @@ test('a script uses cached views and typed actions through the wall', { skip }, 
       if (player.messages(1).messages.length !== 0) throw new Error('after');
       if (player.isIdle().idle !== false || player.isIdle().evidence !== 'movement-step') throw new Error('idle');
       if (player.runEnergy().percent !== 73) throw new Error('energy');
+      if (player.runMode().mode !== 'run') throw new Error('mode');
       player.position().tile.x = 1; // a copy: changing it must not matter
       if (player.position().tile.x !== 3200) throw new Error('shared');
     }`,

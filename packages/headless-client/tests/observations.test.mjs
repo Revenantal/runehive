@@ -45,8 +45,11 @@ test('records framed run energy and invalidates it on disconnect', () => {
   assert.deepEqual(session.evidence.runEnergy(), { status: 'unknown', percent: null });
   session.receive(Uint8Array.from([42]));
   assert.deepEqual(session.evidence.runEnergy(), { status: 'known', percent: 42 });
+  session.receive(Uint8Array.from([203, 0, 173, 1]));
+  assert.deepEqual(session.evidence.runMode(), { status: 'known', mode: 'run' });
   session.disconnect();
   assert.deepEqual(session.evidence.runEnergy(), { status: 'stale', percent: 42 });
+  assert.deepEqual(session.evidence.runMode(), { status: 'stale', mode: 'run' });
 });
 
 test('crossing a zone invalidates previously issued scene tickets', () => {

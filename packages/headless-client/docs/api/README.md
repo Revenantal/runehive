@@ -21,6 +21,7 @@ These methods are called on the `player` object supplied to trusted scripts; the
 - [`session.player.isIdle()`](is-idle.md) — conservative activity evidence; stationary state remains unknown.
 - [`session.player.localAnimation()`](local-animation.md) — read the last explicit local animation instruction, not a current idle state.
 - [`session.player.runEnergy()`](run-energy.md) — read the last reported whole-percent run energy, not run mode.
+- [`session.player.runMode()`](run-mode.md) — read the server's persistent walk or run setting.
 
 - [`session.player.inventory()`](inventory.md) and [`session.player.skills()`](skills.md) — read the last server-reported backpack, worn items, and skill levels, each with freshness.
 - [`session.player.messages(after?)`](messages.md) — read the game messages the server sent, in order, with a gap flag.
