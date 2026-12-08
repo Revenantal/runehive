@@ -212,7 +212,8 @@ test('remote animation masks do not become local observations', async () => {
 
 test('idle observation reports only an explicitly observed local movement step', async () => {
   const { PublicChatLog } = await import('../src/state/public-chat-log.ts');
-  const log = new PublicChatLog();
+  let now = 1000;
+  const log = new PublicChatLog(() => now);
   assert.deepEqual(log.isIdle(), { status: 'unknown' });
   const move = bits([
     [1, 1],
@@ -224,6 +225,34 @@ test('idle observation reports only an explicitly observed local movement step',
   ]);
   log.apply(move);
   assert.deepEqual(log.isIdle(), { status: 'known', idle: false, evidence: 'movement-step' });
+  now = 1599;
+  assert.deepEqual(log.isIdle(), { status: 'known', idle: false, evidence: 'movement-step' });
+  now = 1600;
+  assert.deepEqual(log.isIdle(), { status: 'unknown' }, 'expiry does not imply idle');
+  now = 1500;
+  assert.deepEqual(
+    log.isIdle(),
+    { status: 'unknown' },
+    'expired evidence cannot become fresh again',
+  );
+  now = 1600;
+  log.apply(move);
+  now = 1599;
+  assert.deepEqual(log.isIdle(), { status: 'unknown' }, 'a backward clock invalidates freshness');
+  now = 1600;
+  assert.deepEqual(log.isIdle(), { status: 'unknown' }, 'invalidated evidence stays unknown');
+  now = 2000;
+  log.apply(move);
+  now = 2100;
+  assert.equal(log.isIdle().status, 'known');
+  now = 2050;
+  assert.equal(
+    log.isIdle().status,
+    'unknown',
+    'even a small clock regression invalidates evidence',
+  );
+  now = 2100;
+  assert.equal(log.isIdle().status, 'unknown');
   const noMove = bits([
     [0, 1],
     [0, 8],
@@ -238,6 +267,29 @@ test('idle observation reports only an explicitly observed local movement step',
     { status: 'stale' },
     'malformed data cannot preserve a current claim',
   );
+});
+
+test('unavailable or invalid clocks cannot establish current movement evidence', async () => {
+  const { PublicChatLog } = await import('../src/state/public-chat-log.ts');
+  const move = bits([
+    [1, 1],
+    [1, 2],
+    [4, 3],
+    [0, 1],
+    [0, 8],
+    [2047, 11],
+  ]);
+  for (const now of [
+    undefined,
+    () => NaN,
+    () => {
+      throw new Error('clock');
+    },
+  ]) {
+    const log = new PublicChatLog(now);
+    log.apply(move);
+    assert.deepEqual(log.isIdle(), { status: 'unknown' });
+  }
 });
 
 test('a remote movement update does not imply the local character moved', async () => {

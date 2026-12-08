@@ -39,6 +39,31 @@ export class PublicChatLog {
   private stale = false;
   private readonly limit = 100;
   private lastAnimation: LocalAnimationView['instruction'] = null;
+  private movementObservedAt: number | null = null;
+  private lastClock: number | null = null;
+  private readonly now: () => number | null;
+
+  /** Uses a host-owned monotonic clock solely to expire movement evidence. */
+  constructor(now: () => number | null = () => null) {
+    this.now = now;
+  }
+
+  /** Reads the clock conservatively if it is unavailable or invalid. */
+  private clock(): number | null {
+    try {
+      const value = this.now();
+      if (
+        value === null ||
+        !Number.isFinite(value) ||
+        (this.lastClock !== null && value < this.lastClock)
+      )
+        return null;
+      this.lastClock = value;
+      return value;
+    } catch {
+      return null;
+    }
+  }
 
   /** Applies one complete player-info payload; a protocol loss makes the log stale. */
   apply(payload: Uint8Array): void {
@@ -48,6 +73,7 @@ export class PublicChatLog {
       return;
     }
     this.seen = true;
+    this.movementObservedAt = this.tracker.localMoved ? this.clock() : null;
     this.lastAnimation = this.tracker.localAnimation;
     for (const chat of chats) {
       // The client shows nothing without a known sender, and does not display its own text-less updates.
@@ -72,6 +98,14 @@ export class PublicChatLog {
   /** Reports observed movement; no movement or animation instruction proves idle. */
   isIdle(): IdleView {
     if (this.stale) return { status: 'stale' };
+    const now = this.clock();
+    const age =
+      now !== null && this.movementObservedAt !== null ? now - this.movementObservedAt : -1;
+    // A tick-sized freshness window only expires evidence. It never proves idle or ends an action.
+    if (age < 0 || age >= 600) {
+      this.movementObservedAt = null;
+      return { status: 'unknown' };
+    }
     return this.seen && this.tracker.localMoved
       ? { status: 'known', idle: false, evidence: 'movement-step' }
       : { status: 'unknown' };

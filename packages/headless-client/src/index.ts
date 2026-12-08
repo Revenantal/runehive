@@ -52,7 +52,7 @@ export type HostSessionOptions = Readonly<{
   groundOptions?: (item: number) => readonly number[] | null;
   /** Grants `say`, which sends public chat as an ordinary player. */
   chat?: boolean;
-  /** Monotonic millisecond clock for rate limits; defaults to `performance.now`. */
+  /** Monotonic millisecond clock for rate limits and observation freshness; defaults to `performance.now`. */
   now?: () => number;
   /**
    * Grants NPC options and dialogue answers. The interface definitions load in the background
@@ -237,6 +237,8 @@ export async function openHostSession(
       walking
         ? (freshness) => (internalRef ? walking.scene(freshness, internalRef) : null)
         : undefined,
+      undefined,
+      options.now ?? (() => performance.now()),
     );
     if (result.status !== 'accepted') return result;
     const internal = result.session;

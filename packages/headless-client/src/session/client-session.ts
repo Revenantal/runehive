@@ -47,13 +47,18 @@ export class ClientSession {
     accepted: Extract<LoginResult, { status: 'accepted' }>,
     sceneProvider: (freshness: SceneFreshness) => MovementScene | null = () => null,
     movementGate?: MovementGate,
+    now?: () => number | null,
   ) {
     this.transport = transport;
     this.outgoing = accepted.outgoing;
     this.sceneProvider = sceneProvider;
-    this.observations = new SessionObservations(accepted.incoming, () => {
-      this.movement.update(this.observations.snapshot());
-    });
+    this.observations = new SessionObservations(
+      accepted.incoming,
+      () => {
+        this.movement.update(this.observations.snapshot());
+      },
+      now,
+    );
     this.movement = new MovementController(
       {
         position: () => this.position(),
@@ -360,6 +365,7 @@ export async function openSession(
   signal: AbortSignal,
   sceneProvider?: (freshness: SceneFreshness) => MovementScene | null,
   movementGate?: MovementGate,
+  now?: () => number | null,
 ): Promise<
   | Readonly<{ status: 'accepted'; session: ClientSession }>
   | Exclude<LoginResult, { status: 'accepted' }>
@@ -369,7 +375,7 @@ export async function openSession(
   try {
     return {
       status: 'accepted',
-      session: new ClientSession(transport, result, sceneProvider, movementGate),
+      session: new ClientSession(transport, result, sceneProvider, movementGate, now),
     };
   } catch (error) {
     transport.close();

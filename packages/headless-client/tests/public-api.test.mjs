@@ -156,3 +156,36 @@ test('say exists only when granted, validates text, writes one cipher-framed mes
   assert.equal((await player.say('Again', signal)).reason, 'rate-limited');
   assert.equal(written.length, base + 1);
 });
+
+test('public idle evidence expires using the host-owned clock', async () => {
+  const socket = transport();
+  let now = 10;
+  const result = await openHostSession(socket, inputs, new AbortController().signal, {
+    now: () => now,
+  });
+  assert.equal(result.status, 'accepted');
+  const cipher = new Isaac([51, 52, 53, 54]);
+  const bits = [
+    [1, 1],
+    [1, 2],
+    [4, 3],
+    [0, 1],
+    [0, 8],
+    [2047, 11],
+  ]
+    .map(([n, size]) => n.toString(2).padStart(size, '0'))
+    .join('');
+  const payload = Array.from({ length: Math.ceil(bits.length / 8) }, (_, i) =>
+    parseInt(bits.slice(i * 8, i * 8 + 8).padEnd(8, '0'), 2),
+  );
+  socket.receiver(Uint8Array.from([(167 + cipher.nextInt) & 255, 0, payload.length, ...payload]));
+  assert.deepEqual(result.session.player.isIdle(), {
+    status: 'known',
+    idle: false,
+    evidence: 'movement-step',
+  });
+  now += 600;
+  assert.deepEqual(result.session.player.isIdle(), { status: 'unknown' });
+  socket.failure('TRANSPORT_CLOSED');
+  assert.deepEqual(result.session.player.isIdle(), { status: 'stale' });
+});

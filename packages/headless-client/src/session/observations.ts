@@ -20,7 +20,7 @@ export class SessionObservations {
   readonly scene = new SceneFreshness();
   readonly journal = new SceneJournal();
   readonly evidence = new GameEvidence();
-  readonly publicChat = new PublicChatLog();
+  readonly publicChat: PublicChatLog;
   private readonly npcTracker = new NpcTracker();
   private readonly groundTracker = new GroundItemTracker();
   readonly interfaceState = new InterfaceTracker();
@@ -28,9 +28,14 @@ export class SessionObservations {
   private readonly onUpdate: () => void;
 
   /** Creates a session-specific decoder with a fresh incoming cipher. */
-  constructor(cipher: OpcodeCipher, onUpdate: () => void = () => {}) {
+  constructor(
+    cipher: OpcodeCipher,
+    onUpdate: () => void = () => {},
+    now: () => number | null = () => null,
+  ) {
     this.frames = new PacketStream(cipher, SERVER_PACKETS, 65535);
     this.onUpdate = onUpdate;
+    this.publicChat = new PublicChatLog(now);
   }
 
   /** Applies received data, invalidating state on unsupported or malformed protocol input. */
