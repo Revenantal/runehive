@@ -169,7 +169,7 @@ export type PlayerView = Readonly<{
     target: InteractionTarget,
     option: number,
     signal: AbortSignal,
-    policy?: Readonly<{ until: 'location-changed' }>,
+    policy?: Readonly<{ until: 'location-changed' | 'main-interface-changed' }>,
   ) => Promise<InteractionOutcome>;
 }>;
 /** Session lifecycle authority retained by the trusted host. */
@@ -280,6 +280,7 @@ export async function openHostSession(
         ? new HostInteraction(walking, {
             position: () => internal.position(),
             sceneJournal: () => internal.sceneJournal(),
+            mainInterface: () => internal.interfaceState.mainInterface(),
             evidence: internal.evidence,
             scene: () => internal.captureScene(),
             hasUnresolvedMovement: () =>
@@ -429,7 +430,7 @@ export async function openHostSession(
               target: InteractionTarget,
               option: number,
               deadline: AbortSignal,
-              policy?: Readonly<{ until: 'location-changed' }>,
+              policy?: Readonly<{ until: 'location-changed' | 'main-interface-changed' }>,
             ) => interaction.interact(target, option, deadline, policy),
           }
         : {}),

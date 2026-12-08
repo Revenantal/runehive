@@ -75,6 +75,8 @@ test(
       `export async function run(player) {
       const result = await player.chooseDialogue(2, new AbortController().signal, {page: 7, text: 'Make 1'});
       if (result.status !== 'completed') throw new Error('choice');
+      const opened = await player.interact({id: 2}, 2, new AbortController().signal, {until: 'main-interface-changed'});
+      if (opened.status !== 'completed') throw new Error('interface');
       const c = new AbortController();
       const waiting = player.interact({id: 1}, 1, c.signal, {until: 'location-changed'});
       c.abort();
@@ -91,6 +93,7 @@ test(
       },
       interact: async (target, option, signal, policy) => {
         calls.push({ target, option, policy });
+        if (policy.until === 'main-interface-changed') return { status: 'completed' };
         if (!signal.aborted)
           await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
         return { status: 'unknown', reason: 'cancelled' };
@@ -102,6 +105,7 @@ test(
     });
     assert.deepEqual(calls, [
       { number: 2, expected: { page: 7, text: 'Make 1' } },
+      { target: { id: 2 }, option: 2, policy: { until: 'main-interface-changed' } },
       { target: { id: 1 }, option: 1, policy: { until: 'location-changed' } },
     ]);
   },

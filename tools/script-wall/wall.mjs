@@ -305,7 +305,8 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
       const keys = Object.keys(trailing).sort();
       if (
         (method === 'interact' &&
-          (keys.join(',') !== 'until' || trailing.until !== 'location-changed')) ||
+          (keys.join(',') !== 'until' ||
+            !['location-changed', 'main-interface-changed'].includes(trailing.until))) ||
         (method === 'interactNpc' &&
           (keys.join(',') !== 'until' || trailing.until !== 'main-interface-changed')) ||
         (method === 'chooseDialogue' &&

@@ -11,6 +11,7 @@ import { compressRoute } from '../protocol/walk.ts';
 import type { GroundItemOption } from '../protocol/interaction.ts';
 import type { EvidenceEvent, GameEvidence } from '../state/evidence.ts';
 import type { GroundItemsView } from '../state/ground-items.ts';
+import type { MainInterfaceView } from '../state/interfaces.ts';
 import type { PositionObservation, Tile } from '../state/position.ts';
 import type { HostWalking } from './host-walking.ts';
 
@@ -30,7 +31,8 @@ export type NearbyLocations =
 export type InteractionEvidence =
   | EvidenceEvent
   | Readonly<{ kind: 'location-changed'; tile: Tile; before: number; after: number | null }>
-  | Readonly<{ kind: 'level-changed'; before: number; after: number }>;
+  | Readonly<{ kind: 'level-changed'; before: number; after: number }>
+  | Readonly<{ kind: 'main-interface-changed'; before: number | null; after: number }>;
 /** An interaction result that says whether a request may have reached the server. */
 export type InteractionOutcome = Readonly<{
   status: 'completed' | 'unknown';
@@ -46,6 +48,7 @@ export type InteractionSession = Readonly<{
   evidence: GameEvidence;
   scene(): MovementScene | null;
   hasUnresolvedMovement(): boolean;
+  mainInterface?(): MainInterfaceView;
   send(
     start: Tile,
     waypoints: readonly Tile[],
@@ -239,9 +242,14 @@ export class HostInteraction {
     target: InteractionTarget,
     option: number,
     signal: AbortSignal,
-    policy?: Readonly<{ until: 'location-changed' }>,
+    policy?: Readonly<{ until: 'location-changed' | 'main-interface-changed' }>,
   ): Promise<InteractionOutcome> {
-    if (policy !== undefined && policy?.until !== 'location-changed')
+    if (
+      policy !== undefined &&
+      (!policy ||
+        Object.keys(policy).join(',') !== 'until' ||
+        !['location-changed', 'main-interface-changed'].includes(policy.until))
+    )
       return unsent('invalid-completion-policy');
     if ((target as { kind?: string } | null)?.kind === 'ground-item')
       return policy
@@ -255,7 +263,7 @@ export class HostInteraction {
     target: NearbyLocation,
     option: number,
     signal: AbortSignal,
-    policy?: Readonly<{ until: 'location-changed' }>,
+    policy?: Readonly<{ until: 'location-changed' | 'main-interface-changed' }>,
   ): Promise<InteractionOutcome> {
     if (this.state !== 'idle' || this.session.hasUnresolvedMovement())
       return unsent('action-unresolved');
@@ -311,6 +319,12 @@ export class HostInteraction {
       level: start.level,
     }));
     this.humanInput = false;
+    const mainBefore =
+      policy?.until === 'main-interface-changed' ? this.session.mainInterface?.() : undefined;
+    if (policy?.until === 'main-interface-changed' && mainBefore?.status !== 'known')
+      return unsent('main-unavailable');
+    if (policy?.until === 'main-interface-changed' && mainBefore?.main)
+      return unsent('main-already-open');
     const mark = this.session.evidence.mark();
     const journalBefore = this.session.sceneJournal();
     const eventsBefore = journalBefore.status === 'available' ? journalBefore.events.length : null;
@@ -336,8 +350,9 @@ export class HostInteraction {
       mark,
       eventsBefore,
       signal,
-      policy ? (evidence) => evidence.some((item) => item.kind === 'location-changed') : undefined,
+      policy ? (evidence) => evidence.some((item) => item.kind === policy.until) : undefined,
       cannotReach,
+      mainBefore,
     );
     this.state =
       result.status === 'completed' || result.reason === 'cannot-reach-reported'
@@ -505,6 +520,7 @@ export class HostInteraction {
     signal: AbortSignal,
     complete?: (evidence: readonly InteractionEvidence[]) => boolean,
     refused?: (evidence: readonly InteractionEvidence[]) => string | null,
+    mainBefore?: MainInterfaceView,
   ): Promise<InteractionOutcome> {
     /** Collects the evidence log and target change observed since the request. */
     const build = (): InteractionEvidence[] | null => {
@@ -527,6 +543,15 @@ export class HostInteraction {
               before: target.id,
               after: event.change.id,
             });
+      }
+      if (mainBefore?.status === 'known') {
+        const current = this.session.mainInterface?.();
+        if (current?.status === 'known' && current.main && !mainBefore.main)
+          extra.push({
+            kind: 'main-interface-changed',
+            before: null,
+            after: current.main.id,
+          });
       }
       // A climb is seen as the character's own level changing after the request, which a ladder,
       // stair or trapdoor does without changing the location itself.

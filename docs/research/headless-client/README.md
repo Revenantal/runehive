@@ -115,3 +115,4 @@ Run from the repository root so `.runehive/` is Git-ignored. Logs are local diag
 - [65 · Bank survey death](65-bank-survey-death.md) — observed death, backpack loss and unsafe continuation after a respawn
 - [66 · Run energy and controls](66-run-energy-controls.md) — static run-setting, depletion and button-side-effect research
 - [67 · Run toggle, live](67-run-toggle-live.md) — one stationary run and walk request, confirmed by the server's setting
+- [68 · Draynor bank, read-only](68-draynor-bank-read-only.md) — booth opening and side-grid observation; no item movements

@@ -39,6 +39,7 @@ function fixture(onSend, climb = { level: 0 }) {
   };
   const evidence = new GameEvidence();
   const sends = [];
+  const main = { view: { status: 'known', main: null } };
   const session = {
     position: () => ({ status: 'known', tile: { x: 3226, z: 3230, level: climb.level } }),
     sceneJournal: () => ({ ...journal, events: [...journal.events] }),
@@ -50,12 +51,13 @@ function fixture(onSend, climb = { level: 0 }) {
       ticket: { isCurrent: () => true },
     }),
     hasUnresolvedMovement: () => false,
+    mainInterface: () => main.view,
     async send(start, waypoints, request) {
       sends.push({ start, waypoints, request });
-      onSend?.({ journal, evidence });
+      onSend?.({ journal, evidence, main });
     },
   };
-  return { interaction: new HostInteraction({ staticAssets: assets }, session), sends };
+  return { interaction: new HostInteraction({ staticAssets: assets }, session), sends, main };
 }
 
 test('lists only observed interactive locations with client labels', () => {
@@ -95,6 +97,50 @@ test('walks beside the location, sends one option, and completes on an observed 
   assert.equal(sends.length, 1);
   assert.deepEqual(sends[0].request, { x: 3230, z: 3230, id: 1, option: 1 });
   assert.deepEqual(sends[0].waypoints, [{ x: 3229, z: 3230, level: 0 }]);
+});
+
+test('location action completes on an observed main interface change when requested', async () => {
+  const { interaction, sends } = fixture(({ main }) => {
+    main.view = {
+      status: 'known',
+      main: { id: 5292, revision: 1, components: [], complete: true },
+    };
+  });
+  const [tree] = interaction.nearby().locations;
+  const outcome = await interaction.interact(tree, 1, AbortSignal.timeout(2000), {
+    until: 'main-interface-changed',
+  });
+  assert.equal(outcome.status, 'completed');
+  assert.deepEqual(outcome.evidence, [
+    { kind: 'main-interface-changed', before: null, after: 5292 },
+  ]);
+  assert.equal(sends.length, 1);
+  assert.equal(interaction.unresolved, false);
+});
+
+test('interface policy refuses stale baseline and preserves unknown after no change', async () => {
+  const { interaction, sends, main } = fixture();
+  const [tree] = interaction.nearby().locations;
+  main.view = { status: 'stale', main: null };
+  const stale = await interaction.interact(tree, 1, AbortSignal.timeout(100), {
+    until: 'main-interface-changed',
+  });
+  assert.equal(stale.reason, 'main-unavailable');
+  assert.equal(stale.requestSent, false);
+  main.view = { status: 'known', main: { id: 100, revision: 1, components: [], complete: true } };
+  const open = await interaction.interact(tree, 1, AbortSignal.timeout(100), {
+    until: 'main-interface-changed',
+  });
+  assert.equal(open.reason, 'main-already-open');
+  assert.equal(open.requestSent, false);
+  main.view = { status: 'known', main: null };
+  const unknown = await interaction.interact(tree, 1, AbortSignal.timeout(100), {
+    until: 'main-interface-changed',
+  });
+  assert.equal(unknown.status, 'unknown');
+  assert.equal(unknown.requestSent, true);
+  assert.equal(interaction.unresolved, true);
+  assert.equal(sends.length, 1);
 });
 
 test('a climb completes when the character is seen on another level', async () => {
