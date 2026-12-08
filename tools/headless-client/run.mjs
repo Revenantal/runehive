@@ -54,6 +54,18 @@ export async function runFormalClient({
   let sealedLoader;
   let sealedEventLoader;
   if (sealedSamples) {
+    // A process-local barrier cannot preserve unknown sent outcomes across restarts.
+    if (
+      ![
+        'beforeWalk',
+        'afterWalk',
+        'beforeChat',
+        'afterChat',
+        'beforeInteraction',
+        'afterInteraction',
+      ].every((name) => typeof services[name] === 'function')
+    )
+      throw new Error('SEALED_RECOVERY_REQUIRED');
     // Verify isolation before opening a game session; never fall back to worker execution.
     const wall = await import('../script-wall/wall.mjs');
     const check = await (services.wallSelfCheck ?? wall.wallSelfCheck)();
@@ -511,6 +523,7 @@ export async function runFormalClient({
             const runner = createScriptRunner({
               player: scriptJourney?.player ?? activePlayer,
               onScriptStop: scriptJourney?.stop,
+              canStart: () => !recoveryBlocked,
               load: loadScript,
               notify,
               signal: stop.signal,

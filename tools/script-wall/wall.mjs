@@ -234,8 +234,6 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
   let lastCallId = 0;
   const activeActions = new Set();
   const actionControllers = new Map();
-  const locationChangeActions = new Set();
-  let preservePending = false;
   let calls = 0;
   let messages = 0;
   const recent = [];
@@ -245,13 +243,9 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
   const controller = new AbortController();
   const finish = (status, reason) => {
     accepting = false;
-    // A sandbox deadline is not evidence that a healthy location interaction stopped. Let the
-    // host keep observing an explicitly long-running action until it settles or the owner cancels.
-    if (reason === 'DEADLINE' && locationChangeActions.size > 0) {
-      preservePending = true;
-      for (const [id, action] of actionControllers)
-        if (!locationChangeActions.has(id)) action.abort();
-    } else controller.abort();
+    // Abort host observation, not the in-game action. A sent request with no completion evidence
+    // remains unknown and recovery-gated; aborting a wait never proves the game stopped it.
+    controller.abort();
     outcome ??= { status, reason };
     child.kill('SIGKILL');
   };
@@ -329,7 +323,6 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
     const signals = [controller.signal, actionController.signal];
     if (!waitsForLocationChange) signals.push(AbortSignal.timeout(config.actionTimeoutMs));
     const deadline = AbortSignal.any(signals);
-    if (waitsForLocationChange) locationChangeActions.add(id);
     pendingActions++;
     try {
       const value =
@@ -347,7 +340,6 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
     } catch {
       if (accepting) write({ t: 'resp', id, ok: false, error: 'REQUEST_REFUSED' });
     } finally {
-      locationChangeActions.delete(id);
       actionControllers.delete(id);
       pendingActions--;
     }
@@ -437,7 +429,7 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
   );
   clearInterval(interval);
   clearTimeout(deadlineTimer);
-  if (!preservePending) controller.abort();
+  controller.abort();
   // A dead child is not evidence that a host action stopped. Keep the runner occupied until
   // outstanding requests settle; a non-cooperative action must not permit a new script.
   await Promise.allSettled([...activeActions]);

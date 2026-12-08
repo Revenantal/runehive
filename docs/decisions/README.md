@@ -75,3 +75,4 @@ What gets easier, what gets harder, and what we must now do.
 | [0031. A walk that loses scene evidence may be superseded by a fresh walk](0031-interrupted-walks-may-be-superseded.md) | Accepted |
 | [0032. Walks may cross zones, hand over early, and step diagonally](0032-rolling-walks-and-diagonal-steps.md) | Accepted |
 | [0033. Level changes use the client's own Climb options](0033-level-changes-by-client-option.md) | Accepted |
+| [0034. Bound orphaned observation without cancelling the game action](0034-bounded-orphaned-observation.md) | Accepted |

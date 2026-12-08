@@ -121,6 +121,27 @@ test('a deadline without evidence is unknown and blocks the next action', async 
   assert.equal(sends.length, 1);
 });
 
+test('aborting a long-running observation sends no cancellation and retains uncertainty', async () => {
+  const { interaction, sends } = fixture();
+  const [tree] = interaction.nearby().locations;
+  const controller = new AbortController();
+  const pending = interaction.interact(tree, 1, controller.signal, { until: 'location-changed' });
+  await new Promise((resolve) => setTimeout(resolve, 120));
+  assert.equal(sends.length, 1);
+  controller.abort();
+  const outcome = await pending;
+  assert.deepEqual(
+    [outcome.status, outcome.reason, outcome.requestSent],
+    ['unknown', 'deadline-or-cancellation', true],
+  );
+  assert.equal(sends.length, 1);
+  assert.equal(interaction.unresolved, true);
+  assert.equal(
+    (await interaction.interact(tree, 1, new AbortController().signal)).reason,
+    'action-unresolved',
+  );
+});
+
 test('long-running interaction polling removes completed abort listeners', async () => {
   const { interaction } = fixture();
   const [tree] = interaction.nearby().locations;

@@ -70,6 +70,33 @@ test('switching stops the old script fully before the new one starts', async () 
   await runner.stop('bot');
 });
 
+test('a recovery barrier raised while stopping prevents the replacement script', async () => {
+  let recovery = false;
+  const loaded = [];
+  const runner = createScriptRunner({
+    player: {},
+    canStart: () => !recovery,
+    load: async (name) => {
+      loaded.push(name);
+      return {
+        source: '// test',
+        run: async (_player, signal) => {
+          await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+          recovery = true;
+        },
+      };
+    },
+    notify: () => {},
+    signal: new AbortController().signal,
+  });
+  await runner.start('first.mjs');
+  await assert.rejects(runner.start('second.mjs'), /ACTION_RECOVERY_REQUIRED/);
+  assert.deepEqual(loaded, ['first.mjs']);
+  assert.equal(runner.running(), null);
+  await assert.rejects(runner.start('third.mjs'), /ACTION_RECOVERY_REQUIRED/);
+  assert.deepEqual(loaded, ['first.mjs']);
+});
+
 test('overlapping requests are handled one after another', async () => {
   const { runner, log } = setup();
   await Promise.all([runner.start('walk.mjs'), runner.start('tree.mjs'), runner.stop()]);

@@ -459,6 +459,30 @@ test('interactions persist only a category and settle on recognized evidence', (
   worker.emit('exit', 0);
 });
 
+test('a sent interaction with an aborted observation survives worker replacement as unknown', (t) => {
+  const { store, workers, manager, advance } = setup(t);
+  const host = manager();
+  const run = host.start(request()).run;
+  const worker = workers[0];
+  worker.emit('message', { type: 'connected' });
+  store.beginInteraction('test', run, walkId, 'location');
+  assert.equal(
+    store.finishInteraction('test', run, walkId, {
+      status: 'unknown',
+      reason: 'deadline-or-cancellation',
+      requestSent: true,
+    }),
+    false,
+  );
+  worker.emit('message', { type: 'logout', status: 'closed' });
+  worker.emit('exit', 0);
+  advance();
+  assert.deepEqual(store.read('test').pending, [
+    { id: walkId, kind: 'interact', category: 'location' },
+  ]);
+  assert.throws(() => manager().start(request()), { message: 'RECOVERY_REQUIRED' });
+});
+
 test('interaction refusals proven unsent settle and invalid categories are rejected', (t) => {
   const { store, workers, manager } = setup(t);
   manager().start(request());

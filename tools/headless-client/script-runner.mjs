@@ -16,6 +16,7 @@ export function createScriptRunner({
   signal,
   debug,
   onScriptStop,
+  canStart = () => true,
   graceMs = stopGraceMs,
 }) {
   let current = null;
@@ -50,10 +51,14 @@ export function createScriptRunner({
   /** Stops any running script, loads the named one and starts it. */
   async function doStart(name, source) {
     if (stuck) throw new Error('SCRIPT_DID_NOT_STOP');
+    if (!canStart()) throw new Error('ACTION_RECOVERY_REQUIRED');
     const previous = current?.name;
     await halt(source);
+    // Halting an in-flight action may itself create an unknown durable outcome.
+    if (!canStart()) throw new Error('ACTION_RECOVERY_REQUIRED');
     if (previous) record('script-stopped', previous, source, 'info', { reason: 'replaced' });
     const loaded = await load(name);
+    if (!canStart()) throw new Error('ACTION_RECOVERY_REQUIRED');
     const controller = new AbortController();
     const forward = () => controller.abort();
     signal.addEventListener('abort', forward, { once: true });
@@ -84,6 +89,7 @@ export function createScriptRunner({
     record('script-started', name, source);
     entry.done = (async () => {
       try {
+        if (!canStart()) throw new Error('ACTION_RECOVERY_REQUIRED');
         const result = !controller.signal.aborted
           ? await loaded.run(withScriptHelpers(player, controller.signal), controller.signal)
           : undefined;

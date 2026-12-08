@@ -6,6 +6,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import { runSealedScript, wallSelfCheck, wallSupported } from '../../tools/script-wall/wall.mjs';
 import { run as walkLoop } from '../../tools/headless-client/scripts/navigation/walk-loop.mjs';
+import { createScriptRunner } from '../../tools/headless-client/script-runner.mjs';
+import { createRecoveryStore } from '../../tools/bot-service/recovery-store.mjs';
 
 const supported = wallSupported();
 const skip = supported.ok ? false : `sealed wall unavailable: ${supported.reason}`;
@@ -146,47 +148,126 @@ test(
   },
 );
 
-test('wall deadlines do not interrupt a location-change action', { skip }, async (t) => {
-  const file = await script(
-    t,
-    `export async function run(player, signal) {
+test(
+  'a sealed deadline bounds observation but waits for uncertain action settlement',
+  { skip },
+  async (t) => {
+    const file = await script(
+      t,
+      `export async function run(player, signal) {
       await player.interact({id:1}, 1, signal, {until:'location-changed'});
     }`,
-  );
-  let release;
-  let started;
-  let observedSignal;
-  const actionStarted = new Promise((resolve) => {
-    started = resolve;
-  });
-  const player = {
-    ...fakePlayer(),
-    interact: (_target, _option, signal) => {
-      observedSignal = signal;
-      started();
-      return new Promise((resolve) => {
-        release = resolve;
-      });
-    },
-  };
-  let finished = false;
-  const running = runSealedScript({
-    scriptPath: file,
-    player,
-    limits: { actionTimeoutMs: 30, deadlineMs: 200 },
-  }).then((result) => {
-    finished = true;
-    return result;
-  });
-  await actionStarted;
-  await new Promise((resolve) => setTimeout(resolve, 300));
-  assert.equal(observedSignal.aborted, false, 'deadlines do not terminate the action');
-  assert.equal(finished, false, 'the runner remains occupied while the host action is unresolved');
-  release({ status: 'completed', reason: 'outcome-observed' });
-  assert.deepEqual(await running, { status: 'killed', reason: 'DEADLINE' });
-});
+    );
+    let release;
+    let started;
+    let observedSignal;
+    const actionStarted = new Promise((resolve) => {
+      started = resolve;
+    });
+    const player = {
+      ...fakePlayer(),
+      interact: async (_target, _option, signal) => {
+        observedSignal = signal;
+        started();
+        if (!signal.aborted)
+          await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+        await new Promise((resolve) => {
+          release = resolve;
+        });
+        return { status: 'unknown', reason: 'deadline-or-cancellation', requestSent: true };
+      },
+    };
+    let finished = false;
+    const running = runSealedScript({
+      scriptPath: file,
+      player,
+      limits: { actionTimeoutMs: 30, deadlineMs: 500 },
+    }).then((result) => {
+      finished = true;
+      return result;
+    });
+    await actionStarted;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(
+      observedSignal.aborted,
+      false,
+      'the ordinary action timeout does not stop observation',
+    );
+    if (!observedSignal.aborted)
+      await new Promise((resolve) =>
+        observedSignal.addEventListener('abort', resolve, { once: true }),
+      );
+    assert.equal(finished, false, 'the runner waits for the host to settle the unknown outcome');
+    release();
+    assert.deepEqual(await running, { status: 'killed', reason: 'DEADLINE' });
+  },
+);
 
-test('owner cancellation remains effective after a sealed deadline', { skip }, async (t) => {
+test(
+  'a deadline preserves sent-interaction recovery and refuses replacement scripts',
+  { skip },
+  async (t) => {
+    const file = await script(
+      t,
+      `export async function run(player, signal) {
+    await player.interact({id: 1}, 1, signal, {until: 'location-changed'});
+  }`,
+    );
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'rh-wall-recovery-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const store = createRecoveryStore(directory);
+    const run = '00000000-0000-4000-8000-000000000001';
+    const action = '00000000-0000-4000-8000-000000000002';
+    store.reserve('test', run);
+    let recoveryBlocked = false;
+    let sends = 0;
+    const player = {
+      ...fakePlayer(),
+      interact: async (_target, _option, signal) => {
+        store.beginInteraction('test', run, action, 'location');
+        sends++;
+        if (!signal.aborted)
+          await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+        const outcome = {
+          status: 'unknown',
+          reason: 'deadline-or-cancellation',
+          requestSent: true,
+        };
+        recoveryBlocked = !store.finishInteraction('test', run, action, outcome);
+        return outcome;
+      },
+    };
+    const runner = createScriptRunner({
+      player,
+      canStart: () => !recoveryBlocked,
+      load: async () => ({
+        source: '// test',
+        run: (wrapped, signal) =>
+          runSealedScript({
+            scriptPath: file,
+            player: wrapped,
+            signal,
+            limits: { deadlineMs: 300 },
+          }),
+      }),
+      notify: () => {},
+      signal: new AbortController().signal,
+    });
+    const initial = await runner.start('first');
+    await initial.done;
+    assert.equal(sends, 1, 'aborting the observation sends no game cancellation');
+    assert.deepEqual(store.read('test').pending, [
+      { id: action, kind: 'interact', category: 'location' },
+    ]);
+    await assert.rejects(runner.start('replacement'), /ACTION_RECOVERY_REQUIRED/);
+    assert.throws(
+      () => store.reserve('test', '00000000-0000-4000-8000-000000000003'),
+      /RECOVERY_REQUIRED/,
+    );
+  },
+);
+
+test('owner cancellation aborts observation before a sealed deadline', { skip }, async (t) => {
   const file = await script(
     t,
     `export async function run(player, signal) {
@@ -213,13 +294,12 @@ test('owner cancellation remains effective after a sealed deadline', { skip }, a
     scriptPath: file,
     player,
     signal: owner.signal,
-    limits: { deadlineMs: 200 },
+    limits: { deadlineMs: 10000 },
   });
   await actionStarted;
-  await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal(aborted, false);
   owner.abort();
-  assert.deepEqual(await running, { status: 'killed', reason: 'DEADLINE' });
+  assert.deepEqual(await running, { status: 'cancelled', reason: 'cancelled' });
   assert.equal(aborted, true);
 });
 

@@ -299,6 +299,15 @@ test('sealed sample mode uses the wall after its self-check, not the worker scri
   const { services, calls } = fixture(() => {
     throw new Error('unexpected monitor');
   });
+  for (const key of [
+    'beforeWalk',
+    'afterWalk',
+    'beforeChat',
+    'afterChat',
+    'beforeInteraction',
+    'afterInteraction',
+  ])
+    services[key] = async () => true;
   services.wallSelfCheck = async () => {
     calls.push('wall-check');
     return { ok: true };

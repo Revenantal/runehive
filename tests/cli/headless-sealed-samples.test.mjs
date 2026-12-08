@@ -29,12 +29,40 @@ test('sealed sample failures are not silently retried in the worker', async () =
   });
 });
 
+test('sealed sessions without durable recovery refuse before connecting', async () => {
+  let connected = false;
+  let checked = false;
+  await assert.rejects(
+    runFormalClient({
+      env: { RUNEHIVE_SEALED_SAMPLES: '1' },
+      services: {
+        wallSelfCheck: async () => {
+          checked = true;
+          return { ok: true };
+        },
+        connect: () => {
+          connected = true;
+        },
+      },
+    }),
+    { message: 'SEALED_RECOVERY_REQUIRED' },
+  );
+  assert.equal(connected, false);
+  assert.equal(checked, false);
+});
+
 test('unavailable wall refuses before attempting a game connection', async () => {
   let connected = false;
   await assert.rejects(
     runFormalClient({
       env: { RUNEHIVE_SEALED_SAMPLES: '1' },
       services: {
+        beforeWalk: () => {},
+        afterWalk: () => {},
+        beforeChat: () => {},
+        afterChat: () => {},
+        beforeInteraction: () => {},
+        afterInteraction: () => {},
         wallSelfCheck: async () => ({ ok: false, reason: 'WALL_SELF_CHECK_FAILED' }),
         connect: () => {
           connected = true;
