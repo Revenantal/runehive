@@ -4,14 +4,45 @@ import { SocketTransport } from '../../packages/headless-client/src/session/sock
 
 const python =
   'import bz2,sys\nd=bz2.BZ2Decompressor();x=d.decompress(sys.stdin.buffer.read(),max_length=int(sys.argv[1])+1)\nif not d.eof or d.unused_data: sys.exit(1)\nsys.stdout.buffer.write(x)';
+const maxArchiveBytes = 8 * 1024 * 1024;
+
+/** Reads an archive with a fixed memory bound even without a trustworthy content length. */
+async function readArchive(response) {
+  if (!response.body) throw new Error('ASSET_HTTP_FAILURE');
+  const length = response.headers.get('content-length');
+  if (length !== null && (!/^\d+$/.test(length) || Number(length) > maxArchiveBytes)) {
+    void response.body.cancel().catch(() => {});
+    throw new Error('ASSET_ARCHIVE_TOO_LARGE');
+  }
+  const reader = response.body.getReader();
+  const output = new Uint8Array(maxArchiveBytes);
+  let used = 0;
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) return output.slice(0, used);
+      if (value.length > maxArchiveBytes - used) throw new Error('ASSET_ARCHIVE_TOO_LARGE');
+      output.set(value, used);
+      used += value.length;
+    }
+  } catch (error) {
+    void reader.cancel().catch(() => {});
+    throw error;
+  } finally {
+    reader.releaseLock();
+  }
+}
 
 /** Supplies a host-owned cache transport and bounded standard-library bzip decoder. */
 export function createClientAssetSource(host) {
   return {
     async archive(name, checksum, signal) {
       const response = await fetch(`http://${host}:8888/${name}${checksum}`, { signal });
-      if (!response.ok) throw new Error('ASSET_HTTP_FAILURE');
-      return new Uint8Array(await response.arrayBuffer());
+      if (!response.ok) {
+        void response.body?.cancel().catch(() => {});
+        throw new Error('ASSET_HTTP_FAILURE');
+      }
+      return readArchive(response);
     },
     async mapFile(id, signal) {
       const transport = new SocketTransport(net.createConnection({ host, port: 43594 }));

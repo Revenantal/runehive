@@ -19,6 +19,8 @@ export type InterfaceComponent = Readonly<{
   /** A layer's declared scroll height, or null for a non-layer. */
   scrollHeight: number | null;
   conditional: boolean;
+  /** Internal client definition only; neither visibility nor server state is implied. */
+  selector: Readonly<{ varp: number; value: number }> | null;
   text: string | null;
   /** Menu action text displayed by the ordinary client for this button. */
   buttonText?: string | null;
@@ -84,9 +86,33 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
     take(1); // transparency
     if (g1() !== 0) g1(); // over-layer
     const comparators = g1();
-    for (let i = comparators; i > 0; i--) take(3);
+    let comparator = -1;
+    let operand = -1;
+    for (let i = 0; i < comparators; i++) {
+      const kind = g1();
+      const value = g2();
+      if (i === 0) {
+        comparator = kind;
+        operand = value;
+      }
+    }
     const scripts = g1();
-    for (let i = scripts; i > 0; i--) take(g2() * 2);
+    let varp = -1;
+    let simpleScript = false;
+    for (let i = 0; i < scripts; i++) {
+      const length = g2();
+      const start = take(length * 2);
+      if (i === 0 && length === 3) {
+        const word = (index: number): number =>
+          ((data[start + index * 2] ?? 0) << 8) | (data[start + index * 2 + 1] ?? 0);
+        simpleScript = word(0) === 5 && word(2) === 0;
+        varp = word(1);
+      }
+    }
+    const selector =
+      buttonType === 5 && comparators === 1 && comparator === 1 && scripts === 1 && simpleScript
+        ? { varp, value: operand }
+        : null;
     const children: number[] = [];
     const childPositions: { x: number; y: number }[] = [];
     let hidden = false;
@@ -173,6 +199,7 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
       scrollable,
       scrollHeight,
       conditional: comparators > 0 || scripts > 0,
+      selector,
       text,
       buttonText,
       ...(inventory ? { inventory } : {}),

@@ -9,10 +9,10 @@ import type { NeighborRegion } from './covered-collision-grid.ts';
 import type { LocationCollision } from './collision-grid.ts';
 
 const limit = 8 * 1024 * 1024;
-/** Transport and decompression capabilities controlled by the host, not a script. */
+/** Host-owned transport; archive responses must be bounded to 8 MiB while being read. */
 export type ClientAssetSource = Readonly<{
   archive: (
-    name: 'config' | 'versionlist' | 'interface',
+    name: 'config' | 'versionlist' | 'interface' | 'title' | 'media',
     signedCrc: number,
     signal: AbortSignal,
   ) => Promise<Uint8Array>;

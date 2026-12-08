@@ -11,6 +11,7 @@ import { NpcTracker } from '../state/npcs.ts';
 import type { NpcsView } from '../state/npcs.ts';
 import { PublicChatLog } from '../state/public-chat-log.ts';
 import { PositionTracker } from '../state/position.ts';
+import { ServerVarpEvidence } from '../state/server-varp-evidence.ts';
 import type { PositionObservation } from '../state/position.ts';
 
 /** Tracks a session's player position from supported framed server packets. */
@@ -20,6 +21,7 @@ export class SessionObservations {
   readonly scene = new SceneFreshness();
   readonly journal = new SceneJournal();
   readonly evidence = new GameEvidence();
+  readonly serverVarps = new ServerVarpEvidence();
   readonly publicChat: PublicChatLog;
   private readonly npcTracker = new NpcTracker();
   private readonly groundTracker = new GroundItemTracker();
@@ -52,6 +54,7 @@ export class SessionObservations {
         if (packet.name === 'REBUILD_NORMAL') rebuildPending = true;
         else this.scene.onPacket(packet.name);
         this.evidence.apply(packet);
+        this.serverVarps.apply(packet);
         this.interfaceState.apply(packet);
         let zoneShift = false;
         if (packet.name === 'REBUILD_NORMAL') this.position.rebuild(packet.payload);
@@ -92,6 +95,7 @@ export class SessionObservations {
         this.failure = this.frames.error;
         this.position.invalidate();
         this.evidence.invalidate();
+        this.serverVarps.invalidate();
         this.publicChat.invalidate();
         this.npcTracker.invalidate();
         this.groundTracker.invalidate();
@@ -104,6 +108,7 @@ export class SessionObservations {
       this.failure = 'INVALID_STATE_PACKET';
       this.position.invalidate();
       this.evidence.invalidate();
+      this.serverVarps.invalidate();
       this.publicChat.invalidate();
       this.npcTracker.invalidate();
       this.groundTracker.invalidate();
@@ -129,6 +134,7 @@ export class SessionObservations {
     this.failure ??= 'DISCONNECTED';
     this.position.invalidate();
     this.evidence.invalidate();
+    this.serverVarps.invalidate();
     this.publicChat.invalidate();
     this.npcTracker.invalidate();
     this.groundTracker.invalidate();
