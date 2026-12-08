@@ -108,3 +108,63 @@ test('unoffered options, wrong items and unknown components are refused, and sil
   assert.equal(second.reason, 'action-unresolved');
   assert.equal(sent.length, 1);
 });
+
+test('a bank-style side grid is observed in its own panel and hidden by server state', async () => {
+  const tracker = new InterfaceTracker();
+  tracker.setComponents(
+    decodeInterfaceComponents(
+      archive(
+        positionedLayer(1, [{ id: 3, x: 5, y: 5 }], 100, 70, 0),
+        itemGrid(3, { width: 2, height: 1 }),
+        positionedLayer(10, [{ id: 11, x: 0, y: 0 }], 100, 100, 0),
+        itemGrid(11, { width: 2, height: 2 }),
+      ),
+    ),
+  );
+  tracker.apply(packet('IF_SETTAB', [0, 1, 0]));
+  tracker.apply(packet('IF_OPENMAIN_SIDE', [0, 1, 0, 10]));
+  const inventories = new Map([
+    [3, [{ slot: 0, item: 100, count: 5 }]],
+    [
+      11,
+      [
+        { slot: 0, item: 200, count: 1 },
+        { slot: 3, item: 201, count: 4 },
+      ],
+    ],
+  ]);
+  const sent = [];
+  const actions = new HostDialogue(
+    {
+      container: (component) => ({ status: 'known', slots: inventories.get(component) ?? [] }),
+      npcs: () => ({ status: 'known', npcs: [] }),
+      hasUnresolvedMovement: () => false,
+      send: async (build) => {
+        sent.push([...build({ nextInt: 0 })]);
+      },
+    },
+    tracker,
+  );
+  const view = actions.containers();
+  assert.equal(view.interfaceId, 1);
+  assert.deepEqual(
+    view.containers.map((container) => [container.component, container.slots.map((s) => s.slot)]),
+    [
+      [3, [0]],
+      [11, [0, 3]],
+    ],
+  );
+  const result = await actions.interactContainer(
+    { component: 11, slot: 0, item: 200, option: 1 },
+    AbortSignal.timeout(100),
+  );
+  assert.equal(result.requestSent, true);
+  assert.deepEqual(sent[0], [74, 0, 200, 0, 0, 0, 11]);
+  tracker.apply(packet('IF_SETHIDE', [0, 11, 1]));
+  assert.equal(
+    actions.containers().containers.some((c) => c.component === 11),
+    false,
+  );
+  tracker.apply(packet('IF_OPENMAIN', [0, 1]));
+  assert.equal(tracker.visibleGrids().has(11), false);
+});

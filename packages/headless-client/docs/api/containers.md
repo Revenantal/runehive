@@ -6,11 +6,11 @@ Item grids other than the backpack, such as a bank, are read and used only throu
 
 ## `containers()`
 
-Returns `{ status, interfaceId, revision, containers }` for the open **main** interface. Each container has the grid's `component`, its `total` slot count, its numbered `options` (`{ number, label }` from the client's own definition), the occupied clickable `slots` (`{ slot, item, count }`), and `scroll` (`{ offset, limit }` of the enclosing scrollable layer, or `null`).
+Returns `{ status, interfaceId, revision, containers }` for the open **main and side** interfaces (each judged inside its own panel, such as a bank's grid and its backpack grid). Each container has the grid's `component`, its `total` slot count, its numbered `options` (`{ number, label }` from the client's own definition), the occupied clickable `slots` (`{ slot, item, count }`), and `scroll` (`{ offset, limit }` of the enclosing scrollable layer, or `null`).
 
 A slot is listed only when every check passes: its whole 32-pixel rectangle lies inside the interface and every enclosing layer at the current local scroll offsets, no component drawn later overlaps it, no layer in its path is hidden or has an unknown layout or scroll, and the server reported an item in it. A scrolled-away or covered slot is withheld, not reported as empty, and an empty visible slot is simply absent. Declared component sizes are not a bound on everything a client paints, so this is a conservative filter rather than proof that the slot is unobscured. Names are not attached; the item identifier is the server's.
 
-The side interface (for example a bank's backpack grid) is not covered yet.
+The ordinary side-tab backpack is not a side interface; use `inventory()` and `interactInventory()` for it.
 
 ## `scrollContainer(component, offset)`
 

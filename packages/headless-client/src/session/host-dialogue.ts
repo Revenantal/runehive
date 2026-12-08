@@ -325,12 +325,13 @@ export class HostDialogue {
     return outcome(result.status, result.reason, result.requestSent);
   }
 
-  /** Lists the item grids in the open main interface with only their clickable occupied slots. */
+  /** Lists the item grids in the open main and side interfaces with only their clickable occupied slots. */
   containers(): ContainersView {
-    const main = this.tracker.mainInterface();
-    if (main.status !== 'known' || !main.main)
+    const open = this.tracker.interfaces();
+    const interfaceId = open.open.main ?? open.open.side;
+    if (open.status !== 'known' || interfaceId === null)
       return {
-        status: main.status,
+        status: open.status,
         interfaceId: null,
         revision: this.tracker.revision,
         containers: [],
@@ -352,12 +353,7 @@ export class HostDialogue {
           .map(({ slot, item, count }) => ({ slot, item, count })),
       });
     }
-    return {
-      status: main.status,
-      interfaceId: main.main.id,
-      revision: this.tracker.revision,
-      containers,
-    };
+    return { status: open.status, interfaceId, revision: this.tracker.revision, containers };
   }
 
   /**

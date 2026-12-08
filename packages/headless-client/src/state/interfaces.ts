@@ -110,6 +110,7 @@ export class InterfaceTracker {
   private chatId: number | null = null;
   private chat: Chat | null = null;
   private mainContent: Chat | null = null;
+  private sideContent: Chat | null = null;
   private mainHistory = new Map<number, ComponentState>();
   private mainHistoryLost = false;
   private readonly localScroll = new Map<number, number>();
@@ -193,6 +194,7 @@ export class InterfaceTracker {
     this.broken = true;
     this.chat = null;
     this.mainContent = null;
+    this.sideContent = null;
     this.chatId = null;
     this.changes++;
   }
@@ -302,20 +304,34 @@ export class InterfaceTracker {
     return { status, main: { id: main.id, revision: this.changes, components: result, complete } };
   }
 
+  /** Builds the tracked content of a newly opened interface, with states sent before it opened. */
+  private openContent(id: number, components: InterfaceComponents): Chat {
+    const members = interfaceMembers(components, id);
+    const states = new Map<number, ComponentState>();
+    for (const [component, state] of this.mainHistory)
+      if (members.has(component)) states.set(component, { ...state });
+    this.pageCount++;
+    return { id, page: this.pageCount, members, states };
+  }
+
+  /** The main and side interface contents the server currently has open, when trustworthy. */
+  private openContents(): Chat[] {
+    if (this.broken || this.stale || this.mainHistoryLost || !this.components) return [];
+    const contents: Chat[] = [];
+    if (this.mainContent && this.mainContent.id === this.main) contents.push(this.mainContent);
+    if (this.sideContent && this.sideContent.id === this.side) contents.push(this.sideContent);
+    return contents;
+  }
+
   /**
-   * Moves the ordinary player's local scroll of a layer in the open main interface, as the
+   * Moves the ordinary player's local scroll of a layer in an open main or side interface, as the
    * graphical client's scrollbar or wheel would; nothing is sent. Returns the clamped offset, or
-   * null when the layer is not a scrollable member of the observed interface.
+   * null when the layer is not a scrollable member of an observed interface.
    */
   scrollLayer(id: number, offset: number): number | null {
-    const main = this.mainContent;
     const component = this.components?.get(id);
     if (
-      this.broken ||
-      this.mainHistoryLost ||
-      !main ||
-      main.id !== this.main ||
-      !main.members.has(id) ||
+      !this.openContents().some((content) => content.members.has(id)) ||
       !component ||
       component.type !== 0 ||
       !component.scrollable ||
@@ -330,38 +346,33 @@ export class InterfaceTracker {
   }
 
   /**
-   * The item-grid slots a player could currently click in the open main interface, given local
-   * scrolling. Unknown state hides slots; this is not evidence of what each slot contains.
+   * The item-grid slots a player could currently click in the open main and side interfaces, given
+   * local scrolling. Each interface is judged within its own panel. Unknown state hides slots;
+   * this is not evidence of what each slot contains.
    */
   visibleGrids(): ReadonlyMap<number, VisibleGrid> {
-    const main = this.mainContent;
-    if (
-      this.broken ||
-      this.stale ||
-      this.mainHistoryLost ||
-      !this.components ||
-      !main ||
-      main.id !== this.main
-    )
-      return new Map();
     const components = this.components;
-    return visibleGridSlots(components, main.id, {
-      hidden: (id) => main.states.get(id)?.hidden ?? components.get(id)?.hidden ?? false,
-      layoutKnown: (id) => main.states.get(id)?.serverPosition === undefined,
-      scroll: (id) => {
-        const local = this.localScroll.get(id);
-        if (local !== undefined) return local;
-        const requested = main.states.get(id)?.serverScrollRequest;
-        return requested ?? 0;
-      },
-    });
+    const result = new Map<number, VisibleGrid>();
+    if (!components) return result;
+    for (const content of this.openContents()) {
+      const grids = visibleGridSlots(components, content.id, {
+        hidden: (id) => content.states.get(id)?.hidden ?? components.get(id)?.hidden ?? false,
+        layoutKnown: (id) => content.states.get(id)?.serverPosition === undefined,
+        scroll: (id) => {
+          const local = this.localScroll.get(id);
+          if (local !== undefined) return local;
+          return content.states.get(id)?.serverScrollRequest ?? 0;
+        },
+      });
+      for (const [id, grid] of grids) result.set(id, grid);
+    }
+    return result;
   }
 
-  /** The client's numbered options for an item grid in the open main interface, or null. */
+  /** The client's numbered options for an item grid in an open main or side interface, or null. */
   gridOptions(id: number): readonly Readonly<{ number: number; label: string }>[] | null {
-    const main = this.mainContent;
     const component = this.components?.get(id);
-    if (!main || main.id !== this.main || !main.members.has(id) || component?.type !== 2)
+    if (!this.openContents().some((content) => content.members.has(id)) || component?.type !== 2)
       return null;
     return component.inventory?.options ?? null;
   }
@@ -474,6 +485,7 @@ export class InterfaceTracker {
     };
     if (name === 'IF_OPENCHAT') {
       this.mainContent = null;
+      this.sideContent = null;
       const id = short(0);
       const members = interfaceMembers(components, id);
       const states = new Map<number, ComponentState>();
@@ -489,20 +501,18 @@ export class InterfaceTracker {
     } else if (name === 'IF_CLOSE') {
       this.chat = null;
       this.mainContent = null;
+      this.sideContent = null;
       this.recent.clear();
     } else if (name === 'IF_OPENMAIN' || name === 'IF_OPENMAIN_SIDE') {
       this.chat = null;
       this.resumed = false;
-      const id = short(0);
-      const members = interfaceMembers(components, id);
-      const states = new Map<number, ComponentState>();
-      for (const [component, state] of this.mainHistory)
-        if (members.has(component)) states.set(component, { ...state });
-      this.pageCount++;
-      this.mainContent = { id, page: this.pageCount, members, states };
+      this.mainContent = this.openContent(short(0), components);
+      this.sideContent =
+        name === 'IF_OPENMAIN_SIDE' ? this.openContent(short(2), components) : null;
     } else if (name === 'IF_OPENSIDE') {
       this.chat = null;
       this.mainContent = null;
+      this.sideContent = this.openContent(short(0), components);
       this.resumed = false;
     } else if (
       name === 'IF_SETTEXT' ||
@@ -552,7 +562,9 @@ export class InterfaceTracker {
         ? this.chat.states
         : this.mainContent?.members.has(component)
           ? this.mainContent.states
-          : this.recent;
+          : this.sideContent?.members.has(component)
+            ? this.sideContent.states
+            : this.recent;
       target.set(component, { ...(target.get(component) ?? {}), ...change });
       if (target.size > BOUND) target.delete(target.keys().next().value as number);
     }
