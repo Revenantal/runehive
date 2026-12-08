@@ -1,0 +1,7 @@
+# 69 · Modal-close ordering
+
+The revision-274 client closes its local modal after sending zero-payload `CLOSE_MODAL` (opcode 51). The pinned server's handler queues a close for player processing; it does not close the modal while decoding the request. An `IF_CLOSE` already in flight can arrive after a new request was sent, before the server processes it. Releasing an action barrier on that packet can allow a new modal to open and then be closed by the old queued request. The server may emit no separate close packet if no modal remains when it processes the request.
+
+A local write, elapsed time or uncorrelated interface packet therefore does not prove the request was processed. A later input response can also occur in the same input phase before queued player processing. A two-round-trip correlated fence might establish ordering if suitable ordinary requests and their semantics were independently proven, but no safe general-purpose correlatable request was identified. No such fence or automatic close was added.
+
+An experimental `closeMain` implementation was reviewed and removed before publication or live use. In particular, no recovery barrier may be cleared solely because an uncorrelated `IF_CLOSE` followed a close request. This is a blocker for the proposed unattended repeated bank-and-gather loop; further work needs a defensible ordering mechanism or a different evidence-backed interaction design.
