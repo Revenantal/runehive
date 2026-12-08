@@ -54,25 +54,54 @@ test('decodes layers, children and button types from the client encoding', () =>
 });
 
 test('decodes item-grid options and geometry without exposing the definition table', () => {
-  const decoded = decodeInterfaceComponents(archive(itemGrid(101), itemGrid(102, { offset: 2 })));
+  const decoded = decodeInterfaceComponents(
+    archive(
+      positionedLayer(100, [], 100, 50, 300),
+      itemGrid(101),
+      itemGrid(102, { offset: -2, offsetY: 7, slot: 19 }),
+    ),
+  );
   assert.deepEqual(decoded.get(101).inventory, {
     objectOptions: true,
     objectUse: true,
     marginX: 4,
     marginY: 3,
     offsets: false,
+    slotOffsets: Array.from({ length: 20 }, () => ({ x: 0, y: 0 })),
     options: [
       { number: 1, label: 'Withdraw-1' },
       { number: 3, label: 'Withdraw-X' },
     ],
   });
+  assert.equal(decoded.get(100).scrollHeight, 300);
+  assert.equal(decoded.get(100).scrollable, true);
+  assert.equal(decoded.get(101).scrollHeight, null);
   assert.equal(decoded.get(102).inventory.offsets, true);
+  assert.deepEqual(decoded.get(102).inventory.slotOffsets[19], { x: -2, y: 7 });
   const tracker = new InterfaceTracker();
   tracker.setComponents(decoded);
   tracker.apply(packet('IF_OPENMAIN', [0, 101]));
+  const visibleComponents = tracker.mainInterface().main.components;
+  assert.ok(visibleComponents.some((component) => component.id === 101));
   assert.ok(
-    tracker.mainInterface().main.components.every((component) => !('inventory' in component)),
+    visibleComponents.every(
+      (component) => !('inventory' in component) && !('scrollHeight' in component),
+    ),
   );
+});
+
+test('rejects every truncated layer and offset-grid definition', () => {
+  for (const bytes of [
+    archive(positionedLayer(100, [], 100, 50, 300)),
+    archive(itemGrid(102, { offset: -2, offsetY: 7, slot: 19 })),
+  ]) {
+    for (let length = 0; length < bytes.length; length++) {
+      assert.throws(
+        () => decodeInterfaceComponents(bytes.subarray(0, length)),
+        /TRUNCATED|INVALID/,
+      );
+    }
+  }
 });
 
 test('reads a page whose text and speaker arrive before the interface opens', () => {

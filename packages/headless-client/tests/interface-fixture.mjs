@@ -31,7 +31,7 @@ export const positionedLayer = (id, children, width = 10, height = 10, scrollHei
   ...children.flatMap(({ id: child, x, y }) => [...g2(child), ...g2(x & 65535), ...g2(y & 65535)]),
 ];
 /** A client item grid with optional slot offset and numbered interface options. */
-export const itemGrid = (id, { width = 2, height = 2, offset = 0 } = {}) => [
+export const itemGrid = (id, { width = 2, height = 2, offset = 0, offsetY = 0, slot = 0 } = {}) => [
   ...common(id, 2, 0, width, height),
   0,
   1,
@@ -39,8 +39,11 @@ export const itemGrid = (id, { width = 2, height = 2, offset = 0 } = {}) => [
   0,
   4,
   3, // swap, item options, use, replace and margins
-  ...(offset ? [1, ...g2(offset), ...g2(0), ...text()] : [0]),
-  ...new Array(19).fill(0),
+  ...Array.from({ length: 20 }, (_, index) =>
+    index === slot && (offset || offsetY)
+      ? [1, ...g2(offset & 65535), ...g2(offsetY & 65535), ...text()]
+      : [0],
+  ).flat(),
   ...text('Withdraw-1'),
   ...text(),
   ...text('Withdraw-X'),

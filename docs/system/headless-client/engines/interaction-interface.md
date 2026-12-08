@@ -31,7 +31,7 @@ The initial end-to-end target is a bounded ordinary-player bank session: inspect
 
 ## Grid visibility and scrolling research
 
-The pinned graphical client treats grid width and height as column and row counts. It draws 32-pixel item slots with per-grid margins and up to 20 per-slot offsets. Layer scroll positions affect drawing and hit testing; they change through ordinary local scrollbar or drag input as well as `IF_SETSCROLLPOS`. The host currently retains neither the exact scroll height nor every position and offset needed to reconstruct those operations.
+The pinned graphical client treats grid width and height as column and row counts. It draws 32-pixel item slots with per-grid margins and up to 20 per-slot offsets. Layer scroll positions affect drawing and hit testing; they change through ordinary local scrollbar or drag input as well as `IF_SETSCROLLPOS`. The host retains each layer's declared scroll height and the first 20 grid slot offsets, but does not yet track every live scroll position and component position needed to reconstruct those operations. This metadata remains host-only and is not evidence that a slot is visible.
 
 Drawing and hit testing must be checked separately. Nested drawing clips replace the parent clip rather than intersecting it, while hit testing checks each ancestor's bounds. Later sibling components and scrollbars can paint over a grid, as can post-modal feedback, the multi-combat indicator, debug text and context menus. Declared component dimensions alone do not bound all text, sprites or nested painting. Server inventory updates can include off-screen slots, so receiving an item is not evidence it was visible.
 

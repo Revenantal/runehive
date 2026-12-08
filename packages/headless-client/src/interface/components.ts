@@ -16,6 +16,8 @@ export type InterfaceComponent = Readonly<{
   height: number;
   hidden: boolean;
   scrollable: boolean;
+  /** A layer's declared scroll height, or null for a non-layer. */
+  scrollHeight: number | null;
   conditional: boolean;
   text: string | null;
   /** Menu action text displayed by the ordinary client for this button. */
@@ -27,6 +29,7 @@ export type InterfaceComponent = Readonly<{
     marginX: number;
     marginY: number;
     offsets: boolean;
+    slotOffsets: readonly Readonly<{ x: number; y: number }>[];
     options: readonly Readonly<{ number: number; label: string }>[];
   }>;
   children: readonly number[];
@@ -88,10 +91,12 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
     const childPositions: { x: number; y: number }[] = [];
     let hidden = false;
     let scrollable = false;
+    let scrollHeight: number | null = null;
     let text: string | null = null;
     let inventory: InterfaceComponent['inventory'];
     if (type === 0) {
-      scrollable = g2() > height;
+      scrollHeight = g2();
+      scrollable = scrollHeight > height;
       hidden = g1() !== 0;
       for (let i = g2(); i > 0; i--) {
         children.push(g2());
@@ -107,20 +112,24 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
       const marginX = g1();
       const marginY = g1();
       let offsets = false;
+      const slotOffsets: { x: number; y: number }[] = [];
       for (let i = 0; i < 20; i++) {
+        let x = 0;
+        let y = 0;
         if (g1() === 1) {
-          const x = signed2();
-          const y = signed2();
+          x = signed2();
+          y = signed2();
           offsets ||= x !== 0 || y !== 0;
           skipString();
         }
+        slotOffsets.push({ x, y });
       }
       const options: { number: number; label: string }[] = [];
       for (let i = 0; i < 5; i++) {
         const label = string();
         if (label) options.push({ number: i + 1, label });
       }
-      inventory = { objectOptions, objectUse, marginX, marginY, offsets, options };
+      inventory = { objectOptions, objectUse, marginX, marginY, offsets, slotOffsets, options };
     }
     if (type === 3) take(1);
     if (type === 4 || type === 1) take(3);
@@ -162,6 +171,7 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
       height,
       hidden,
       scrollable,
+      scrollHeight,
       conditional: comparators > 0 || scripts > 0,
       text,
       buttonText,
