@@ -1,5 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { HostInteraction } from '../../packages/headless-client/src/session/host-interaction.ts';
+import { GameEvidence } from '../../packages/headless-client/src/state/evidence.ts';
+import { createRecoveryStore } from '../../tools/bot-service/recovery-store.mjs';
+import { runSealedScript, wallSupported } from '../../tools/script-wall/wall.mjs';
 import { runFormalClient } from '../../tools/headless-client/run.mjs';
 import { parseBotArguments } from '../../tools/headless-client/bot-arguments.mjs';
 
@@ -92,6 +99,127 @@ test('flag attaches to the same session and releases only monitor resources', as
   assert.ok(calls.includes('script'));
   assert.ok(calls.includes('position'));
   assert.equal(calls.at(-1), 'monitor-stop');
+});
+
+test('monitored stop never logs out over an in-flight event action', async (t) => {
+  let control;
+  let controlReady;
+  const ready = new Promise((resolve) => {
+    controlReady = resolve;
+  });
+  const { services, calls } = fixture(({ wrapped }) => ({
+    wrapTransport: () => wrapped,
+    stop: async () => {},
+    setEventScriptControl: (fn) => {
+      if (fn) {
+        control = fn;
+        controlReady();
+      }
+    },
+  }));
+  const messages = [];
+  let sent;
+  const actionStarted = new Promise((resolve) => {
+    sent = resolve;
+  });
+  let release;
+  const actionSettled = new Promise((resolve) => {
+    release = resolve;
+  });
+  const open = services.openSession;
+  services.openSession = async (...args) => {
+    const result = await open(...args);
+    result.session.walkingAssetsStale = () => false;
+    result.session.player.publicChat = () => ({
+      status: 'known',
+      messages: [...messages],
+      missed: false,
+    });
+    result.session.player.inventory = () => ({
+      backpack: { status: 'known', slots: [] },
+      worn: { status: 'known', slots: [] },
+    });
+    result.session.player.say = async () => {
+      sent();
+      await actionSettled;
+      return { status: 'unknown', reason: 'deadline-or-cancellation', requestSent: true };
+    };
+    return result;
+  };
+  services.beforeChat = async () => 'id';
+  services.afterChat = async () => false;
+  services.runScript = async (_player, signal) => {
+    if (!signal.aborted)
+      await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+  };
+  let exited = false;
+  const running = runFormalClient({
+    monitorEnabled: true,
+    env: { RUNEHIVE_EXPERIMENT_ACCOUNT: 'test' },
+    services,
+  }).finally(() => {
+    exited = true;
+  });
+  t.after(async () => {
+    release();
+    if (!exited) {
+      process.emit('SIGINT');
+      await running.catch(() => {});
+    }
+  });
+  await ready;
+  await control('equip', 'chat/reply-when-named.mjs');
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  messages.push({ seq: 1, sender: 'friend', text: 'test', local: false });
+  await Promise.race([
+    actionStarted,
+    new Promise((_, reject) => {
+      const timer = setTimeout(() => reject(new Error('EVENT_DID_NOT_START')), 3000);
+      timer.unref();
+    }),
+  ]);
+  process.emit('SIGINT');
+  await running;
+  assert.equal(calls.includes('logout'), false);
+  assert.equal(calls.includes('session-close'), true);
+  release();
+});
+
+test('monitored stop skips logout when the active script fails to settle', async (t) => {
+  const { services, calls } = fixture(({ wrapped }) => ({
+    wrapTransport: () => wrapped,
+    stop: async () => {},
+  }));
+  let started;
+  const began = new Promise((resolve) => {
+    started = resolve;
+  });
+  let release;
+  const pending = new Promise((resolve) => {
+    release = resolve;
+  });
+  services.scriptStopGraceMs = 20;
+  services.runScript = async () => {
+    started();
+    await pending;
+  };
+  let exited = false;
+  const running = runFormalClient({ monitorEnabled: true, env: {}, services }).finally(() => {
+    exited = true;
+  });
+  t.after(async () => {
+    release();
+    if (!exited) {
+      process.emit('SIGINT');
+      await running.catch(() => {});
+    }
+  });
+  await began;
+  process.emit('SIGINT');
+  await running;
+  assert.equal(calls.includes('logout'), false);
+  assert.equal(calls.includes('session-close'), true);
+  release();
 });
 
 test('monitor receives the character name even when it matches the password', async () => {
@@ -324,6 +452,155 @@ test('sealed sample mode uses the wall after its self-check, not the worker scri
   assert.ok(calls.includes('sealed-script'));
   assert.equal(calls.includes('script'), false, 'never falls back to an in-worker sample');
   assert.ok(calls.includes('logout'));
+});
+
+test('sealed deadline keeps a real uncertain interaction connected and journaled until stop', async (t) => {
+  const support = wallSupported();
+  if (!support.ok) return t.skip(support.reason);
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'rh-formal-deadline-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = path.join(directory, 'sample.mjs');
+  await writeFile(
+    file,
+    `export async function run(player, signal) {
+    const tree = player.nearbyLocations().locations[0];
+    await player.interact(tree, 1, signal, {until:'location-changed'});
+  }`,
+  );
+  const origin = { x: 3200, z: 3200 };
+  const regions = [-1, 0, 1].flatMap((dx) =>
+    [-1, 0, 1].map((dz) => ({
+      dx,
+      dz,
+      flags: new Uint8Array(4 * 4096),
+      placements:
+        dx === 0 && dz === 0 ? [{ id: 1, x: 30, z: 30, level: 0, shape: 10, rotation: 0 }] : [],
+    })),
+  );
+  const journal = {
+    status: 'available',
+    origin: { x: 3184, z: 3184 },
+    centerZone: { x: 3224, z: 3224 },
+    level: 0,
+    events: [
+      ...Array.from({ length: 7 }, (_, x) =>
+        Array.from({ length: 7 }, (_, z) => ({
+          kind: 'reset',
+          zone: { x: 3224 + (x - 3) * 8, z: 3224 + (z - 3) * 8, level: 0 },
+        })),
+      ).flat(),
+      { kind: 'player-update-boundary' },
+    ],
+  };
+  const position = () => ({ status: 'known', tile: { x: 3226, z: 3230, level: 0 } });
+  let sends = 0;
+  const interaction = new HostInteraction(
+    {
+      staticAssets: {
+        origin,
+        regions,
+        definitions: new Map([[1, { width: 1, length: 1, blockwalk: true, active: true }]]),
+        labels: new Map([[1, { name: 'Tree', options: ['Chop down', null, null, null, null] }]]),
+        maximumFootprint: 1,
+      },
+    },
+    {
+      position,
+      sceneJournal: () => ({ ...journal, events: [...journal.events] }),
+      evidence: new GameEvidence(),
+      scene: () => ({
+        origin,
+        level: 0,
+        grid: { blocked: new Uint8Array(4096), edges: new Uint8Array(4096) },
+        ticket: { isCurrent: () => true },
+      }),
+      hasUnresolvedMovement: () => false,
+      send: async () => {
+        sends++;
+      },
+    },
+  );
+  const store = createRecoveryStore(path.join(directory, 'recovery'));
+  const run = '00000000-0000-4000-8000-000000000001';
+  const action = '00000000-0000-4000-8000-000000000002';
+  store.reserve('test', run);
+  const { services, calls } = fixture(() => {
+    throw new Error('unexpected monitor');
+  });
+  const open = services.openSession;
+  services.openSession = async (...args) => {
+    const result = await open(...args);
+    result.session.player.position = position;
+    result.session.player.nearbyLocations = () => interaction.nearby();
+    result.session.player.interact = (...input) => interaction.interact(...input);
+    return result;
+  };
+  services.beforeWalk =
+    services.afterWalk =
+    services.beforeChat =
+    services.afterChat =
+      async () => true;
+  services.beforeInteraction = async (category) => {
+    store.beginInteraction('test', run, action, category);
+    return action;
+  };
+  let settled;
+  const outcomeObserved = new Promise((resolve) => {
+    settled = resolve;
+  });
+  services.afterInteraction = async (id, outcome) => {
+    const result = store.finishInteraction('test', run, id, outcome);
+    settled(outcome);
+    return result;
+  };
+  services.runSealedScript = ({ player, signal }) =>
+    runSealedScript({
+      scriptPath: file,
+      player,
+      signal,
+      limits: { deadlineMs: 300 },
+    });
+  let exited = false;
+  const running = runFormalClient({
+    script: 'skilling/makeArrowshafts.mjs',
+    env: { RUNEHIVE_SEALED_SAMPLES: '1' },
+    services,
+  }).finally(() => {
+    exited = true;
+  });
+  t.after(async () => {
+    if (!exited) {
+      process.emit('SIGINT');
+      await running.catch(() => {});
+    }
+  });
+  let timeout;
+  const outcome = await Promise.race([
+    outcomeObserved,
+    new Promise((_, reject) => {
+      timeout = setTimeout(() => reject(new Error('INTERACTION_NOT_SETTLED')), 5000);
+    }),
+  ]).finally(() => clearTimeout(timeout));
+  assert.deepEqual(
+    [outcome.status, outcome.reason, outcome.requestSent],
+    ['unknown', 'deadline-or-cancellation', true],
+  );
+  assert.equal(interaction.unresolved, true);
+  assert.equal(sends, 1);
+  assert.deepEqual(store.read('test').pending, [
+    { id: action, kind: 'interact', category: 'location' },
+  ]);
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.equal(exited, false, 'an uncertain action does not trigger automatic disconnect');
+  assert.equal(calls.includes('logout'), false);
+  process.emit('SIGINT');
+  await running;
+  assert.equal(
+    calls.includes('logout'),
+    false,
+    'explicit shutdown does not send logout over an uncertain action',
+  );
+  assert.equal(calls.includes('session-close'), true);
 });
 
 test('recovery sessions reconstruct fresh observations without installing action controls or running scripts', async () => {

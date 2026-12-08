@@ -319,6 +319,10 @@ export async function runFormalClient({
               world.observe();
             }, 250);
           }
+          let recoveryBlocked = false;
+          let inFlightActions = 0;
+          let grantBusy = false;
+          let shutdownIncomplete = false;
           if (recovery) {
             notify(
               'setStep',
@@ -342,8 +346,6 @@ export async function runFormalClient({
             }
             const monitored = monitor ? monitorPlayer(session.player, notify) : session.player;
             const observedPlayer = labelledPlayer(monitored, labels);
-            let grantBusy = false;
-            let recoveryBlocked = false;
             /** Runs one dev grant at a time and never attributes observed inventory to the request. */
             async function grant(source, item, count) {
               if (
@@ -482,6 +484,15 @@ export async function runFormalClient({
                   throw error;
                 }
               };
+              const guarded = player[name];
+              player[name] = async (...args) => {
+                inFlightActions++;
+                try {
+                  return await guarded(...args);
+                } finally {
+                  inFlightActions--;
+                }
+              };
             }
             if (devGrants) player.devGive = (item, count) => grant('script', item, count);
             Object.freeze(player);
@@ -524,6 +535,7 @@ export async function runFormalClient({
               player: scriptJourney?.player ?? activePlayer,
               onScriptStop: scriptJourney?.stop,
               canStart: () => !recoveryBlocked,
+              graceMs: services.scriptStopGraceMs,
               load: loadScript,
               notify,
               signal: stop.signal,
@@ -543,17 +555,29 @@ export async function runFormalClient({
             });
             const { done } = await runner.start(scriptFile, 'bot');
             if (monitor) {
-              // The bot stays logged in, idle if need be, until the host stops it.
+              // A monitored bot remains connected until the operator stops it.
               await new Promise((resolve) => {
                 if (stop.signal.aborted) resolve();
                 else stop.signal.addEventListener('abort', resolve, { once: true });
               });
               eventScripts?.stop();
-              await runner.stop('bot').catch(() => {});
-            } else await done;
+              await runner.stop('bot').catch(() => {
+                shutdownIncomplete = true;
+              });
+            } else {
+              await done;
+              // A timeout is not permission to disconnect or interrupt an uncertain game action.
+              if (sealedSamples && recoveryBlocked && !stop.signal.aborted)
+                await new Promise((resolve) =>
+                  stop.signal.addEventListener('abort', resolve, { once: true }),
+                );
+            }
           }
           clearInterval(keepalive);
-          const logout = await session.requestLogout(AbortSignal.timeout(5000));
+          const logout =
+            recoveryBlocked || inFlightActions > 0 || grantBusy || shutdownIncomplete
+              ? { status: 'unknown' }
+              : await session.requestLogout(AbortSignal.timeout(5000));
           notify('event', { type: 'session', name: 'logout', details: { status: logout.status } });
           notify('setSession', 'closed');
           console.log(`Logout outcome: ${logout.status}`);
