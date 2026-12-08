@@ -155,7 +155,33 @@ export function withScriptHelpers(player, signal) {
       stop('Cancelled; no unobserved outcome was assumed.');
     },
   };
+  const running = {
+    /**
+     * Turns running on once the displayed energy reaches `threshold`, and then leaves it alone: it
+     * never turns running off, because the server switches back to walking at depletion. Call it
+     * between actions; the button clears the character's pending action. A request refused before
+     * sending is reported as skipped; a sent request without confirmation halts the script.
+     */
+    async enableAt(threshold) {
+      if (!Number.isSafeInteger(threshold) || threshold < 1 || threshold > 100)
+        stop('Run threshold must be a whole percentage from 1 to 100.');
+      if (typeof player.setRunMode !== 'function')
+        stop('Run control is unavailable in this script host.');
+      checkInterruption();
+      const mode = player.runMode();
+      const energy = player.runEnergy();
+      if (mode.status !== 'known' || energy.status !== 'known')
+        return { status: 'skipped', reason: 'run-state-unavailable' };
+      if (mode.mode === 'run') return { status: 'skipped', reason: 'already-running' };
+      if (energy.percent < threshold) return { status: 'skipped', reason: 'below-threshold' };
+      const outcome = await player.setRunMode('run', signal);
+      if (outcome.status === 'completed') return outcome;
+      if (outcome.requestSent === false) return { status: 'skipped', reason: outcome.reason };
+      return stop(`Run request: ${outcome.reason}.`);
+    },
+  };
   const helpers = Object.freeze({
+    running: Object.freeze(running),
     inventory: Object.freeze(inventory),
     dialogue: Object.freeze(dialogue),
     wait: Object.freeze(wait),

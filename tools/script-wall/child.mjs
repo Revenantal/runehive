@@ -99,6 +99,7 @@ function buildPlayer(init) {
     continueDialogue: 0,
     chooseDialogue: 1,
     pressMainButton: 1,
+    setRunMode: 1,
     interactInventory: 1,
     useInventoryOnInventory: 2,
     navigateTo: 1,

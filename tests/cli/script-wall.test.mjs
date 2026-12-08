@@ -431,6 +431,34 @@ test('sealed item-on-item requests receive the host-owned signal', { skip }, asy
   ]);
 });
 
+test(
+  'sealed run-mode requests receive the host-owned signal and one validated mode',
+  { skip },
+  async (t) => {
+    const file = await script(
+      t,
+      `export async function run(player, signal) {
+    const result = await player.setRunMode('run', signal);
+    if (result.status !== 'completed') throw new Error('bad result');
+  }`,
+    );
+    const calls = [];
+    const player = {
+      ...fakePlayer(),
+      setRunMode: async (mode, signal) => {
+        assert.ok(signal instanceof AbortSignal);
+        calls.push(mode);
+        return { status: 'completed' };
+      },
+    };
+    assert.deepEqual(await runSealedScript({ scriptPath: file, player }), {
+      status: 'finished',
+      reason: 'completed',
+    });
+    assert.deepEqual(calls, ['run']);
+  },
+);
+
 test('a committed sample runs unchanged and stops on cancellation', { skip }, async () => {
   assert.equal(typeof walkLoop, 'function');
   const log = [];

@@ -161,3 +161,72 @@ test('waiting for a missing observed target does not invent a blocker and remain
   controller.abort();
   assert.match((await pending).message, /Cancelled/);
 });
+
+test('running.enableAt turns running on once at the threshold and never turns it off', async () => {
+  const signal = new AbortController().signal;
+  const calls = [];
+  const state = { mode: 'walk', percent: 30 };
+  const player = fixture({
+    runMode: () => ({ status: 'known', mode: state.mode }),
+    runEnergy: () => ({ status: 'known', percent: state.percent }),
+    setRunMode: async (mode) => {
+      calls.push(mode);
+      return { status: 'completed', reason: 'run-mode-observed', requestSent: true };
+    },
+  });
+  const h = withScriptHelpers(player, signal).helpers;
+  assert.equal((await h.running.enableAt(40)).reason, 'below-threshold');
+  state.percent = 40;
+  assert.equal((await h.running.enableAt(40)).status, 'completed');
+  state.mode = 'run';
+  state.percent = 3;
+  assert.equal((await h.running.enableAt(40)).reason, 'already-running');
+  assert.deepEqual(calls, ['run']);
+});
+
+test('running.enableAt skips unknown state and unsent refusals, but halts on an unsent-unknown request', async () => {
+  const signal = new AbortController().signal;
+  const base = {
+    runMode: () => ({ status: 'known', mode: 'walk' }),
+    runEnergy: () => ({ status: 'known', percent: 90 }),
+  };
+  const unknown = withScriptHelpers(
+    fixture({
+      ...base,
+      runMode: () => ({ status: 'unknown', mode: null }),
+      setRunMode: async () => assert.fail('must not send'),
+    }),
+    signal,
+  ).helpers;
+  assert.equal((await unknown.running.enableAt(50)).reason, 'run-state-unavailable');
+  const refused = withScriptHelpers(
+    fixture({
+      ...base,
+      setRunMode: async () => ({
+        status: 'unknown',
+        reason: 'movement-unresolved',
+        requestSent: false,
+      }),
+    }),
+    signal,
+  ).helpers;
+  assert.deepEqual(await refused.running.enableAt(50), {
+    status: 'skipped',
+    reason: 'movement-unresolved',
+  });
+  const sent = withScriptHelpers(
+    fixture({
+      ...base,
+      setRunMode: async () => ({
+        status: 'unknown',
+        reason: 'no-response-observed',
+        requestSent: true,
+      }),
+    }),
+    signal,
+  ).helpers;
+  const halted = await sent.run(() => sent.running.enableAt(50));
+  assert.equal(halted.status, 'warning');
+  for (const bad of [0, 101, 1.5, '50'])
+    assert.equal((await sent.run(() => sent.running.enableAt(bad))).status, 'warning');
+});

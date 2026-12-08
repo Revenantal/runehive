@@ -24,6 +24,7 @@ import type {
   MainButtonOutcome,
   MainButtonTarget,
   NpcTarget,
+  RunModeOutcome,
 } from './session/host-dialogue.ts';
 import type { DialogueView, InterfacesView, MainInterfaceView } from './state/interfaces.ts';
 import type { GroundItemsView } from './state/ground-items.ts';
@@ -137,6 +138,8 @@ export type PlayerView = Readonly<{
     signal: AbortSignal,
     expected?: Readonly<{ page: number; text: string }>,
   ) => Promise<DialogueOutcome>;
+  /** Requests the persistent walk or run setting; refused unless the server's controls tab and state are observed. */
+  setRunMode?: (mode: 'walk' | 'run', signal: AbortSignal) => Promise<RunModeOutcome>;
   /** Presses one observed main-interface button against an exact snapshot. */
   pressMainButton?: (target: MainButtonTarget, signal: AbortSignal) => Promise<MainButtonOutcome>;
   /** Requests an observed backpack item's validated menu option. */
@@ -196,6 +199,7 @@ export type {
   MainButtonOutcome,
   MainButtonTarget,
   NpcTarget,
+  RunModeOutcome,
 } from './session/host-dialogue.ts';
 export type {
   DialogueChoice,
@@ -283,6 +287,9 @@ export async function openHostSession(
             inventory: () => internal.evidence.container(BACKPACK_COMPONENT),
             inventoryOptions: (item) => options.dialogue?.inventoryOptions?.(item) ?? null,
             npcOptions: (type) => options.dialogue?.npcOptions?.(type) ?? null,
+            runMode: () => internal.evidence.runMode(),
+            runEnergy: () => internal.evidence.runEnergy(),
+            controlsTabAssigned: () => internal.evidence.controlsTabAssigned(),
             hasUnresolvedMovement: () =>
               internal.hasUnresolvedMovement() || Boolean(interaction?.unresolved),
             send: (build, deadline) => internal.sendIntent(build, deadline),
@@ -336,6 +343,8 @@ export async function openHostSession(
             ) => dialogue.chooseDialogue(number, deadline, expected),
             pressMainButton: (target: MainButtonTarget, deadline: AbortSignal) =>
               dialogue.pressMainButton(target, deadline),
+            setRunMode: (mode: 'walk' | 'run', deadline: AbortSignal) =>
+              dialogue.setRunMode(mode, deadline),
             interactInventory: (target: InventoryTarget, deadline: AbortSignal) =>
               dialogue.interactInventory(target, deadline),
             useInventoryOnInventory: (

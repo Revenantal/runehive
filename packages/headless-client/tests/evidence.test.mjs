@@ -146,6 +146,22 @@ test('reports the persistent run setting only from valid server variable updates
   }
 });
 
+test('the controls tab is known only from a valid server tab assignment', () => {
+  const evidence = new GameEvidence();
+  assert.equal(evidence.controlsTabAssigned(), false);
+  evidence.apply(packet('IF_SETTAB', [0, 147, 11]));
+  assert.equal(evidence.controlsTabAssigned(), true);
+  evidence.apply(packet('IF_SETTAB', [255, 255, 11]));
+  assert.equal(evidence.controlsTabAssigned(), false);
+  evidence.apply(packet('IF_SETTAB', [0, 147, 11]));
+  evidence.invalidate();
+  assert.equal(evidence.controlsTabAssigned(), false);
+  const malformed = new GameEvidence();
+  malformed.apply(packet('IF_SETTAB', [0, 147]));
+  malformed.apply(packet('IF_SETTAB', [0, 147, 11]));
+  assert.equal(malformed.controlsTabAssigned(), false);
+});
+
 test('reports unknown, not empty, before anything is observed', () => {
   const evidence = new GameEvidence();
   assert.deepEqual(evidence.container(3214), { status: 'unknown', slots: [] });

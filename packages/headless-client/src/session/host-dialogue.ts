@@ -5,8 +5,12 @@ import {
   encodeHeldUse,
   encodeNpcOption,
 } from '../protocol/intent.ts';
-import { BACKPACK_COMPONENT } from '../state/evidence.ts';
-import type { ContainerView } from '../state/evidence.ts';
+import {
+  BACKPACK_COMPONENT,
+  RUN_BUTTON_COMPONENT,
+  WALK_BUTTON_COMPONENT,
+} from '../state/evidence.ts';
+import type { ContainerView, RunEnergyView, RunModeView } from '../state/evidence.ts';
 import type { OpcodeCipher } from '../protocol/packet-stream.ts';
 import type {
   DialoguePage,
@@ -44,8 +48,19 @@ export type MainButtonOutcome = Readonly<{
   view: MainInterfaceView;
 }>;
 
+/** The result of one run-mode request; a changed setting is evidence, not proof of causation. */
+export type RunModeOutcome = Readonly<{
+  status: 'completed' | 'unknown';
+  reason: string;
+  requestSent: boolean;
+  runMode: RunModeView;
+}>;
+
 /** Session pieces the actions need; none expose credentials or lifecycle control. */
 export type DialogueSession = Readonly<{
+  runMode?(): RunModeView;
+  runEnergy?(): RunEnergyView;
+  controlsTabAssigned?(): boolean;
   npcs(): NpcsView;
   npcOptions?(type: number): readonly number[] | null;
   inventory?(): ContainerView;
@@ -189,6 +204,49 @@ export class HostDialogue {
         this.choicePage = page.page;
       },
     );
+  }
+
+  /**
+   * Requests the persistent walk or run setting with the controls interface's own button, then
+   * waits for the server to report the new setting. The button also clears the character's pending
+   * action, so the request is refused while any bot action, open page or unresolved movement exists.
+   */
+  async setRunMode(mode: 'walk' | 'run', signal: AbortSignal): Promise<RunModeOutcome> {
+    const view = (): RunModeView => this.session.runMode?.() ?? { status: 'unknown', mode: null };
+    const outcome = (
+      status: 'completed' | 'unknown',
+      reason: string,
+      requestSent: boolean,
+    ): RunModeOutcome => ({ status, reason, requestSent, runMode: view() });
+    if (mode !== 'walk' && mode !== 'run') return outcome('unknown', 'invalid-mode', false);
+    const refusal = this.refuse(signal);
+    if (refusal) return outcome(refusal.status, refusal.reason, false);
+    const current = view();
+    if (current.status !== 'known') return outcome('unknown', 'run-mode-unavailable', false);
+    if (current.mode === mode) return outcome('unknown', 'already-set', false);
+    if (!this.session.controlsTabAssigned?.())
+      return outcome('unknown', 'controls-unavailable', false);
+    if (this.tracker.dialogue().page !== null) return outcome('unknown', 'dialogue-open', false);
+    const main = this.tracker.mainInterface();
+    const open = this.tracker.interfaces();
+    if (main.status !== 'known' || main.main || open.status !== 'known' || open.open.side !== null)
+      return outcome('unknown', 'interface-open', false);
+    if (mode === 'run') {
+      const energy = this.session.runEnergy?.();
+      if (!energy || energy.status !== 'known' || energy.percent === null)
+        return outcome('unknown', 'energy-unavailable', false);
+      if (energy.percent < 1) return outcome('unknown', 'insufficient-energy', false);
+    }
+    const component = mode === 'run' ? RUN_BUTTON_COMPONENT : WALK_BUTTON_COMPONENT;
+    this.mainUnresolved = true;
+    const result = await this.run(
+      (cipher) => encodeButton(cipher, component),
+      signal,
+      () => (view().status === 'known' && view().mode === mode ? 'run-mode-observed' : null),
+      () => undefined,
+    );
+    if (result.status === 'completed') this.mainUnresolved = false;
+    return outcome(result.status, result.reason, result.requestSent);
   }
 
   /** Presses one button only from the exact current, unambiguously visible main snapshot. */

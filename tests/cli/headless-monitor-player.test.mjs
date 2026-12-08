@@ -100,6 +100,20 @@ test('run energy remains available through the monitored facade', () => {
   assert.equal(monitorPlayer({}, () => {}).runEnergy, undefined);
 });
 
+test('run-mode requests and outcomes are published to the monitor', async () => {
+  const events = [];
+  const player = monitorPlayer(
+    { setRunMode: async () => ({ status: 'unknown', reason: 'already-set', requestSent: false }) },
+    (kind, event) => events.push([kind, event]),
+  );
+  await player.setRunMode('run', new AbortController().signal);
+  assert.deepEqual(
+    events.map(([, event]) => event.name),
+    ['run-mode-request', 'run-mode-outcome'],
+  );
+  assert.equal(events[0][1].details.mode, 'run');
+});
+
 test('run mode remains available through the monitored facade', () => {
   const view = { status: 'known', mode: 'run' };
   assert.equal(monitorPlayer({ runMode: () => view }, () => {}).runMode(), view);

@@ -124,6 +124,10 @@ export function monitorPlayer(player, notify) {
           player.chooseDialogue(number, signal, expected),
         ),
     }),
+    ...(player.setRunMode && {
+      setRunMode: (mode, signal) =>
+        observeDialogueAction(notify, 'run-mode', { mode }, () => player.setRunMode(mode, signal)),
+    }),
     ...(player.pressMainButton && {
       pressMainButton: (target, signal) =>
         observeDialogueAction(notify, 'main-button', { component: target?.component }, () =>

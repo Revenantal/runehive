@@ -58,6 +58,10 @@ export type RunEnergyView = Readonly<{ status: Freshness; percent: number | null
 export type RunModeView = Readonly<{ status: Freshness; mode: 'walk' | 'run' | null }>;
 /** The transmitted `option_run` variable in the pinned revision; verify when the revision changes. */
 const RUN_MODE_VARP = 173;
+/** The controls interface and its walk/run buttons in the pinned revision; verify per revision. */
+export const CONTROLS_COMPONENT = 147;
+export const WALK_BUTTON_COMPONENT = 152;
+export const RUN_BUTTON_COMPONENT = 153;
 
 /** Keeps bounded evidence while retaining other item-grid updates only for host use. */
 export class GameEvidence {
@@ -71,6 +75,8 @@ export class GameEvidence {
   private runEnergyInvalid = false;
   private runModeValue: 'walk' | 'run' | null = null;
   private runModeInvalid = false;
+  private readonly tabs = new Map<number, number>();
+  private tabsInvalid = false;
   private stale = false;
   private readonly recent: ObservedMessage[] = [];
   private messageCount = 0;
@@ -105,6 +111,13 @@ export class GameEvidence {
     if (this.invalid || this.runModeInvalid || this.runModeValue === null)
       return { status: this.stale ? 'stale' : 'unknown', mode: null };
     return { status: this.stale ? 'stale' : 'known', mode: this.runModeValue };
+  }
+
+  /** Whether the server assigned the controls interface to a side tab; unknown counts as false. */
+  controlsTabAssigned(): boolean {
+    if (this.invalid || this.tabsInvalid || this.stale) return false;
+    for (const component of this.tabs.values()) if (component === CONTROLS_COMPONENT) return true;
+    return false;
   }
 
   /** Returns game messages with a sequence number above `after`, oldest first. */
@@ -145,6 +158,12 @@ export class GameEvidence {
         if (packet.payload.length !== 1 || (packet.payload[0] ?? 255) > 100)
           this.runEnergyInvalid = true;
         else if (!this.runEnergyInvalid) this.runEnergyPercent = packet.payload[0] ?? null;
+      } else if (packet.name === 'IF_SETTAB') {
+        if (packet.payload.length !== 3) this.tabsInvalid = true;
+        else {
+          const component = ((packet.payload[0] ?? 0) << 8) | (packet.payload[1] ?? 0);
+          this.tabs.set(packet.payload[2] ?? 0, component);
+        }
       } else if (packet.name === 'VARP_SMALL' || packet.name === 'VARP_LARGE') {
         const payload = packet.payload;
         const id = ((payload[0] ?? 0) << 8) | (payload[1] ?? 0);
