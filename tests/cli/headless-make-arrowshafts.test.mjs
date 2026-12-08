@@ -39,6 +39,17 @@ test('fletches observed logs and finishes only after observed shaft and log chan
   assert.equal(calls[1][1], 2);
 });
 
+test('reports an unavailable item-on-item action through the shared helper', async () => {
+  const player = {
+    inventory: () => known([item(1, 'Knife'), item(2, 'Logs')]),
+    dialogue: () => ({ status: 'known', page: null }),
+  };
+
+  const result = await run(player, new AbortController().signal);
+  assert.equal(result.status, 'warning');
+  assert.match(result.message, /Item-on-item action is unavailable/);
+});
+
 test('waits for observed location change and stops after uncertain sent tree action', async () => {
   const tree = {
     id: 5,
