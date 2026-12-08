@@ -13,6 +13,8 @@ Navigation should behave like point-and-click in the ordinary client, with the i
 - An agent that does not want a door or other transition chooses different points or marks areas to avoid; it is not asked to solve the door itself.
 - Each leg and transition still follows the one-action rule and the evidence rules in this document: no replay of an uncertain action, bounded replanning, and a refusal such as "I can't reach that!" is evidence that the model disagrees, not something to retry blindly.
 
+- Before replanning, the journey checks that the newly observed position could follow the last action: same level unless a climb, and no farther than the action's target distance plus a small slack. A respawn after death or any other unexplained jump ends the journey as `unknown` with `unexpected-position-discontinuity`, with no further action. This is a conservative plausibility check, not proof of what happened; the caller must observe and decide afresh.
+
 The 2026-12-03 [model diagnosis](../../../research/headless-client/52-lumbridge-kitchen-model-diagnosis.md) found the static collision model matching the server but the approach rule for wall locations wrong; fixing that is a prerequisite.
 
 ## Candidate capabilities

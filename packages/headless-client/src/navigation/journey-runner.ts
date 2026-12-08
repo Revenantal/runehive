@@ -44,6 +44,31 @@ export type JourneyOperations = Readonly<{
   ): Promise<JourneyActionOutcome>;
 }>;
 
+/** Extra tiles of slack when judging whether a new position could follow the last action. */
+const CONTINUITY_SLACK = 2;
+
+/**
+ * Whether `next` could plausibly result from executing `previous` from its observed position.
+ * A respawn, teleport or other external displacement fails this check and must end the journey.
+ */
+function isContinuous(previous: JourneyStep, next: Tile): boolean {
+  if (previous.kind !== 'walk' && previous.kind !== 'transition') return true;
+  const from = previous.position;
+  const horizontal = (a: Tile, b: Tile): number =>
+    Math.max(Math.abs(a.x - b.x), Math.abs(a.z - b.z));
+  if (previous.kind === 'transition') {
+    const climbs = previous.climb !== undefined;
+    if (!climbs && next.level !== from.level) return false;
+    if (climbs && Math.abs(next.level - from.level) > 1) return false;
+    return (
+      horizontal(from, next) <= horizontal(from, previous.target) + CONTINUITY_SLACK ||
+      horizontal(previous.target, next) <= CONTINUITY_SLACK + 1
+    );
+  }
+  if (next.level !== from.level) return false;
+  return horizontal(from, next) <= horizontal(from, previous.target) + CONTINUITY_SLACK;
+}
+
 /** A single-use journey coordinator; it does not itself grant access to game actions. */
 export class JourneyRunner {
   readonly progress = new JourneyProgress();
@@ -71,6 +96,7 @@ export class JourneyRunner {
     let began = false;
     let pendingTransition: Tile | null = null;
     let lastPosition: Tile | null = null;
+    let lastStep: JourneyStep | null = null;
     let interruptedWalk = false;
     const attempts = new Map<string, number>();
     /** Stores a terminal result exactly once. */
@@ -122,6 +148,10 @@ export class JourneyRunner {
         return finish('unknown', step.reason);
       }
       sceneWaits = 0;
+      if (lastStep && 'position' in step && !isContinuous(lastStep, step.position)) {
+        this.progress.append({ type: 'position-observed', position: step.position });
+        return finish('unknown', 'unexpected-position-discontinuity');
+      }
       lastPosition = step.position;
       if (!began) {
         this.progress.append({ type: 'started', position: step.position, destination });
@@ -149,6 +179,7 @@ export class JourneyRunner {
           ? finish('unknown', 'interrupted-walk-unresolved')
           : finish('cancelled', 'cancelled-before-action');
       let outcome: JourneyActionOutcome;
+      lastStep = step;
       try {
         outcome = await this.operations.execute(step, signal);
       } catch {

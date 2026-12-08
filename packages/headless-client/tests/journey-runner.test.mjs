@@ -32,6 +32,45 @@ test('replans after each confirmed step and requires observed arrival', async ()
   );
 });
 
+test('an unexplained position jump, such as a respawn, stops without another action', async () => {
+  let calls = 0;
+  let position = tile(0);
+  const runner = new JourneyRunner({
+    plan: () => ({ kind: 'walk', position, target: tile(positionX(position) + 3) }),
+    execute: async () => {
+      calls++;
+      position = { x: 500, z: 1, level: 0 };
+      return done;
+    },
+  });
+  const result = await runner.run(tile(900), new AbortController().signal);
+  assert.deepEqual(result, { status: 'unknown', reason: 'unexpected-position-discontinuity' });
+  assert.equal(calls, 1);
+});
+
+test('ordinary partial progress and observed ladder climbs remain continuous', async () => {
+  let calls = 0;
+  let position = { x: 0, z: 1, level: 0 };
+  const runner = new JourneyRunner({
+    plan: () =>
+      calls === 0
+        ? { kind: 'walk', position, target: tile(10) }
+        : calls === 1
+          ? { kind: 'transition', position, target: tile(8), id: 1, option: 1, climb: 'up' }
+          : { kind: 'arrived', position },
+    execute: async () => {
+      calls++;
+      position = calls === 1 ? tile(6) : { x: 8, z: 1, level: 1 };
+      return done;
+    },
+  });
+  assert.equal((await runner.run(tile(8), new AbortController().signal)).status, 'completed');
+});
+
+function positionX(position) {
+  return position.x;
+}
+
 test('an uncertain action or thrown adapter stops all follow-on actions', async () => {
   for (const execute of [
     async () => ({ status: 'unknown', reason: 'write-unknown' }),
