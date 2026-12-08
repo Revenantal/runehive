@@ -72,6 +72,8 @@ type ComponentState = {
   object?: number | null;
   hidden?: boolean;
   layoutChanged?: boolean;
+  serverPosition?: Readonly<{ x: number; y: number }>;
+  serverScrollRequest?: number;
 };
 type Chat = {
   id: number;
@@ -122,13 +124,33 @@ export class InterfaceTracker {
     this.components = components;
     const backlog = this.backlog;
     this.backlog = [];
-    for (const packet of backlog) this.content(packet);
-    this.changes++;
+    try {
+      for (const packet of backlog) this.content(packet);
+      this.changes++;
+    } catch {
+      this.fail();
+    }
   }
 
   /** A counter that increases whenever the interface state changes. */
   get revision(): number {
     return this.changes;
+  }
+
+  /** Returns retained server layout requests, not current local scroll or rendered geometry. */
+  serverLayoutUpdates(component: number): Readonly<{
+    status: Freshness;
+    position: Readonly<{ x: number; y: number }> | null;
+    scrollRequest: number | null;
+  }> {
+    if (this.broken || !this.components?.has(component) || this.mainHistoryLost)
+      return { status: this.stale ? 'stale' : 'unknown', position: null, scrollRequest: null };
+    const state = this.mainHistory.get(component);
+    return {
+      status: this.stale ? 'stale' : 'known',
+      position: state?.serverPosition ? { ...state.serverPosition } : null,
+      scrollRequest: state?.serverScrollRequest ?? null,
+    };
   }
 
   /** Marks the view as no longer current (disconnect or protocol failure). */
@@ -159,12 +181,17 @@ export class InterfaceTracker {
         }
       }
     } catch {
-      this.broken = true;
-      this.chat = null;
-      this.mainContent = null;
-      this.chatId = null;
-      this.changes++;
+      this.fail();
     }
+  }
+
+  /** Invalidates all views after malformed interface data or an incomplete replay. */
+  private fail(): void {
+    this.broken = true;
+    this.chat = null;
+    this.mainContent = null;
+    this.chatId = null;
+    this.changes++;
   }
 
   /** Returns which interfaces are open, with freshness. */
@@ -374,6 +401,10 @@ export class InterfaceTracker {
     const components = this.components as InterfaceComponents;
     const { name, payload } = packet;
     const short = (at: number): number => ((payload[at] ?? 0) << 8) | (payload[at + 1] ?? 0);
+    const signed = (at: number): number => {
+      const value = short(at);
+      return value > 32767 ? value - 65536 : value;
+    };
     if (name === 'IF_OPENCHAT') {
       this.mainContent = null;
       const id = short(0);
@@ -439,7 +470,9 @@ export class InterfaceTracker {
       else if (name === 'IF_SETOBJECT') change = { object: short(2) === 65535 ? null : short(2) };
       else if (name === 'IF_SETHIDE') change = { hidden: payload[2] === 1 };
       else if (name === 'IF_SETMODEL') change = { object: null };
-      else change = { layoutChanged: true };
+      else if (name === 'IF_SETPOSITION')
+        change = { layoutChanged: true, serverPosition: { x: signed(2), y: signed(4) } };
+      else change = { layoutChanged: true, serverScrollRequest: short(2) };
       if (!this.mainHistoryLost) {
         this.mainHistory.set(component, { ...(this.mainHistory.get(component) ?? {}), ...change });
         if (this.mainHistory.size > 1000) {

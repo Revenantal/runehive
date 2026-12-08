@@ -104,6 +104,71 @@ test('rejects every truncated layer and offset-grid definition', () => {
   }
 });
 
+test('retains raw server layout requests across opening and closing without claiming visibility', () => {
+  const tracker = new InterfaceTracker();
+  const position = packet('IF_SETPOSITION', [0, 101, 255, 254, 0, 7]);
+  const scroll = packet('IF_SETSCROLLPOS', [0, 101, 255, 255]);
+  tracker.apply(position);
+  tracker.apply(scroll);
+  assert.equal(tracker.serverLayoutUpdates(101).status, 'unknown');
+
+  tracker.setComponents(components());
+  assert.deepEqual(tracker.serverLayoutUpdates(101), {
+    status: 'known',
+    position: { x: -2, y: 7 },
+    scrollRequest: 65535,
+  });
+  const copy = tracker.serverLayoutUpdates(101);
+  copy.position.x = 50;
+  assert.equal(tracker.serverLayoutUpdates(101).position.x, -2);
+  assert.deepEqual(tracker.serverLayoutUpdates(102), {
+    status: 'known',
+    position: null,
+    scrollRequest: null,
+  });
+  assert.equal(tracker.serverLayoutUpdates(999).status, 'unknown');
+
+  tracker.apply(packet('IF_OPENMAIN', [0, 100]));
+  assert.equal(tracker.mainInterface().main.complete, false);
+  tracker.apply(packet('IF_CLOSE', []));
+  assert.equal(tracker.serverLayoutUpdates(101).scrollRequest, 65535);
+  tracker.invalidate();
+  assert.equal(tracker.serverLayoutUpdates(101).status, 'stale');
+});
+
+test('malformed layout requests invalidate retained server layout evidence', () => {
+  const tracker = new InterfaceTracker();
+  tracker.setComponents(components());
+  tracker.apply(packet('IF_SETSCROLLPOS', [0, 101, 0]));
+  assert.deepEqual(tracker.serverLayoutUpdates(101), {
+    status: 'unknown',
+    position: null,
+    scrollRequest: null,
+  });
+});
+
+test('malformed buffered layout updates invalidate every replayed view', () => {
+  const tracker = new InterfaceTracker();
+  tracker.apply(packet('IF_SETPOSITION', [0, 101, 0, 1, 0, 2]));
+  tracker.apply(packet('IF_SETSCROLLPOS', [0, 101, 0]));
+  tracker.setComponents(components());
+  assert.deepEqual(tracker.serverLayoutUpdates(101), {
+    status: 'unknown',
+    position: null,
+    scrollRequest: null,
+  });
+  assert.equal(tracker.mainInterface().status, 'unknown');
+  assert.equal(tracker.interfaces().status, 'unknown');
+});
+
+test('layout history overflow makes retained server updates unknown', () => {
+  const tracker = new InterfaceTracker();
+  tracker.setComponents(components());
+  for (let id = 0; id <= 1000; id++)
+    tracker.apply(packet('IF_SETPOSITION', [id >> 8, id & 255, 0, 1, 0, 2]));
+  assert.equal(tracker.serverLayoutUpdates(101).status, 'unknown');
+});
+
 test('reads a page whose text and speaker arrive before the interface opens', () => {
   const tracker = new InterfaceTracker();
   tracker.setComponents(components());
