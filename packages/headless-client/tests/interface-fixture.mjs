@@ -1,13 +1,13 @@
 /** Builds a synthetic interface archive in the client's encoding, for tests only. */
 const g2 = (value) => [value >> 8, value & 255];
 const text = (value = '') => [...Buffer.from(`${value}\n`, 'latin1')];
-const common = (id, type, buttonType) => [
+const common = (id, type, buttonType, width = 10, height = 10) => [
   ...g2(id),
   type,
   buttonType,
   ...g2(0), // client code
-  ...g2(10),
-  ...g2(10), // width and height
+  ...g2(width),
+  ...g2(height), // width and height
   0, // transparency
   0, // no over-layer
   0, // no comparators
@@ -23,12 +23,32 @@ export const layer = (id, children) => [
   ...children.flatMap((child) => [...g2(child), 0, 0, 0, 0]),
 ];
 /** A layer with explicitly positioned synthetic children. */
-export const positionedLayer = (id, children) => [
-  ...common(id, 0, 0),
-  ...g2(0),
+export const positionedLayer = (id, children, width = 10, height = 10, scrollHeight = 0) => [
+  ...common(id, 0, 0, width, height),
+  ...g2(scrollHeight),
   0,
   ...g2(children.length),
   ...children.flatMap(({ id: child, x, y }) => [...g2(child), ...g2(x & 65535), ...g2(y & 65535)]),
+];
+/** A client item grid with optional slot offset and numbered interface options. */
+export const itemGrid = (id, { width = 2, height = 2, offset = 0 } = {}) => [
+  ...common(id, 2, 0, width, height),
+  0,
+  1,
+  1,
+  0,
+  4,
+  3, // swap, item options, use, replace and margins
+  ...(offset ? [1, ...g2(offset), ...g2(0), ...text()] : [0]),
+  ...new Array(19).fill(0),
+  ...text('Withdraw-1'),
+  ...text(),
+  ...text('Withdraw-X'),
+  ...text(),
+  ...text(),
+  ...text(),
+  ...text(),
+  ...g2(0), // target verb, target text, target mask
 ];
 /** A clickable graphic, separate from any text label. */
 export const graphicButton = (id) => [...common(id, 5, 1), ...text(), ...text(), ...text('')];

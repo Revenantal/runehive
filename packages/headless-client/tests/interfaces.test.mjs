@@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decodeInterfaceComponents } from '../src/interface/components.ts';
 import { InterfaceTracker } from '../src/state/interfaces.ts';
-import { archive, graphicButton, label, layer, positionedLayer } from './interface-fixture.mjs';
+import {
+  archive,
+  graphicButton,
+  itemGrid,
+  label,
+  layer,
+  positionedLayer,
+} from './interface-fixture.mjs';
 
 // Interface 100: a speaker head and two lines (101, 102); interface 200 is a menu with a
 // title (201) and two options (202, 203); interface 300 is a page with a continue button (301).
@@ -44,6 +51,28 @@ test('decodes layers, children and button types from the client encoding', () =>
   assert.equal(decoded.get(202)?.text, '');
   assert.equal(decoded.get(202)?.conditional, false);
   assert.throws(() => decodeInterfaceComponents(Uint8Array.of(0, 5, 1)), /TRUNCATED|INVALID/);
+});
+
+test('decodes item-grid options and geometry without exposing the definition table', () => {
+  const decoded = decodeInterfaceComponents(archive(itemGrid(101), itemGrid(102, { offset: 2 })));
+  assert.deepEqual(decoded.get(101).inventory, {
+    objectOptions: true,
+    objectUse: true,
+    marginX: 4,
+    marginY: 3,
+    offsets: false,
+    options: [
+      { number: 1, label: 'Withdraw-1' },
+      { number: 3, label: 'Withdraw-X' },
+    ],
+  });
+  assert.equal(decoded.get(102).inventory.offsets, true);
+  const tracker = new InterfaceTracker();
+  tracker.setComponents(decoded);
+  tracker.apply(packet('IF_OPENMAIN', [0, 101]));
+  assert.ok(
+    tracker.mainInterface().main.components.every((component) => !('inventory' in component)),
+  );
 });
 
 test('reads a page whose text and speaker arrive before the interface opens', () => {

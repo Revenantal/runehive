@@ -20,6 +20,15 @@ export type InterfaceComponent = Readonly<{
   text: string | null;
   /** Menu action text displayed by the ordinary client for this button. */
   buttonText?: string | null;
+  /** Client-defined item-grid layout and options, only for type-2 components. */
+  inventory?: Readonly<{
+    objectOptions: boolean;
+    objectUse: boolean;
+    marginX: number;
+    marginY: number;
+    offsets: boolean;
+    options: readonly Readonly<{ number: number; label: string }>[];
+  }>;
   children: readonly number[];
   childPositions: readonly Readonly<{ x: number; y: number }>[];
 }>;
@@ -80,6 +89,7 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
     let hidden = false;
     let scrollable = false;
     let text: string | null = null;
+    let inventory: InterfaceComponent['inventory'];
     if (type === 0) {
       scrollable = g2() > height;
       hidden = g1() !== 0;
@@ -90,14 +100,27 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
     }
     if (type === 1) take(3);
     if (type === 2) {
-      take(1 + 1 + 1 + 1 + 2); // swap, options flag, use flag, replace flag, margins
+      g1(); // swap
+      const objectOptions = g1() === 1;
+      const objectUse = g1() === 1;
+      g1(); // replace
+      const marginX = g1();
+      const marginY = g1();
+      let offsets = false;
       for (let i = 0; i < 20; i++) {
         if (g1() === 1) {
-          take(4);
+          const x = signed2();
+          const y = signed2();
+          offsets ||= x !== 0 || y !== 0;
           skipString();
         }
       }
-      for (let i = 0; i < 5; i++) skipString();
+      const options: { number: number; label: string }[] = [];
+      for (let i = 0; i < 5; i++) {
+        const label = string();
+        if (label) options.push({ number: i + 1, label });
+      }
+      inventory = { objectOptions, objectUse, marginX, marginY, offsets, options };
     }
     if (type === 3) take(1);
     if (type === 4 || type === 1) take(3);
@@ -142,6 +165,7 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
       conditional: comparators > 0 || scripts > 0,
       text,
       buttonText,
+      ...(inventory ? { inventory } : {}),
       children,
       childPositions,
     });
