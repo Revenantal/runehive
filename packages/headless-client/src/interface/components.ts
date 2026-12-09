@@ -6,7 +6,24 @@ const BUTTON_CONTINUE = 6;
 /** The client's button type for a selectable text option. */
 const BUTTON_CHOICE = 1;
 
-/** The structural fields of one interface component; graphics and styling are skipped. */
+/** A bounded media reference, an empty graphic, or a form not safely interpreted. */
+export type InterfaceGraphicReference =
+  | Readonly<{ kind: 'sprite'; name: string; index: number }>
+  | Readonly<{ kind: 'missing' }>
+  | Readonly<{ kind: 'unsupported' }>;
+
+/** Text drawing fields from a definition, or an unsupported encoded form. */
+export type InterfaceTextDrawing =
+  | Readonly<{
+      kind: 'known';
+      font: number;
+      centered: boolean;
+      shadowed: boolean;
+      activeText: string;
+    }>
+  | Readonly<{ kind: 'unsupported' }>;
+
+/** The host-only structural fields of one interface component. */
 export type InterfaceComponent = Readonly<{
   id: number;
   type: number;
@@ -24,6 +41,10 @@ export type InterfaceComponent = Readonly<{
   text: string | null;
   /** Menu action text displayed by the ordinary client for this button. */
   buttonText?: string | null;
+  /** Static media references, not evidence that either graphic is rendered or visible. */
+  graphics?: Readonly<{ normal: InterfaceGraphicReference; active: InterfaceGraphicReference }>;
+  /** Static drawing fields, not evidence of the text or style currently displayed. */
+  textDrawing?: InterfaceTextDrawing;
   /** Client-defined item-grid layout and options, only for type-2 components. */
   inventory?: Readonly<{
     objectOptions: boolean;
@@ -64,6 +85,29 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
   };
   const skipString = (): void => {
     string();
+  };
+  const boundedString = (limit: number): string | null => {
+    const start = cursor;
+    while (g1() !== 10) {
+      // Consume unsupported strings so later fields remain aligned.
+    }
+    if (cursor - start - 1 > limit) return null;
+    return String.fromCharCode(...data.subarray(start, cursor - 1));
+  };
+  const graphicReference = (): InterfaceGraphicReference => {
+    const start = cursor;
+    while (g1() !== 10) {
+      // Scan even unsupported references to preserve subsequent component alignment.
+    }
+    const length = cursor - start - 1;
+    if (length === 0) return { kind: 'missing' };
+    if (length > 69) return { kind: 'unsupported' };
+    const value = String.fromCharCode(...data.subarray(start, cursor - 1));
+    const match = /^([A-Za-z0-9_]{1,64}),([0-9]{1,4})$/.exec(value);
+    if (!match?.[1] || !match[2]) return { kind: 'unsupported' };
+    const index = Number(match[2]);
+    if (index > 4095) return { kind: 'unsupported' };
+    return { kind: 'sprite', name: match[1], index };
   };
   const signed2 = (): number => {
     const value = g2();
@@ -120,6 +164,8 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
     let scrollHeight: number | null = null;
     let text: string | null = null;
     let inventory: InterfaceComponent['inventory'];
+    let graphics: InterfaceComponent['graphics'];
+    let textDrawing: InterfaceComponent['textDrawing'];
     if (type === 0) {
       scrollHeight = g2();
       scrollable = scrollHeight > height;
@@ -158,17 +204,28 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
       inventory = { objectOptions, objectUse, marginX, marginY, offsets, slotOffsets, options };
     }
     if (type === 3) take(1);
-    if (type === 4 || type === 1) take(3);
-    if (type === 4) {
-      text = string();
-      skipString();
+    if (type === 4 || type === 1) {
+      const centered = g1();
+      const font = g1();
+      const shadowed = g1();
+      if (type === 4) {
+        text = string();
+        const activeText = boundedString(256);
+        textDrawing =
+          centered <= 1 && font <= 3 && shadowed <= 1 && activeText !== null
+            ? {
+                kind: 'known',
+                font,
+                centered: centered === 1,
+                shadowed: shadowed === 1,
+                activeText,
+              }
+            : { kind: 'unsupported' };
+      }
     }
     if (type === 1 || type === 3 || type === 4) take(4);
     if (type === 3 || type === 4) take(12);
-    if (type === 5) {
-      skipString();
-      skipString();
-    }
+    if (type === 5) graphics = { normal: graphicReference(), active: graphicReference() };
     if (type === 6) {
       for (let i = 0; i < 4; i++) if (g1() !== 0) g1();
       take(6);
@@ -203,6 +260,8 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
       text,
       buttonText,
       ...(inventory ? { inventory } : {}),
+      ...(graphics ? { graphics } : {}),
+      ...(textDrawing ? { textDrawing } : {}),
       children,
       childPositions,
     });

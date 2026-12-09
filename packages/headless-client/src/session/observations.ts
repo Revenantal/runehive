@@ -12,6 +12,7 @@ import type { NpcsView } from '../state/npcs.ts';
 import { PublicChatLog } from '../state/public-chat-log.ts';
 import { PositionTracker } from '../state/position.ts';
 import { ServerVarpEvidence } from '../state/server-varp-evidence.ts';
+import { UiState } from '../state/ui-state.ts';
 import type { PositionObservation } from '../state/position.ts';
 
 /** Tracks a session's player position from supported framed server packets. */
@@ -22,6 +23,7 @@ export class SessionObservations {
   readonly journal = new SceneJournal();
   readonly evidence = new GameEvidence();
   readonly serverVarps = new ServerVarpEvidence();
+  readonly uiState = new UiState();
   readonly publicChat: PublicChatLog;
   private readonly npcTracker = new NpcTracker();
   private readonly groundTracker = new GroundItemTracker();
@@ -46,6 +48,7 @@ export class SessionObservations {
     try {
       const packets = this.frames.push(chunk);
       this.scene.setInputIncomplete(this.frames.incomplete);
+      this.uiState.setInputIncomplete(this.frames.incomplete || this.frames.error !== null);
       if (this.frames.incomplete) this.onUpdate();
       let rebuildPending = false;
       for (const packet of packets) {
@@ -55,6 +58,7 @@ export class SessionObservations {
         else this.scene.onPacket(packet.name);
         this.evidence.apply(packet);
         this.serverVarps.apply(packet);
+        this.uiState.apply(packet);
         this.interfaceState.apply(packet);
         let zoneShift = false;
         if (packet.name === 'REBUILD_NORMAL') this.position.rebuild(packet.payload);
@@ -96,6 +100,7 @@ export class SessionObservations {
         this.position.invalidate();
         this.evidence.invalidate();
         this.serverVarps.invalidate();
+        this.uiState.invalidate();
         this.publicChat.invalidate();
         this.npcTracker.invalidate();
         this.groundTracker.invalidate();
@@ -109,6 +114,7 @@ export class SessionObservations {
       this.position.invalidate();
       this.evidence.invalidate();
       this.serverVarps.invalidate();
+      this.uiState.invalidate();
       this.publicChat.invalidate();
       this.npcTracker.invalidate();
       this.groundTracker.invalidate();
@@ -135,6 +141,7 @@ export class SessionObservations {
     this.position.invalidate();
     this.evidence.invalidate();
     this.serverVarps.invalidate();
+    this.uiState.invalidate();
     this.publicChat.invalidate();
     this.npcTracker.invalidate();
     this.groundTracker.invalidate();
