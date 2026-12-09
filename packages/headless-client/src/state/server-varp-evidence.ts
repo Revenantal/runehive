@@ -15,7 +15,13 @@ export class ServerVarpEvidence {
   private readonly values = new Map<number, Readonly<{ value: number; sequence: number }>>();
   private sequence = 0;
   private invalid = false;
+  private incomplete = false;
   private stale = false;
+
+  /** Withholds reports while a subsequent server frame is incomplete or invalid. */
+  setInputIncomplete(incomplete: boolean): void {
+    if (!this.stale) this.incomplete = incomplete;
+  }
 
   /** Makes all reports stale permanently when the owning session ends. */
   invalidate(): void {
@@ -25,9 +31,11 @@ export class ServerVarpEvidence {
   /** Returns one report, withholding values after malformed input or capacity exhaustion. */
   view(id: number): ServerVarpView {
     const value = Number.isInteger(id) && id >= 0 && id <= 65535 ? this.values.get(id) : undefined;
-    if (this.invalid || !value)
-      return { status: this.stale ? 'stale' : 'unknown', value: null, sequence: null };
-    return { status: this.stale ? 'stale' : 'known', ...value };
+    if (this.stale)
+      return { status: 'stale', value: value?.value ?? null, sequence: value?.sequence ?? null };
+    if (this.incomplete || this.invalid || !value)
+      return { status: 'unknown', value: null, sequence: null };
+    return { status: 'known', ...value };
   }
 
   /** Records each valid server report, including repeated values, until invalidated. */

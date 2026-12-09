@@ -86,6 +86,119 @@ test('disconnect freezes stale reports and a new session starts with no evidence
   assert.deepEqual(next.serverVarps.view(42), { status: 'known', value: 2, sequence: 1 });
 });
 
+test('incomplete frames withhold reports until all ordered updates are applied', () => {
+  const samples = [];
+  const session = new SessionObservations({ nextInt: 0 }, () =>
+    samples.push(session.serverVarps.view(42)),
+  );
+  session.receive(Uint8Array.of(203, 0, 42, 1));
+  session.receive(Uint8Array.of(203, 0, 42));
+  assert.deepEqual(session.serverVarps.view(42), unknown);
+  session.receive(Uint8Array.of(2));
+  assert.deepEqual(session.serverVarps.view(42), { status: 'known', value: 2, sequence: 2 });
+  assert.ok(samples.some((sample) => sample.status === 'unknown'));
+  session.receive(Uint8Array.of(203));
+  session.disconnect();
+  assert.deepEqual(session.serverVarps.view(42), { status: 'stale', value: 2, sequence: 2 });
+});
+
+test('callbacks cannot observe a superseded report within a received batch', () => {
+  const samples = [];
+  const session = new SessionObservations({ nextInt: 0 }, () =>
+    samples.push(session.serverVarps.view(42)),
+  );
+  session.receive(Uint8Array.of(203, 0, 42, 1, 203, 0, 42, 2));
+  assert.deepEqual(samples, [unknown, { status: 'known', value: 2, sequence: 2 }]);
+});
+
+test('reentrant input is copied and applied after the entire outer batch', () => {
+  const samples = [];
+  let injected = false;
+  const session = new SessionObservations({ nextInt: 0 }, () => {
+    samples.push(session.serverVarps.view(42));
+    if (!injected) {
+      injected = true;
+      const nested = Uint8Array.of(203, 0, 42, 3);
+      session.receive(nested);
+      assert.deepEqual(session.serverVarps.view(42), unknown);
+      nested[3] = 9;
+    }
+  });
+  session.receive(Uint8Array.of(203, 0, 42, 1, 203, 0, 42, 2));
+  assert.deepEqual(samples, [unknown, unknown, { status: 'known', value: 3, sequence: 3 }]);
+  assert.deepEqual(session.serverVarps.view(42), { status: 'known', value: 3, sequence: 3 });
+});
+
+test('queued fragmented input stays unknown until all queued batches are applied', () => {
+  const samples = [];
+  let injected = false;
+  const session = new SessionObservations({ nextInt: 0 }, () => {
+    samples.push(session.serverVarps.view(42));
+    if (!injected) {
+      injected = true;
+      session.receive(Uint8Array.of(203, 0));
+      session.receive(Uint8Array.of(42, 3, 203, 0, 42, 4));
+    }
+  });
+  session.receive(Uint8Array.of(203, 0, 42, 1, 203, 0, 42, 2));
+  assert.ok(samples.slice(0, -1).every((sample) => sample.status === 'unknown'));
+  assert.deepEqual(samples.at(-1), { status: 'known', value: 4, sequence: 4 });
+});
+
+test('queued framing errors retire reports rather than publishing the outer batch', () => {
+  const samples = [];
+  let injected = false;
+  const session = new SessionObservations({ nextInt: 0 }, () => {
+    samples.push(session.serverVarps.view(42));
+    if (!injected) {
+      injected = true;
+      session.receive(Uint8Array.of(0));
+    }
+  });
+  session.receive(Uint8Array.of(203, 0, 42, 1, 203, 0, 42, 2));
+  assert.notEqual(session.error, null);
+  assert.ok(samples.every((sample) => sample.status !== 'known'));
+  assert.deepEqual(samples.at(-1), { status: 'stale', value: 2, sequence: 2 });
+});
+
+test('reentrant input capacity exhaustion permanently invalidates the session', () => {
+  let injected = false;
+  const session = new SessionObservations({ nextInt: 0 }, () => {
+    if (injected) return;
+    injected = true;
+    session.receive(new Uint8Array(1024 * 1024 + 1));
+  });
+  session.receive(Uint8Array.of(203, 0, 42, 1, 203, 0, 42, 2));
+  assert.equal(session.error, 'REENTRANT_INPUT_LIMIT');
+  assert.deepEqual(session.serverVarps.view(42), { status: 'stale', value: 1, sequence: 1 });
+  session.receive(Uint8Array.of(203, 0, 42, 3));
+  assert.deepEqual(session.serverVarps.view(42), { status: 'stale', value: 1, sequence: 1 });
+});
+
+test('reentrant chunk count is bounded even for empty chunks', () => {
+  let injected = false;
+  const session = new SessionObservations({ nextInt: 0 }, () => {
+    if (injected) return;
+    injected = true;
+    for (let i = 0; i < 1025; i++) session.receive(new Uint8Array());
+  });
+  session.receive(Uint8Array.of(203, 0, 42, 1));
+  assert.equal(session.error, 'REENTRANT_INPUT_LIMIT');
+  assert.equal(session.serverVarps.view(42).status, 'stale');
+});
+
+test('framing errors withhold varps from callbacks before invalidation', () => {
+  const samples = [];
+  const session = new SessionObservations({ nextInt: 0 }, () =>
+    samples.push(session.serverVarps.view(42)),
+  );
+  session.receive(Uint8Array.of(203, 0, 42, 1, 0));
+  assert.notEqual(session.error, null);
+  assert.ok(samples.some((sample) => sample.status === 'unknown'));
+  assert.ok(samples.every((sample) => sample.status !== 'known'));
+  assert.deepEqual(samples.at(-1), { status: 'stale', value: 1, sequence: 1 });
+});
+
 test('protocol framing failure makes already received reports stale', () => {
   const session = new SessionObservations({ nextInt: 0 });
   session.receive(Uint8Array.of(203, 0, 42, 1));

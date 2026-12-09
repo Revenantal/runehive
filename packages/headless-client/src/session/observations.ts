@@ -29,6 +29,11 @@ export class SessionObservations {
   private readonly groundTracker = new GroundItemTracker();
   readonly interfaceState = new InterfaceTracker();
   private failure: string | null = null;
+  private receiving = false;
+  private readonly queuedChunks: Uint8Array[] = [];
+  private queuedBytes = 0;
+  private queuedCount = 0;
+  private queueFailed = false;
   private readonly onUpdate: () => void;
 
   /** Creates a session-specific decoder with a fresh incoming cipher. */
@@ -42,16 +47,58 @@ export class SessionObservations {
     this.publicChat = new PublicChatLog(now);
   }
 
-  /** Applies received data, invalidating state on unsupported or malformed protocol input. */
+  /** Applies received data in arrival order, including reentrant callback input. */
   receive(chunk: Uint8Array): void {
     if (this.failure !== null) return;
+    if (this.receiving) {
+      this.setInputPending(true);
+      if (this.queuedCount >= 1024 || chunk.length > 1024 * 1024 - this.queuedBytes) {
+        this.queueFailed = true;
+        this.fail('REENTRANT_INPUT_LIMIT');
+        return;
+      }
+      this.queuedCount++;
+      this.queuedBytes += chunk.length;
+      this.queuedChunks.push(Uint8Array.from(chunk));
+      return;
+    }
+    this.receiving = true;
+    try {
+      this.receiveChunk(chunk);
+      while (this.failure === null && this.queuedChunks.length > 0) {
+        const next = this.queuedChunks.shift();
+        if (next) this.receiveChunk(next, true);
+      }
+      if (this.queueFailed) this.onUpdate();
+    } finally {
+      this.queuedChunks.length = 0;
+      this.queuedBytes = 0;
+      this.queuedCount = 0;
+      this.queueFailed = false;
+      this.receiving = false;
+    }
+  }
+
+  /** Processes one chunk while later callback input remains queued. */
+  private receiveChunk(chunk: Uint8Array, queued = false): void {
     try {
       const packets = this.frames.push(chunk);
-      this.scene.setInputIncomplete(this.frames.incomplete);
-      this.uiState.setInputIncomplete(this.frames.incomplete || this.frames.error !== null);
+      const streamPending =
+        this.frames.incomplete || this.frames.error !== null || this.queuedChunks.length > 0;
+      this.setInputPending(
+        streamPending || packets.length > 1,
+        streamPending || (queued && packets.length > 1),
+      );
       if (this.frames.incomplete) this.onUpdate();
       let rebuildPending = false;
-      for (const packet of packets) {
+      for (const [index, packet] of packets.entries()) {
+        if (this.failure !== null) break;
+        const streamPending =
+          this.frames.incomplete || this.frames.error !== null || this.queuedChunks.length > 0;
+        this.setInputPending(
+          streamPending || index < packets.length - 1,
+          streamPending || (queued && index < packets.length - 1),
+        );
         // A rebuild retires the scene only after the player update that follows it, so an arrival
         // reported by that same update can still be recognised.
         if (packet.name === 'REBUILD_NORMAL') rebuildPending = true;
@@ -88,6 +135,7 @@ export class SessionObservations {
           // Let an already-dispatched walk observe its exact destination before retiring the old
           // ticket. A non-arrival or an unsettled write remains unresolved after invalidation.
           this.onUpdate();
+          if (this.failure !== null) break;
           this.scene.invalidate();
           if (packet.name === 'PLAYER_INFO') rebuildPending = false;
         }
@@ -95,34 +143,38 @@ export class SessionObservations {
         this.onUpdate();
       }
       if (rebuildPending) this.scene.invalidate();
-      if (this.frames.error !== null) {
-        this.failure = this.frames.error;
-        this.position.invalidate();
-        this.evidence.invalidate();
-        this.serverVarps.invalidate();
-        this.uiState.invalidate();
-        this.publicChat.invalidate();
-        this.npcTracker.invalidate();
-        this.groundTracker.invalidate();
-        this.interfaceState.invalidate();
-        this.scene.disconnect();
-        this.journal.disconnect();
+      if (this.frames.error !== null && this.failure === null) {
+        this.fail(this.frames.error);
         this.onUpdate();
       }
     } catch {
-      this.failure = 'INVALID_STATE_PACKET';
-      this.position.invalidate();
-      this.evidence.invalidate();
-      this.serverVarps.invalidate();
-      this.uiState.invalidate();
-      this.publicChat.invalidate();
-      this.npcTracker.invalidate();
-      this.groundTracker.invalidate();
-      this.interfaceState.invalidate();
-      this.scene.disconnect();
-      this.journal.disconnect();
-      this.onUpdate();
+      if (this.failure === null) {
+        this.fail('INVALID_STATE_PACKET');
+        this.onUpdate();
+      }
     }
+  }
+
+  /** Withholds shared-stream freshness until all known pending input is applied. */
+  private setInputPending(pending: boolean, scenePending: boolean = pending): void {
+    this.scene.setInputIncomplete(scenePending);
+    this.uiState.setInputIncomplete(pending);
+    this.serverVarps.setInputIncomplete(pending);
+  }
+
+  /** Retires all state without recursively notifying a callback that supplied bad input. */
+  private fail(reason: string): void {
+    this.failure ??= reason;
+    this.position.invalidate();
+    this.evidence.invalidate();
+    this.serverVarps.invalidate();
+    this.uiState.invalidate();
+    this.publicChat.invalidate();
+    this.npcTracker.invalidate();
+    this.groundTracker.invalidate();
+    this.interfaceState.invalidate();
+    this.scene.disconnect();
+    this.journal.disconnect();
   }
 
   /** Returns ground items in the zones the server keeps in sync, with freshness. */

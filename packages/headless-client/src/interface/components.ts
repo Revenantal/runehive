@@ -32,6 +32,10 @@ export type InterfaceComponent = Readonly<{
   width: number;
   height: number;
   hidden: boolean;
+  /** Definition-only hover target; null means the client encoded no over-layer. */
+  overLayerId: number | null;
+  /** Client hover colors; only rectangle and text definitions encode these fields. */
+  hoverColors: Readonly<{ normal: number; active: number }> | null;
   scrollable: boolean;
   /** A layer's declared scroll height, or null for a non-layer. */
   scrollHeight: number | null;
@@ -75,6 +79,15 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
   const g2 = (): number => {
     const start = take(2);
     return ((data[start] ?? 0) << 8) | (data[start + 1] ?? 0);
+  };
+  const g4 = (): number => {
+    const start = take(4);
+    return (
+      ((data[start] ?? 0) << 24) |
+      ((data[start + 1] ?? 0) << 16) |
+      ((data[start + 2] ?? 0) << 8) |
+      (data[start + 3] ?? 0)
+    );
   };
   const string = (): string => {
     const start = cursor;
@@ -128,7 +141,8 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
     const width = g2();
     const height = g2();
     take(1); // transparency
-    if (g1() !== 0) g1(); // over-layer
+    const overLayerHigh = g1();
+    const overLayerId = overLayerHigh === 0 ? null : ((overLayerHigh - 1) << 8) + g1();
     const comparators = g1();
     let comparator = -1;
     let operand = -1;
@@ -163,6 +177,7 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
     let scrollable = false;
     let scrollHeight: number | null = null;
     let text: string | null = null;
+    let hoverColors: InterfaceComponent['hoverColors'] = null;
     let inventory: InterfaceComponent['inventory'];
     let graphics: InterfaceComponent['graphics'];
     let textDrawing: InterfaceComponent['textDrawing'];
@@ -224,7 +239,10 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
       }
     }
     if (type === 1 || type === 3 || type === 4) take(4);
-    if (type === 3 || type === 4) take(12);
+    if (type === 3 || type === 4) {
+      take(4); // active color
+      hoverColors = { normal: g4(), active: g4() };
+    }
     if (type === 5) graphics = { normal: graphicReference(), active: graphicReference() };
     if (type === 6) {
       for (let i = 0; i < 4; i++) if (g1() !== 0) g1();
@@ -253,6 +271,8 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
       width,
       height,
       hidden,
+      overLayerId,
+      hoverColors,
       scrollable,
       scrollHeight,
       conditional: comparators > 0 || scripts > 0,
