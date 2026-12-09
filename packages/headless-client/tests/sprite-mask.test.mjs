@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decodeSpriteMask } from '../src/interface/sprite-mask.ts';
+import { decodeSpriteColors, decodeSpriteMask } from '../src/interface/sprite-mask.ts';
 
 const g2 = (value) => [value >> 8, value & 255];
 const frame = (x, y, width, height, encoding) => [x, y, ...g2(width), ...g2(height), encoding];
@@ -55,6 +55,16 @@ test('decodes indexed Pix32 frames in row and column order with original offsets
     decodeSpriteMask(Uint8Array.of(0, 0, 0), transparentIndex, 0).pixels,
     Uint8Array.of(0),
   );
+});
+
+test('retains client RGB values including the nontransparent black remapping', () => {
+  const { data, index } = fixture();
+  const colored = data.slice();
+  colored[3] = 2;
+  assert.deepEqual([...decodeSpriteColors(colored, index, 0).pixels], [1, 0x123456]);
+  const second = data.slice();
+  second[5] = 2;
+  assert.deepEqual([...decodeSpriteColors(second, index, 1).pixels], [0, 1, 1, 0x123456, 0, 0]);
 });
 
 test('rejects truncation in either member and missing frames', () => {

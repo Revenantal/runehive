@@ -34,6 +34,8 @@ export type InterfaceComponent = Readonly<{
   hidden: boolean;
   /** Definition-only hover target; null means the client encoded no over-layer. */
   overLayerId: number | null;
+  /** Definition colors before server updates or local client-code mutations. */
+  colors: Readonly<{ normal: number; active: number }>;
   /** Client hover colors; only rectangle and text definitions encode these fields. */
   hoverColors: Readonly<{ normal: number; active: number }> | null;
   scrollable: boolean;
@@ -177,6 +179,8 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
     let scrollable = false;
     let scrollHeight: number | null = null;
     let text: string | null = null;
+    let normalColor = 0;
+    let activeColor = 0;
     let hoverColors: InterfaceComponent['hoverColors'] = null;
     let inventory: InterfaceComponent['inventory'];
     let graphics: InterfaceComponent['graphics'];
@@ -238,9 +242,9 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
             : { kind: 'unsupported' };
       }
     }
-    if (type === 1 || type === 3 || type === 4) take(4);
+    if (type === 1 || type === 3 || type === 4) normalColor = g4();
     if (type === 3 || type === 4) {
-      take(4); // active color
+      activeColor = g4();
       hoverColors = { normal: g4(), active: g4() };
     }
     if (type === 5) graphics = { normal: graphicReference(), active: graphicReference() };
@@ -249,7 +253,9 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
       take(6);
     }
     if (type === 7) {
-      take(3 + 4 + 4 + 1);
+      take(3);
+      normalColor = g4();
+      take(4 + 1);
       for (let i = 0; i < 5; i++) skipString();
     }
     if (buttonType === 2 || type === 2) {
@@ -272,6 +278,7 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
       height,
       hidden,
       overLayerId,
+      colors: { normal: normalColor, active: activeColor },
       hoverColors,
       scrollable,
       scrollHeight,

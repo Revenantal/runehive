@@ -76,6 +76,7 @@ type ComponentState = {
   layoutChanged?: boolean;
   serverPosition?: Readonly<{ x: number; y: number }>;
   serverScrollRequest?: number;
+  serverColor?: number;
 };
 type Chat = {
   id: number;
@@ -92,6 +93,7 @@ const contentPackets = new Set([
   'IF_OPENMAIN_SIDE',
   'IF_CLOSE',
   'IF_SETTEXT',
+  'IF_SETCOLOUR',
   'IF_SETNPCHEAD',
   'IF_SETPLAYERHEAD',
   'IF_SETOBJECT',
@@ -121,6 +123,7 @@ export class InterfaceTracker {
   private changes = 0;
   private broken = false;
   private stale = false;
+  private inputIncomplete = false;
   private seen = false;
 
   /** Supplies the client's interface definitions and replays chat packets that arrived earlier. */
@@ -154,6 +157,53 @@ export class InterfaceTracker {
       status: this.stale ? 'stale' : 'known',
       position: state?.serverPosition ? { ...state.serverPosition } : null,
       scrollRequest: state?.serverScrollRequest ?? null,
+    };
+  }
+
+  /** Withholds color inputs while ordered session frames remain unapplied. */
+  setInputIncomplete(incomplete: boolean): void {
+    if (!this.stale) this.inputIncomplete = incomplete;
+  }
+
+  /**
+   * Returns internal color inputs for a member of the current main interface only.
+   * These values do not account for client code, hover, conditional state or rendering.
+   */
+  openComponentColorInputs(componentId: number): Readonly<{
+    status: Freshness;
+    normal: number | null;
+    active: number | null;
+    source: 'definition' | 'server' | null;
+    revision: number | null;
+  }> {
+    const unavailable = {
+      status: this.stale ? ('stale' as const) : ('unknown' as const),
+      normal: null,
+      active: null,
+      source: null,
+      revision: null,
+    };
+    const content = this.mainContent;
+    const component = this.components?.get(componentId);
+    if (
+      this.stale ||
+      this.broken ||
+      this.inputIncomplete ||
+      this.mainHistoryLost ||
+      !this.seen ||
+      !content ||
+      content.id !== this.main ||
+      !content.members.has(componentId) ||
+      !component
+    )
+      return unavailable;
+    const serverColor = this.mainHistory.get(componentId)?.serverColor;
+    return {
+      status: 'known',
+      normal: serverColor ?? component.colors.normal,
+      active: component.colors.active,
+      source: serverColor === undefined ? 'definition' : 'server',
+      revision: this.changes,
     };
   }
 
@@ -308,8 +358,12 @@ export class InterfaceTracker {
   private openContent(id: number, components: InterfaceComponents): Chat {
     const members = interfaceMembers(components, id);
     const states = new Map<number, ComponentState>();
-    for (const [component, state] of this.mainHistory)
-      if (members.has(component)) states.set(component, { ...state });
+    for (const [component, state] of this.mainHistory) {
+      if (!members.has(component)) continue;
+      const pageState = { ...state };
+      delete pageState.serverColor;
+      if (Object.keys(pageState).length > 0) states.set(component, pageState);
+    }
     this.pageCount++;
     return { id, page: this.pageCount, members, states };
   }
@@ -516,6 +570,7 @@ export class InterfaceTracker {
       this.resumed = false;
     } else if (
       name === 'IF_SETTEXT' ||
+      name === 'IF_SETCOLOUR' ||
       name === 'IF_SETNPCHEAD' ||
       name === 'IF_SETPLAYERHEAD' ||
       name === 'IF_SETOBJECT' ||
@@ -525,6 +580,7 @@ export class InterfaceTracker {
       name === 'IF_SETMODEL'
     ) {
       if (name === 'IF_SETTEXT' && payload.length < 3) throw new Error('INVALID_TEXT_PACKET');
+      if (name === 'IF_SETCOLOUR' && payload.length !== 4) throw new Error('INVALID_COLOR_PACKET');
       if (name === 'IF_SETNPCHEAD' && payload.length !== 4) throw new Error('INVALID_HEAD_PACKET');
       if (name === 'IF_SETPLAYERHEAD' && payload.length !== 2)
         throw new Error('INVALID_HEAD_PACKET');
@@ -540,6 +596,13 @@ export class InterfaceTracker {
         const end = payload.indexOf(10, 2);
         change = {
           text: String.fromCharCode(...payload.subarray(2, end === -1 ? payload.length : end)),
+        };
+      } else if (name === 'IF_SETCOLOUR') {
+        if (!components.has(component)) throw new Error('INVALID_COLOR_COMPONENT');
+        const color = short(2);
+        change = {
+          serverColor:
+            (((color >> 10) & 31) << 19) + (((color >> 5) & 31) << 11) + ((color & 31) << 3),
         };
       } else if (name === 'IF_SETNPCHEAD')
         change = { head: { kind: 'npc', npcType: short(2) }, object: null };
@@ -558,15 +621,19 @@ export class InterfaceTracker {
           this.mainHistoryLost = true;
         }
       }
-      const target = this.chat?.members.has(component)
-        ? this.chat.states
-        : this.mainContent?.members.has(component)
-          ? this.mainContent.states
-          : this.sideContent?.members.has(component)
-            ? this.sideContent.states
-            : this.recent;
-      target.set(component, { ...(target.get(component) ?? {}), ...change });
-      if (target.size > BOUND) target.delete(target.keys().next().value as number);
+      // Color inputs are read from bounded mainHistory. Adding color-only entries to the
+      // smaller page cache could evict layout or text guards for an open interface.
+      if (name !== 'IF_SETCOLOUR') {
+        const target = this.chat?.members.has(component)
+          ? this.chat.states
+          : this.mainContent?.members.has(component)
+            ? this.mainContent.states
+            : this.sideContent?.members.has(component)
+              ? this.sideContent.states
+              : this.recent;
+        target.set(component, { ...(target.get(component) ?? {}), ...change });
+        if (target.size > BOUND) target.delete(target.keys().next().value as number);
+      }
     }
     this.changes++;
   }

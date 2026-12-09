@@ -160,6 +160,7 @@ export class SessionObservations {
     this.scene.setInputIncomplete(scenePending);
     this.uiState.setInputIncomplete(pending);
     this.serverVarps.setInputIncomplete(pending);
+    this.interfaceState.setInputIncomplete(pending);
   }
 
   /** Retires all state without recursively notifying a callback that supplied bad input. */
