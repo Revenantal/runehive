@@ -117,3 +117,4 @@ Run from the repository root so `.runehive/` is Git-ignored. Logs are local diag
 - [67 · Run toggle, live](67-run-toggle-live.md) — one stationary run and walk request, confirmed by the server's setting
 - [68 · Draynor bank, read-only](68-draynor-bank-read-only.md) — booth opening, grid observation and debug-assisted transfers
 - [69 · Modal-close ordering](69-modal-close-ordering.md) — queued close race and unresolved acknowledgment
+- [70 · Bank selector viewer witness](70-bank-selector-viewer-witness.md) — read-only control and menu observations with asset-provenance limits

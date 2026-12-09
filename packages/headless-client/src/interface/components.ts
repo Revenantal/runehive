@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { ClientArchive } from '../navigation/client-archive.ts';
 import type { ClientAssetSource } from '../navigation/client-assets.ts';
 
@@ -298,18 +299,41 @@ export function decodeInterfaceComponents(data: Uint8Array): InterfaceComponents
   return components;
 }
 
+declare const loadedInterfaceBrand: unique symbol;
+/** An opaque handle issued only for a verified and decoded interface archive. */
+export type LoadedInterfaceComponents = Readonly<{ [loadedInterfaceBrand]: true }>;
+const loadedInterfaces = new WeakMap<
+  LoadedInterfaceComponents,
+  Readonly<{ components: InterfaceComponents; sha256: string; dataSha256: string }>
+>();
+
+/** Copies loader-owned definitions so callers cannot mutate the verified snapshot. */
+export function loadedInterfaceSnapshot(
+  loaded: LoadedInterfaceComponents,
+): Readonly<{ components: InterfaceComponents; sha256: string; dataSha256: string }> | null {
+  const snapshot = loadedInterfaces.get(loaded);
+  return snapshot ? structuredClone(snapshot) : null;
+}
+
 /** Loads the interface archive, verified against the checksum the server advertised. */
 export async function loadInterfaceComponents(
   source: ClientAssetSource,
   checksums: Uint8Array,
   signal: AbortSignal,
-): Promise<InterfaceComponents> {
+): Promise<LoadedInterfaceComponents> {
   if (checksums.length < 16) throw new Error('INVALID_CHECKSUMS');
   const view = new DataView(checksums.buffer, checksums.byteOffset, checksums.byteLength);
   const crc = view.getUint32(12);
-  const bytes = await source.archive('interface', crc | 0, signal);
+  const bytes = Uint8Array.from(await source.archive('interface', crc | 0, signal));
   const archive = new ClientArchive(bytes, crc, source.bzip);
-  return decodeInterfaceComponents(archive.get('data'));
+  const data = archive.get('data');
+  const loaded = Object.freeze({}) as LoadedInterfaceComponents;
+  loadedInterfaces.set(loaded, {
+    components: decodeInterfaceComponents(data),
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+    dataSha256: createHash('sha256').update(data).digest('hex'),
+  });
+  return loaded;
 }
 
 /** Returns a root interface and every component below it, without revisiting cycles. */

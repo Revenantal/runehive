@@ -319,7 +319,7 @@ export async function openHostSession(
         inputs.checksums,
         AbortSignal.any([loading.signal, AbortSignal.timeout(60000)]),
       ).then(
-        (components) => internal.interfaceState.setComponents(components),
+        (loaded) => internal.interfaceState.setLoadedComponents(loaded),
         () => undefined,
       );
     }

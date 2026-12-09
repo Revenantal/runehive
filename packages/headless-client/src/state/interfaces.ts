@@ -1,11 +1,13 @@
+import { matchesBankSelectorDefinition } from '../interface/bank-selector-definition.ts';
 import {
   findChoiceButtons,
   findContinueButtons,
   interfaceMembers,
+  loadedInterfaceSnapshot,
 } from '../interface/components.ts';
 import { visibleGridSlots } from '../interface/grid-visibility.ts';
 import type { VisibleGrid } from '../interface/grid-visibility.ts';
-import type { InterfaceComponents } from '../interface/components.ts';
+import type { InterfaceComponents, LoadedInterfaceComponents } from '../interface/components.ts';
 import type { ServerPacket } from '../protocol/packet-stream.ts';
 import type { Freshness } from './evidence.ts';
 
@@ -106,6 +108,8 @@ const contentPackets = new Set([
 /** Tracks the server's interface and chat packets, interpreting them with the client's definitions. */
 export class InterfaceTracker {
   private components: InterfaceComponents | null = null;
+  private interfaceArchiveSha256: string | null = null;
+  private interfaceDataSha256: string | null = null;
   private main: number | null = null;
   private side: number | null = null;
   private overlay: number | null = null;
@@ -128,7 +132,9 @@ export class InterfaceTracker {
 
   /** Supplies the client's interface definitions and replays chat packets that arrived earlier. */
   setComponents(components: InterfaceComponents): void {
-    this.components = components;
+    this.components = structuredClone(components);
+    this.interfaceArchiveSha256 = null;
+    this.interfaceDataSha256 = null;
     const backlog = this.backlog;
     this.backlog = [];
     try {
@@ -137,6 +143,45 @@ export class InterfaceTracker {
     } catch {
       this.fail();
     }
+  }
+
+  /** Installs a loader-issued archive snapshot; forged handles cannot assert provenance. */
+  setLoadedComponents(loaded: LoadedInterfaceComponents): void {
+    const snapshot = loadedInterfaceSnapshot(loaded);
+    if (!snapshot) {
+      this.interfaceArchiveSha256 = null;
+      this.interfaceDataSha256 = null;
+      this.changes++;
+      return;
+    }
+    this.setComponents(snapshot.components);
+    this.interfaceArchiveSha256 = snapshot.sha256;
+    this.interfaceDataSha256 = snapshot.dataSha256;
+  }
+
+  /** Recognizes a witnessed bank definition, not visibility, hit routing, or action authority. */
+  bankSelectorCompatibility(): Readonly<{ revision: number }> | null {
+    const components = this.components;
+    const content = this.mainContent;
+    // Also pin decoded data because the host supplies the archive decompressor.
+    if (
+      this.stale ||
+      this.broken ||
+      this.inputIncomplete ||
+      this.mainHistoryLost ||
+      !this.seen ||
+      this.main !== 5292 ||
+      !content ||
+      content.id !== 5292 ||
+      !components ||
+      this.interfaceArchiveSha256 !==
+        '3968805e8984826a60a9b9b90bd3fbbaa923c44947ba6e1b93daf4ff0af23903' ||
+      this.interfaceDataSha256 !==
+        '19e934aedbf9bc515d273fe24e1641794208761e9128bf10757e3f8e8a0c2c82'
+    )
+      return null;
+    if (!matchesBankSelectorDefinition(components)) return null;
+    return { revision: this.changes };
   }
 
   /** A counter that increases whenever the interface state changes. */
