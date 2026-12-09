@@ -161,13 +161,18 @@ export class InterfaceTracker {
 
   /** Recognizes a witnessed bank definition, not visibility, hit routing, or action authority. */
   bankSelectorCompatibility(): Readonly<{ revision: number }> | null {
+    return this.recognizeBankSelector(false);
+  }
+
+  /** Recognizes applied packet state without publishing an incomplete input stream. */
+  private recognizeBankSelector(appliedPacket: boolean): Readonly<{ revision: number }> | null {
     const components = this.components;
     const content = this.mainContent;
     // Also pin decoded data because the host supplies the archive decompressor.
     if (
       this.stale ||
       this.broken ||
-      this.inputIncomplete ||
+      (this.inputIncomplete && !appliedPacket) ||
       this.mainHistoryLost ||
       !this.seen ||
       this.main !== 5292 ||
@@ -182,6 +187,16 @@ export class InterfaceTracker {
       return null;
     if (!matchesBankSelectorDefinition(components)) return null;
     return { revision: this.changes };
+  }
+
+  /** Returns the current recognized bank opening generation, never a visibility claim. */
+  bankSelectorGeneration(): number | null {
+    return this.bankSelectorCompatibility() ? (this.mainContent?.page ?? null) : null;
+  }
+
+  /** Returns applied-packet generation only for ordered internal packet processing. */
+  bankSelectorAppliedGeneration(): number | null {
+    return this.recognizeBankSelector(true) ? (this.mainContent?.page ?? null) : null;
   }
 
   /** A counter that increases whenever the interface state changes. */

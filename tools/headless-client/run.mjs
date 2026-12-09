@@ -29,6 +29,7 @@ const interactionCategory = Object.freeze({
   useInventoryOnInventory: 'inventory',
   pressMainButton: 'interface',
   setRunMode: 'interface',
+  setBankMode: 'interface',
   interactContainer: 'inventory',
 });
 

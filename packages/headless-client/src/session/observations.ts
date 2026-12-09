@@ -14,6 +14,7 @@ import { PositionTracker } from '../state/position.ts';
 import { ServerVarpEvidence } from '../state/server-varp-evidence.ts';
 import { UiState } from '../state/ui-state.ts';
 import type { PositionObservation } from '../state/position.ts';
+import { BankModeEvidence } from './bank-mode-evidence.ts';
 
 /** Tracks a session's player position from supported framed server packets. */
 export class SessionObservations {
@@ -28,6 +29,7 @@ export class SessionObservations {
   private readonly npcTracker = new NpcTracker();
   private readonly groundTracker = new GroundItemTracker();
   readonly interfaceState = new InterfaceTracker();
+  readonly bankMode = new BankModeEvidence(this.interfaceState, this.serverVarps);
   private failure: string | null = null;
   private receiving = false;
   private readonly queuedChunks: Uint8Array[] = [];
@@ -50,6 +52,7 @@ export class SessionObservations {
   /** Applies received data in arrival order, including reentrant callback input. */
   receive(chunk: Uint8Array): void {
     if (this.failure !== null) return;
+    this.bankMode.noteInput();
     if (this.receiving) {
       this.setInputPending(true);
       if (this.queuedCount >= 1024 || chunk.length > 1024 * 1024 - this.queuedBytes) {
@@ -107,6 +110,7 @@ export class SessionObservations {
         this.serverVarps.apply(packet);
         this.uiState.apply(packet);
         this.interfaceState.apply(packet);
+        this.bankMode.notePacket(packet);
         let zoneShift = false;
         if (packet.name === 'REBUILD_NORMAL') this.position.rebuild(packet.payload);
         else if (packet.name === 'PLAYER_INFO') {
@@ -157,6 +161,7 @@ export class SessionObservations {
 
   /** Withholds shared-stream freshness until all known pending input is applied. */
   private setInputPending(pending: boolean, scenePending: boolean = pending): void {
+    if (pending) this.bankMode.notePending();
     this.scene.setInputIncomplete(scenePending);
     this.uiState.setInputIncomplete(pending);
     this.serverVarps.setInputIncomplete(pending);

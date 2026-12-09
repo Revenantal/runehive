@@ -19,6 +19,7 @@ import { loginSession } from './login-session.ts';
 import type { LoginResult, LoginTransport, SessionLoginInputs } from './login-session.ts';
 import { packWord } from '../protocol/word-pack.ts';
 import { SessionObservations } from './observations.ts';
+import type { BankModeEvidence } from './bank-mode-evidence.ts';
 import type { IdleView, LocalAnimationView, PublicChatView } from '../state/public-chat-log.ts';
 import type { PositionObservation, Tile } from '../state/position.ts';
 
@@ -89,6 +90,11 @@ export class ClientSession {
   /** The interface and dialogue tracker, for host-side wiring only. */
   get interfaceState(): InterfaceTracker {
     return this.observations.interfaceState;
+  }
+
+  /** Returns internal bank-mode evidence without exposing selector actions to scripts. */
+  get bankModeEvidence(): BankModeEvidence {
+    return this.observations.bankMode;
   }
 
   /** Writes one validated intent packet without overlapping other cipher-dependent writes. */

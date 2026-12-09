@@ -91,6 +91,7 @@ export type DialogueSession = Readonly<{
   runMode?(): RunModeView;
   runEnergy?(): RunEnergyView;
   controlsTabAssigned?(): boolean;
+  bankMode?(): Readonly<{ mode: 'item' | 'note'; sequence: number; generation: number }> | null;
   npcs(): NpcsView;
   npcOptions?(type: number): readonly number[] | null;
   inventory?(): ContainerView;
@@ -273,6 +274,41 @@ export class HostDialogue {
       (cipher) => encodeButton(cipher, component),
       signal,
       () => (view().status === 'known' && view().mode === mode ? 'run-mode-observed' : null),
+      () => undefined,
+    );
+    if (result.status === 'completed') this.mainUnresolved = false;
+    return outcome(result.status, result.reason, result.requestSent);
+  }
+
+  /** Selects the witnessed bank withdrawal mode and waits for a later server report. */
+  async setBankMode(mode: 'item' | 'note', signal: AbortSignal): Promise<MainButtonOutcome> {
+    const outcome = (status: 'completed' | 'unknown', reason: string, requestSent: boolean) => ({
+      status,
+      reason,
+      requestSent,
+      view: this.tracker.mainInterface(),
+    });
+    if (mode !== 'item' && mode !== 'note') return outcome('unknown', 'invalid-mode', false);
+    const refusal = this.refuse(signal);
+    if (refusal) return outcome(refusal.status, refusal.reason, false);
+    const before = this.session.bankMode?.();
+    if (!before) return outcome('unknown', 'bank-mode-unavailable', false);
+    const open = this.tracker.interfaces();
+    if (open.status !== 'known' || open.open.main !== 5292 || open.open.overlay !== null)
+      return outcome('unknown', 'bank-unavailable', false);
+    this.mainUnresolved = true;
+    const result = await this.run(
+      (cipher) => encodeButton(cipher, mode === 'note' ? 5386 : 5387),
+      signal,
+      () => {
+        const current = this.session.bankMode?.();
+        return current &&
+          current.generation === before.generation &&
+          current.sequence > before.sequence &&
+          current.mode === mode
+          ? 'bank-mode-observed'
+          : null;
+      },
       () => undefined,
     );
     if (result.status === 'completed') this.mainUnresolved = false;

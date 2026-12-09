@@ -44,6 +44,7 @@ const actionArities = Object.freeze({
   chooseDialogue: 1,
   pressMainButton: 1,
   setRunMode: 1,
+  setBankMode: 1,
   interactContainer: 1,
   interactInventory: 1,
   useInventoryOnInventory: 2,

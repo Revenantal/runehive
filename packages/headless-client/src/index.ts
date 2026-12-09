@@ -140,6 +140,8 @@ export type PlayerView = Readonly<{
     signal: AbortSignal,
     expected?: Readonly<{ page: number; text: string }>,
   ) => Promise<DialogueOutcome>;
+  /** Selects Item or Note withdrawals in the recognized open bank. */
+  setBankMode?: (mode: 'item' | 'note', signal: AbortSignal) => Promise<MainButtonOutcome>;
   /** Requests the persistent walk or run setting; refused unless the server's controls tab and state are observed. */
   setRunMode?: (mode: 'walk' | 'run', signal: AbortSignal) => Promise<RunModeOutcome>;
   /** Item grids in the open main interface, with only clickable occupied slots. */
@@ -301,6 +303,7 @@ export async function openHostSession(
             inventoryOptions: (item) => options.dialogue?.inventoryOptions?.(item) ?? null,
             npcOptions: (type) => options.dialogue?.npcOptions?.(type) ?? null,
             runMode: () => internal.evidence.runMode(),
+            bankMode: () => internal.bankModeEvidence.latestReport(),
             container: (component: number) => internal.evidence.container(component),
             runEnergy: () => internal.evidence.runEnergy(),
             controlsTabAssigned: () => internal.evidence.controlsTabAssigned(),
@@ -359,6 +362,8 @@ export async function openHostSession(
               dialogue.pressMainButton(target, deadline),
             setRunMode: (mode: 'walk' | 'run', deadline: AbortSignal) =>
               dialogue.setRunMode(mode, deadline),
+            setBankMode: (mode: 'item' | 'note', deadline: AbortSignal) =>
+              dialogue.setBankMode(mode, deadline),
             containers: () => dialogue.containers(),
             scrollContainer: (component: number, offset: number) =>
               dialogue.scrollContainer(component, offset),

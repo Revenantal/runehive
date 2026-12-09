@@ -23,6 +23,7 @@ These methods are called on the `player` object supplied to trusted scripts; the
 - [`session.player.runEnergy()`](run-energy.md) — read the last reported whole-percent run energy, not run mode.
 - [`session.player.runMode()`](run-mode.md) — read the server's persistent walk or run setting.
 - [`session.player.setRunMode(mode, signal)`](set-run-mode.md) — request walking or running through the controls button; present only when the host grants `dialogue`.
+- [`session.player.setBankMode(mode, signal)`](set-bank-mode.md) — select Item or Note withdrawal mode in the recognized open bank.
 - [`session.player.containers()`](containers.md), [`session.player.scrollContainer()`](containers.md) and [`session.player.interactContainer()`](containers.md) — read, locally scroll and use item grids such as a bank through conservatively clickable slots; present only when the host grants `dialogue`.
 
 - [`session.player.inventory()`](inventory.md) and [`session.player.skills()`](skills.md) — read the last server-reported backpack, worn items, and skill levels, each with freshness.

@@ -38,6 +38,14 @@ export class ServerVarpEvidence {
     return { status: 'known', ...value };
   }
 
+  /** Reads applied state while the session processes an ordered packet, not a public observation. */
+  appliedView(id: number): ServerVarpView {
+    const value = Number.isInteger(id) && id >= 0 && id <= 65535 ? this.values.get(id) : undefined;
+    if (this.stale) return { status: 'stale', value: null, sequence: null };
+    if (this.invalid || !value) return { status: 'unknown', value: null, sequence: null };
+    return { status: 'known', ...value };
+  }
+
   /** Records each valid server report, including repeated values, until invalidated. */
   apply(packet: ServerPacket): void {
     if (this.stale || this.invalid) return;
