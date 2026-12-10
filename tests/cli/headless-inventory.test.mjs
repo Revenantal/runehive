@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createInventoryObserver } from '../../tools/headless-experiment/inventory-observer.mjs';
-import { decodeObjectDefinition } from '../../tools/headless-experiment/object-definitions.mjs';
+import {
+  decodeObjectDefinition,
+  objectDisplayName,
+} from '../../tools/headless-experiment/object-definitions.mjs';
 
 const packet = (name, ...bytes) => ({ name, payload: Uint8Array.from(bytes) });
 const full = packet('UPDATE_INV_FULL', 12, 142, 3, 0, 0, 0, 0, 5, 1, 0, 1, 255, 0, 0, 1, 0);
@@ -80,6 +83,16 @@ test('item definitions expose names, stackability and both option lists', () => 
     options: ['Take', null, null, null, null],
     inventoryOptions: ['Wield', null, 'Drop', null, null],
   });
+});
+
+test('noted items inherit the linked item name without following malformed cycles', () => {
+  const sword = Buffer.concat([Buffer.from([2]), text('Rune sword'), Buffer.from([0])]);
+  const note = Buffer.from([97, 0, 0, 98, 0, 2, 0]);
+  const template = Buffer.from([0]);
+  const cycle = Buffer.from([97, 0, 3, 98, 0, 2, 0]);
+  const { index, data } = config(sword, note, template, cycle);
+  assert.equal(objectDisplayName(index, data, 1), 'Rune sword');
+  assert.equal(objectDisplayName(index, data, 3), null);
 });
 
 test('item definitions reject unknown opcodes and bad ids', () => {

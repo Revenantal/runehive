@@ -62,7 +62,7 @@ export function withScriptHelpers(player, signal) {
     full() {
       return inventory.items().length >= 28;
     },
-    async useOn(source, target, label = 'Item-on-item') {
+    async useOn(source, target, label = 'Item-on-item', guard) {
       checkInterruption();
       if (typeof player.useInventoryOnInventory !== 'function')
         stop('Item-on-item action is unavailable in this script host.');
@@ -71,6 +71,7 @@ export function withScriptHelpers(player, signal) {
           { slot: source.slot, item: source.item },
           { slot: target.slot, item: target.item },
           signal,
+          ...(guard ? [guard] : []),
         ),
         label,
       );
@@ -114,11 +115,12 @@ export function withScriptHelpers(player, signal) {
     },
   };
   const world = {
-    async interact(name, optionName, policy, label = 'Location interaction') {
+    async interact(name, optionName, policy, label = 'Location interaction', preflight) {
       const skipped = new Set();
       let previous = null;
       while (!signal.aborted) {
         checkInterruption();
+        preflight?.();
         const view = player.nearbyLocations();
         const position = player.position();
         if (position.status === 'stale' || view.status === 'stale')
@@ -144,7 +146,13 @@ export function withScriptHelpers(player, signal) {
           continue;
         }
         const option = target.options.find((entry) => matches(optionName, entry.label));
-        const outcome = await player.interact(target, option.number, signal, policy);
+        const guard = preflight?.();
+        // A host-managed approach can wait and retry without returning here; disable it whenever
+        // the caller requires a fresh preflight immediately before the location request.
+        const requestPolicy = preflight
+          ? { ...policy, approach: false, ...(guard ? { guard } : {}) }
+          : policy;
+        const outcome = await player.interact(target, option.number, signal, requestPolicy);
         if (outcome.status === 'completed') return outcome;
         if (!outcome.requestSent && outcome.reason === 'no-route-in-scene') {
           skipped.add(key(target));

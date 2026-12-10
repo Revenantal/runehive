@@ -82,6 +82,25 @@ test('interact approaches an unreachable target through navigation, then retries
   assert.equal(calls.length, 2);
 });
 
+test('no-approach policy returns the unsent refusal without planning or retrying', async () => {
+  const calls = [];
+  const player = {
+    interact: async (_target, _option, _signal, policy) => {
+      calls.push(policy);
+      return { status: 'unknown', reason: 'no-route-in-scene', requestSent: false, evidence: [] };
+    },
+  };
+  const session = { planLocalJourney: () => assert.fail('must not approach') };
+  const outcome = await withLocalJourney({ session, player }).player.interact(
+    { id: 1, tile: tile(5) },
+    1,
+    new AbortController().signal,
+    { until: 'location-changed', approach: false },
+  );
+  assert.equal(outcome.reason, 'no-route-in-scene');
+  assert.deepEqual(calls, [{ until: 'location-changed' }]);
+});
+
 test('ground-item approaches use interaction-side planning', async () => {
   const modes = [];
   let calls = 0;

@@ -115,9 +115,9 @@ export function monitorPlayer(player, notify) {
         observeDialogueAction(notify, 'npc-option', { option, npc: target?.index }, () =>
           player.interactNpc(target, option, signal, policy),
         ),
-      continueDialogue: (signal) =>
+      continueDialogue: (signal, expected) =>
         observeDialogueAction(notify, 'dialogue-continue', {}, () =>
-          player.continueDialogue(signal),
+          player.continueDialogue(signal, expected),
         ),
       chooseDialogue: (number, signal, expected) =>
         observeDialogueAction(notify, 'dialogue-choice', { choice: number }, () =>
@@ -139,12 +139,12 @@ export function monitorPlayer(player, notify) {
       scrollContainer: (component, offset) => player.scrollContainer(component, offset),
     }),
     ...(player.interactContainer && {
-      interactContainer: (target, signal) =>
+      interactContainer: (target, signal, guard) =>
         observeDialogueAction(
           notify,
           'container-option',
           { component: target?.component, slot: target?.slot, option: target?.option },
-          () => player.interactContainer(target, signal),
+          () => player.interactContainer(target, signal, guard),
         ),
     }),
     ...(player.pressMainButton && {
@@ -163,7 +163,7 @@ export function monitorPlayer(player, notify) {
         ),
     }),
     ...(player.useInventoryOnInventory && {
-      useInventoryOnInventory: (source, target, signal) =>
+      useInventoryOnInventory: (source, target, signal, guard) =>
         observeDialogueAction(
           notify,
           'inventory-use',
@@ -173,7 +173,7 @@ export function monitorPlayer(player, notify) {
             targetItem: target?.item,
             targetSlot: target?.slot,
           },
-          () => player.useInventoryOnInventory(source, target, signal),
+          () => player.useInventoryOnInventory(source, target, signal, guard),
         ),
     }),
     ...(player.interact && {

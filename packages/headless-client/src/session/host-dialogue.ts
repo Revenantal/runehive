@@ -11,7 +11,13 @@ import {
   RUN_BUTTON_COMPONENT,
   WALK_BUTTON_COMPONENT,
 } from '../state/evidence.ts';
-import type { ContainerView, Freshness, RunEnergyView, RunModeView } from '../state/evidence.ts';
+import type {
+  ContainerView,
+  Freshness,
+  MessagesView,
+  RunEnergyView,
+  RunModeView,
+} from '../state/evidence.ts';
 import type { OpcodeCipher } from '../protocol/packet-stream.ts';
 import type {
   DialoguePage,
@@ -95,6 +101,7 @@ export type DialogueSession = Readonly<{
   npcs(): NpcsView;
   npcOptions?(type: number): readonly number[] | null;
   inventory?(): ContainerView;
+  messages?(after: number): MessagesView;
   inventoryOptions?(item: number): readonly number[] | null;
   hasUnresolvedMovement(): boolean;
   send(build: (cipher: OpcodeCipher) => Uint8Array, signal: AbortSignal): Promise<void>;
@@ -194,17 +201,37 @@ export class HostDialogue {
   }
 
   /** Presses the open page's single continue button once and waits for the page to change. */
-  async continueDialogue(signal: AbortSignal): Promise<DialogueOutcome> {
+  async continueDialogue(
+    signal: AbortSignal,
+    expected?: Readonly<{
+      page: number;
+      interfaceId: number;
+      speaker: 'none';
+      choices: null;
+      messageAfter?: number;
+    }>,
+  ): Promise<DialogueOutcome> {
     const refusal = this.refuse(signal);
     if (refusal) return refusal;
     const page = this.tracker.dialogue().page;
     const component = this.tracker.continueComponent();
     if (!page || component === null) return this.unsent('continue-unavailable');
+    if (
+      expected &&
+      (page.page !== expected.page ||
+        page.interfaceId !== expected.interfaceId ||
+        page.speaker.kind !== expected.speaker ||
+        page.choices !== expected.choices)
+    )
+      return this.unsent('continue-changed');
+    const guardFailure = this.messageGuard(expected?.messageAfter);
+    if (guardFailure) return this.unsent(guardFailure);
     return this.run(
       (cipher) => encodeContinue(cipher, component),
       signal,
       () => this.changedFrom(page.page),
       () => this.tracker.markContinued(),
+      expected?.messageAfter,
     );
   }
 
@@ -212,7 +239,7 @@ export class HostDialogue {
   async chooseDialogue(
     number: number,
     signal: AbortSignal,
-    expected?: Readonly<{ page: number; text: string }>,
+    expected?: Readonly<{ page: number; text: string; messageAfter?: number }>,
   ): Promise<DialogueOutcome> {
     const refusal = this.refuse(signal);
     if (refusal) return refusal;
@@ -227,6 +254,8 @@ export class HostDialogue {
     )
       return this.unsent('choice-changed');
     if (this.choicePage === page.page) return this.unsent('choice-already-sent');
+    const guardFailure = this.messageGuard(expected?.messageAfter);
+    if (guardFailure) return this.unsent(guardFailure);
     return this.run(
       (cipher) => encodeButton(cipher, component),
       signal,
@@ -234,6 +263,7 @@ export class HostDialogue {
       () => {
         this.choicePage = page.page;
       },
+      expected?.messageAfter,
     );
   }
 
@@ -409,6 +439,7 @@ export class HostDialogue {
   async interactContainer(
     target: ContainerTarget,
     signal: AbortSignal,
+    guard?: Readonly<{ messageAfter: number }>,
   ): Promise<MainButtonOutcome> {
     const outcome = (
       status: 'completed' | 'unknown',
@@ -436,6 +467,15 @@ export class HostDialogue {
     if (!container.options.some((entry) => entry.number === target.option))
       return outcome('unknown', 'option-unavailable', false);
     const before = this.tracker.mainInterface();
+    if (
+      guard !== undefined &&
+      (!guard ||
+        Object.keys(guard).join(',') !== 'messageAfter' ||
+        guard.messageAfter === undefined)
+    )
+      return outcome('unknown', 'guard-invalid', false);
+    const guardFailure = this.messageGuard(guard?.messageAfter);
+    if (guardFailure) return outcome('unknown', guardFailure, false);
     this.mainUnresolved = true;
     const result = await this.run(
       (cipher) =>
@@ -453,6 +493,7 @@ export class HostDialogue {
         return null;
       },
       () => undefined,
+      guard?.messageAfter,
     );
     if (result.status === 'completed') this.mainUnresolved = false;
     return outcome(result.status, result.reason, result.requestSent);
@@ -521,6 +562,7 @@ export class HostDialogue {
     source: HeldItemTarget,
     target: HeldItemTarget,
     signal: AbortSignal,
+    guard?: Readonly<{ messageAfter: number }>,
   ): Promise<MainButtonOutcome> {
     const outcome = (
       status: 'completed' | 'unknown',
@@ -544,6 +586,15 @@ export class HostDialogue {
     const interfaces = this.tracker.interfaces();
     if (before.status !== 'known' || interfaces.status !== 'known')
       return outcome('unknown', 'interface-unavailable', false);
+    if (
+      guard !== undefined &&
+      (!guard ||
+        Object.keys(guard).join(',') !== 'messageAfter' ||
+        guard.messageAfter === undefined)
+    )
+      return outcome('unknown', 'guard-invalid', false);
+    const guardFailure = this.messageGuard(guard?.messageAfter);
+    if (guardFailure) return outcome('unknown', guardFailure, false);
     this.mainUnresolved = true;
     const result = await this.run(
       (cipher) => encodeHeldUse(cipher, first, second, BACKPACK_COMPONENT),
@@ -573,9 +624,23 @@ export class HostDialogue {
         return null;
       },
       () => undefined,
+      guard?.messageAfter,
     );
     if (result.status === 'completed') this.mainUnresolved = false;
     return outcome(result.status, result.reason, result.requestSent);
+  }
+
+  /** Refuses a guarded action if newer death evidence or an incomplete message history exists. */
+  private messageGuard(after: number | undefined): string | null {
+    if (after === undefined) return null;
+    if (!Number.isSafeInteger(after) || after < 0) return 'guard-invalid';
+    const messages = this.session.messages?.(after);
+    const latest = this.session.messages?.(0).messages.at(-1)?.seq ?? 0;
+    if (!messages || messages.status !== 'known' || messages.missed || after > latest)
+      return 'guard-evidence-unavailable';
+    if (messages.messages.some((message) => message.text === 'Oh dear you are dead!'))
+      return 'guard-death-observed';
+    return null;
   }
 
   /** Why a new request cannot start, or null. */
@@ -602,8 +667,10 @@ export class HostDialogue {
     signal: AbortSignal,
     observe: () => string | null,
     afterSend: () => void,
+    messageAfter?: number,
   ): Promise<DialogueOutcome> {
     this.busy = true;
+    if (messageAfter !== undefined) this.mainUnresolved = true;
     this.humanInput = false;
     try {
       try {
@@ -616,8 +683,18 @@ export class HostDialogue {
         if (this.humanInput) return this.result('unknown', 'human-input-observed', true);
         if (this.tracker.dialogue().status === 'stale')
           return this.result('unknown', 'session-lost', true);
+        const guardFailure = this.messageGuard(messageAfter);
+        if (guardFailure)
+          return this.result(
+            'unknown',
+            guardFailure === 'guard-death-observed' ? 'death-observed' : 'message-evidence-lost',
+            true,
+          );
         const reason = observe();
-        if (reason) return this.result('completed', reason, true);
+        if (reason) {
+          if (messageAfter !== undefined) this.mainUnresolved = false;
+          return this.result('completed', reason, true);
+        }
         if (signal.aborted) return this.result('unknown', 'no-response-observed', true);
         await new Promise((resolve) => setTimeout(resolve, pollMs));
       }

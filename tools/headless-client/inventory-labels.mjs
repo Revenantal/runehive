@@ -1,7 +1,10 @@
 import { ClientArchive } from '../../packages/headless-client/src/navigation/client-archive.ts';
 import { decodeInterfaces } from '../headless-experiment/interface-components.mjs';
 import { decodeNpcDefinition } from '../headless-experiment/npc-definitions.mjs';
-import { decodeObjectDefinition } from '../headless-experiment/object-definitions.mjs';
+import {
+  decodeObjectDefinition,
+  objectDisplayName,
+} from '../headless-experiment/object-definitions.mjs';
 
 /** Reads a big-endian 32-bit checksum from the client's checksum table. */
 function checksumAt(checksums, offset) {
@@ -85,13 +88,24 @@ export function createInventoryLabels({ load }) {
         return null;
       }
     },
+    /** Whether the observed item uses a certificate template, or null when unavailable. */
+    itemNoted(id) {
+      if (state !== 'ready' || !Number.isInteger(id) || id < 0) return null;
+      try {
+        return (
+          decodeObjectDefinition(items.index, items.data, id).certificateTemplate !== undefined
+        );
+      } catch {
+        return null;
+      }
+    },
     /** The client's name for an item id, or null when unknown or not loaded. */
     itemName(id) {
       if (state !== 'ready' || !Number.isInteger(id) || id < 0) return null;
       if (names.has(id)) return names.get(id);
       let name;
       try {
-        name = decodeObjectDefinition(items.index, items.data, id).name;
+        name = objectDisplayName(items.index, items.data, id);
       } catch {
         name = null;
       }

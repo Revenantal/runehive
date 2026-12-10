@@ -57,7 +57,12 @@ function fixture(onSend, climb = { level: 0 }) {
       onSend?.({ journal, evidence, main });
     },
   };
-  return { interaction: new HostInteraction({ staticAssets: assets }, session), sends, main };
+  return {
+    interaction: new HostInteraction({ staticAssets: assets }, session),
+    sends,
+    main,
+    evidence,
+  };
 }
 
 test('lists only observed interactive locations with client labels', () => {
@@ -97,6 +102,62 @@ test('walks beside the location, sends one option, and completes on an observed 
   assert.equal(sends.length, 1);
   assert.deepEqual(sends[0].request, { x: 3230, z: 3230, id: 1, option: 1 });
   assert.deepEqual(sends[0].waypoints, [{ x: 3229, z: 3230, level: 0 }]);
+});
+
+test('host guard refuses death observed after the caller snapshot before sending', async () => {
+  const { interaction, sends, evidence } = fixture();
+  const [tree] = interaction.nearby().locations;
+  evidence.apply({
+    name: 'MESSAGE_GAME',
+    payload: Uint8Array.from(Buffer.from('Oh dear you are dead!\n')),
+  });
+  const outcome = await interaction.interact(tree, 1, AbortSignal.timeout(2000), {
+    until: 'location-changed',
+    guard: { messageAfter: 0 },
+  });
+  assert.equal(outcome.reason, 'guard-death-observed');
+  assert.equal(outcome.requestSent, false);
+  assert.equal(sends.length, 0);
+});
+
+test('host guard refuses unavailable or lost required tool before sending', async () => {
+  const { interaction, sends, evidence } = fixture();
+  const [tree] = interaction.nearby().locations;
+  evidence.apply({
+    name: 'UPDATE_INV_FULL',
+    payload: Uint8Array.from([12, 142, 2, 0, 0, 0, 5, 72, 1]),
+  });
+  evidence.apply({
+    name: 'UPDATE_INV_FULL',
+    payload: Uint8Array.from([12, 142, 2, 0, 0, 0, 0, 0, 0]),
+  });
+  const outcome = await interaction.interact(tree, 1, AbortSignal.timeout(2000), {
+    until: 'location-changed',
+    guard: { messageAfter: 0, item: { component: 3214, slot: 1, item: 1351 } },
+  });
+  assert.equal(outcome.reason, 'guard-item-unavailable');
+  assert.equal(outcome.requestSent, false);
+  assert.equal(sends.length, 0);
+});
+
+test('death during a sent location action remains unknown even if the target changes', async () => {
+  const { interaction, sends } = fixture(({ journal, evidence }) => {
+    evidence.apply({
+      name: 'MESSAGE_GAME',
+      payload: Uint8Array.from(Buffer.from('Oh dear you are dead!\n')),
+    });
+    journal.events.push({
+      kind: 'location',
+      change: { id: 2, x: 3230, z: 3230, level: 0, shape: 10, rotation: 0 },
+    });
+  });
+  const [tree] = interaction.nearby().locations;
+  const outcome = await interaction.interact(tree, 1, AbortSignal.timeout(2000));
+  assert.equal(outcome.status, 'unknown');
+  assert.equal(outcome.reason, 'death-observed');
+  assert.equal(outcome.requestSent, true);
+  assert.equal(interaction.unresolved, true);
+  assert.equal(sends.length, 1);
 });
 
 test('location action completes on an observed main interface change when requested', async () => {

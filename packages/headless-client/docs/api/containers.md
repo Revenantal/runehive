@@ -18,7 +18,9 @@ The ordinary side-tab backpack is not a side interface; use `inventory()` and `i
 
 Sets the local scroll offset, in pixels, of the layer around one observed grid, as the graphical client's scrollbar or wheel would. Nothing is sent: the server never learns the scroll position. It returns the clamped offset, or `null` if the component is not an observed grid in a scrollable layer. A server-requested scroll position replaces a local one, and the offset survives closing and reopening the interface, as the client's component field does.
 
-## `interactContainer({ component, slot, item, option }, signal)`
+## `interactContainer({ component, slot, item, option }, signal, guard?)`
+
+An optional `{ messageAfter }` guard refuses the request unsent if current host message evidence is incomplete or includes a newer death. If death or lost message evidence is observed after sending and before completion, the result is unknown and remains gated.
 
 Requests one numbered option on an observed, currently clickable slot and resolves to `{ status, reason, requestSent, view }`. It is refused before sending (`requestSent: false`) for an invalid target, an unobserved or non-clickable slot or a different item (`slot-unavailable`), or an option the grid does not define (`option-unavailable`), and for the same arbitration reasons as other actions. After sending, `completed` means that slot's contents (`slot-changed`) or the main interface (`main-changed`) changed, which is evidence and not proof of the amount or cause; `unknown` leaves the request unresolved and blocks further bot actions. It is never retried automatically.
 

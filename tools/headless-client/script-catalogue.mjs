@@ -19,6 +19,7 @@ export const scriptNames = Object.freeze([
   'chat/call-out.mjs',
   'skilling/tree.mjs',
   'skilling/makeArrowshafts.mjs',
+  'skilling/fletch-and-bank.mjs',
   'items/drop-and-take.mjs',
   'items/greedy-looter.mjs',
   'dialogue/harass-hans.mjs',

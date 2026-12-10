@@ -115,7 +115,14 @@ function buildPlayer(init) {
       if (!(signal instanceof AbortSignal)) return Promise.reject(new Error('INVALID_SIGNAL'));
       const forwarded = [...args.slice(0, signalIndex), ...args.slice(signalIndex + 1)];
       if (
-        ['interact', 'interactNpc', 'chooseDialogue'].includes(name) &&
+        [
+          'interact',
+          'interactNpc',
+          'continueDialogue',
+          'chooseDialogue',
+          'interactContainer',
+          'useInventoryOnInventory',
+        ].includes(name) &&
         forwarded.at(-1) === undefined
       )
         forwarded.pop();

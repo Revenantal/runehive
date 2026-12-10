@@ -19,8 +19,6 @@ const SKIPPED = new Map([
   [92, 2],
   [93, 2],
   [95, 2],
-  [97, 2],
-  [98, 2],
   [110, 2],
   [111, 2],
   [112, 2],
@@ -73,6 +71,8 @@ export function decodeObjectDefinition(index, data, id) {
     if (opcode === 2) definition.name = string();
     else if (opcode === 3) definition.description = string();
     else if (opcode === 11) definition.stackable = true;
+    else if (opcode === 97) definition.certificateLink = (byte() << 8) | byte();
+    else if (opcode === 98) definition.certificateTemplate = (byte() << 8) | byte();
     else if (opcode === 16) continue;
     else if (opcode >= 30 && opcode < 35) {
       const text = string();
@@ -85,4 +85,17 @@ export function decodeObjectDefinition(index, data, id) {
   }
   if (cursor !== end) throw new Error('TRAILING_OBJECT_DEFINITION_DATA');
   return definition;
+}
+
+/** Resolves an observed item's client name, following bounded certificate links. */
+export function objectDisplayName(index, data, id) {
+  const seen = new Set();
+  while (seen.size < 16 && !seen.has(id)) {
+    seen.add(id);
+    const definition = decodeObjectDefinition(index, data, id);
+    if (definition.certificateTemplate === undefined) return definition.name;
+    if (definition.certificateLink === undefined) return null;
+    id = definition.certificateLink;
+  }
+  return null;
 }

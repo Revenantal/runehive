@@ -10,7 +10,7 @@ const open = (id) => packet('IF_OPENCHAT', [id >> 8, id & 255]);
 const say = (id, value) =>
   packet('IF_SETTEXT', [id >> 8, id & 255, ...Buffer.from(`${value}\n`, 'latin1')]);
 
-function setup({ unresolved = false, npcs, npcOptions = () => [1, 2], inventory } = {}) {
+function setup({ unresolved = false, npcs, npcOptions = () => [1, 2], inventory, messages } = {}) {
   const tracker = new InterfaceTracker();
   tracker.setComponents(
     decodeInterfaceComponents(
@@ -35,6 +35,7 @@ function setup({ unresolved = false, npcs, npcOptions = () => [1, 2], inventory 
       npcOptions,
       inventory:
         inventory ?? (() => ({ status: 'known', slots: [{ slot: 4, item: 10, count: 1 }] })),
+      messages,
       inventoryOptions: (item) => (item === 10 ? [1] : null),
       hasUnresolvedMovement: () => unresolved,
       send: async (build) => {
@@ -73,6 +74,66 @@ test('item-on-item validates both slots and observes a resulting interface chang
   assert.equal(result.status, 'completed');
   assert.equal(result.reason, 'main-changed');
   assert.deepEqual(sent, [[136, 0, 200, 0, 5, 12, 142, 0, 100, 0, 2, 12, 142]]);
+});
+
+test('guarded item-on-item refuses a death newer than the script snapshot', async () => {
+  const { actions, sent } = setup({
+    inventory: () => ({
+      status: 'known',
+      slots: [
+        { slot: 0, item: 1, count: 1 },
+        { slot: 1, item: 2, count: 1 },
+      ],
+    }),
+    messages: (after) => ({
+      status: 'known',
+      missed: false,
+      messages: after < 1 ? [{ seq: 1, text: 'Oh dear you are dead!' }] : [],
+    }),
+  });
+  const result = await actions.useInventoryOnInventory(
+    { slot: 0, item: 1 },
+    { slot: 1, item: 2 },
+    forever(),
+    { messageAfter: 0 },
+  );
+  assert.equal(result.reason, 'guard-death-observed');
+  assert.equal(result.requestSent, false);
+  assert.deepEqual(sent, []);
+});
+
+test('death and item changes during a guarded item-use remain unknown and gated', async () => {
+  let died = false;
+  let slots = [
+    { slot: 0, item: 1, count: 1 },
+    { slot: 1, item: 2, count: 1 },
+  ];
+  const messages = (after) => ({
+    status: 'known',
+    missed: false,
+    messages: died && after < 1 ? [{ seq: 1, text: 'Oh dear you are dead!' }] : [],
+  });
+  const { actions, whenSent } = setup({ inventory: () => ({ status: 'known', slots }), messages });
+  whenSent(() => {
+    died = true;
+    slots = [];
+  });
+  const result = await actions.useInventoryOnInventory(
+    { slot: 0, item: 1 },
+    { slot: 1, item: 2 },
+    forever(),
+    { messageAfter: 0 },
+  );
+  assert.deepEqual(
+    [result.status, result.reason, result.requestSent],
+    ['unknown', 'death-observed', true],
+  );
+  assert.equal(actions.mainActionUnresolved, true);
+  assert.equal(
+    (await actions.useInventoryOnInventory({ slot: 0, item: 1 }, { slot: 1, item: 2 }, forever()))
+      .reason,
+    'action-unresolved',
+  );
 });
 
 test('item-on-item can report a newly observed chat interface without assuming its meaning', async () => {
@@ -231,6 +292,130 @@ test('continues once per page and completes when the page changes or closes', as
   assert.equal(closed.reason, 'dialogue-closed');
   assert.equal(closed.page, null);
   assert.equal(sent.length, 2);
+});
+
+test('guarded continuation refuses a changed page or interface before sending', async () => {
+  const { tracker, actions, sent } = setup();
+  tracker.apply(open(100));
+  const page = tracker.dialogue().page;
+  assert.equal(
+    (
+      await actions.continueDialogue(forever(), {
+        page: page.page + 1,
+        interfaceId: 100,
+        speaker: 'none',
+        choices: null,
+      })
+    ).reason,
+    'continue-changed',
+  );
+  assert.equal(
+    (
+      await actions.continueDialogue(forever(), {
+        page: page.page,
+        interfaceId: 101,
+        speaker: 'none',
+        choices: null,
+      })
+    ).reason,
+    'continue-changed',
+  );
+  tracker.apply(packet('IF_SETPLAYERHEAD', [0, 101]));
+  assert.equal(tracker.dialogue().page.page, page.page);
+  assert.equal(
+    (
+      await actions.continueDialogue(forever(), {
+        page: page.page,
+        interfaceId: 100,
+        speaker: 'none',
+        choices: null,
+      })
+    ).reason,
+    'continue-changed',
+  );
+  assert.equal(sent.length, 0);
+});
+
+test('guarded continuation and choice refuse a newer death before sending', async () => {
+  const messages = (after) => ({
+    status: 'known',
+    missed: false,
+    messages: after < 1 ? [{ seq: 1, text: 'Oh dear you are dead!' }] : [],
+  });
+  const { tracker, actions, sent } = setup({ messages });
+  tracker.apply(open(100));
+  const first = tracker.dialogue().page;
+  const continued = await actions.continueDialogue(forever(), {
+    page: first.page,
+    interfaceId: 100,
+    speaker: 'none',
+    choices: null,
+    messageAfter: 0,
+  });
+  assert.equal(continued.reason, 'guard-death-observed');
+  tracker.apply(say(202, 'Yes'));
+  tracker.apply(say(203, 'No'));
+  tracker.apply(open(200));
+  const page = tracker.dialogue().page;
+  const chosen = await actions.chooseDialogue(1, forever(), {
+    page: page.page,
+    text: 'Yes',
+    messageAfter: 0,
+  });
+  assert.equal(chosen.reason, 'guard-death-observed');
+  assert.deepEqual(sent, []);
+});
+
+test('death and dialogue closure during a guarded continuation remain unknown and gated', async () => {
+  let died = false;
+  const messages = (after) => ({
+    status: 'known',
+    missed: false,
+    messages: died && after < 1 ? [{ seq: 1, text: 'Oh dear you are dead!' }] : [],
+  });
+  const { tracker, actions, whenSent } = setup({ messages });
+  tracker.apply(open(100));
+  const page = tracker.dialogue().page;
+  whenSent(() => {
+    died = true;
+    tracker.apply(packet('IF_CLOSE', []));
+  });
+  const result = await actions.continueDialogue(forever(), {
+    page: page.page,
+    interfaceId: 100,
+    speaker: 'none',
+    choices: null,
+    messageAfter: 0,
+  });
+  assert.deepEqual(
+    [result.status, result.reason, result.requestSent],
+    ['unknown', 'death-observed', true],
+  );
+  assert.equal(actions.mainActionUnresolved, true);
+});
+
+test('lost message history during a guarded continuation remains unknown', async () => {
+  let missed = false;
+  const messages = () => ({ status: 'known', missed, messages: [] });
+  const { tracker, actions, whenSent } = setup({ messages });
+  tracker.apply(open(100));
+  const page = tracker.dialogue().page;
+  whenSent(() => {
+    missed = true;
+    tracker.apply(packet('IF_CLOSE', []));
+  });
+  const result = await actions.continueDialogue(forever(), {
+    page: page.page,
+    interfaceId: 100,
+    speaker: 'none',
+    choices: null,
+    messageAfter: 0,
+  });
+  assert.deepEqual(
+    [result.status, result.reason, result.requestSent],
+    ['unknown', 'message-evidence-lost', true],
+  );
+  assert.equal(actions.mainActionUnresolved, true);
 });
 
 test('a second continue on the same page is refused after the first was sent', async () => {

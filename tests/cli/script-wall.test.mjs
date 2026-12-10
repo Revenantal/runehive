@@ -8,6 +8,13 @@ import { runSealedScript, wallSelfCheck, wallSupported } from '../../tools/scrip
 import { run as walkLoop } from '../../tools/headless-client/scripts/navigation/walk-loop.mjs';
 import { createScriptRunner } from '../../tools/headless-client/script-runner.mjs';
 import { createRecoveryStore } from '../../tools/bot-service/recovery-store.mjs';
+import { HostInteraction } from '../../packages/headless-client/src/session/host-interaction.ts';
+import { HostDialogue } from '../../packages/headless-client/src/session/host-dialogue.ts';
+import { InterfaceTracker } from '../../packages/headless-client/src/state/interfaces.ts';
+import { decodeInterfaceComponents } from '../../packages/headless-client/src/interface/components.ts';
+import { archive, label, layer } from '../../packages/headless-client/tests/interface-fixture.mjs';
+import { GameEvidence } from '../../packages/headless-client/src/state/evidence.ts';
+import { withLocalJourney } from '../../tools/headless-client/script-local-journey.mjs';
 
 const supported = wallSupported();
 const skip = supported.ok ? false : `sealed wall unavailable: ${supported.reason}`;
@@ -110,6 +117,140 @@ test(
     ]);
   },
 );
+
+test('sealed stale death snapshot is refused by the host before sending', { skip }, async (t) => {
+  const file = await script(
+    t,
+    `export async function run(player, signal) {
+    const before = player.messages(0);
+    if (before.messages.some(m => m.text === 'Oh dear you are dead!')) throw new Error('bad baseline');
+    const result = await player.interact({ id: 1, name: 'Tree', tile: {x:3230,z:3230,level:0}, options:[{number:1,label:'Chop down'}] }, 1, signal,
+      { until:'location-changed', approach:false, guard:{messageAfter:0} });
+    if (result.reason !== 'guard-death-observed' || result.requestSent !== false) throw new Error('guard failed');
+  }`,
+  );
+  const evidence = new GameEvidence();
+  const regions = [-1, 0, 1].flatMap((dx) =>
+    [-1, 0, 1].map((dz) => ({
+      dx,
+      dz,
+      flags: new Uint8Array(4 * 4096),
+      placements:
+        dx === 0 && dz === 0 ? [{ id: 1, x: 30, z: 30, level: 0, shape: 10, rotation: 0 }] : [],
+    })),
+  );
+  const assets = {
+    origin: { x: 3200, z: 3200 },
+    regions,
+    definitions: new Map([[1, { width: 1, length: 1, blockwalk: true, active: true }]]),
+    labels: new Map([[1, { name: 'Tree', options: ['Chop down', null, null, null, null] }]]),
+    maximumFootprint: 1,
+  };
+  const resets = Array.from({ length: 7 }, (_, x) =>
+    Array.from({ length: 7 }, (_, z) => ({
+      kind: 'reset',
+      zone: { x: 3224 + (x - 3) * 8, z: 3224 + (z - 3) * 8, level: 0 },
+    })),
+  ).flat();
+  const journal = {
+    status: 'available',
+    origin: { x: 3184, z: 3184 },
+    centerZone: { x: 3224, z: 3224 },
+    level: 0,
+    events: [...resets, { kind: 'player-update-boundary' }],
+  };
+  let sent = 0;
+  const host = new HostInteraction(
+    { staticAssets: assets },
+    {
+      position: () => ({ status: 'known', tile: { x: 3226, z: 3230, level: 0 } }),
+      sceneJournal: () => journal,
+      evidence,
+      scene: () => ({
+        origin: { x: 3200, z: 3200 },
+        level: 0,
+        grid: { blocked: new Uint8Array(4096), edges: new Uint8Array(4096) },
+        ticket: { isCurrent: () => true },
+      }),
+      hasUnresolvedMovement: () => false,
+      send: async () => {
+        sent++;
+      },
+    },
+  );
+  const player = {
+    ...fakePlayer(),
+    messages: () => ({ status: 'known', messages: [], missed: false }),
+    interact: async (...args) => {
+      evidence.apply({
+        name: 'MESSAGE_GAME',
+        payload: Uint8Array.from(Buffer.from('Oh dear you are dead!\n')),
+      });
+      return host.interact(...args);
+    },
+  };
+  const wrapped = withLocalJourney({ session: {}, player }).player;
+  assert.deepEqual(
+    await runSealedScript({ scriptPath: file, player: wrapped, limits: { deadlineMs: 5000 } }),
+    {
+      status: 'finished',
+      reason: 'completed',
+    },
+  );
+  assert.equal(sent, 0);
+});
+
+test('sealed stale death snapshot is refused before item use', { skip }, async (t) => {
+  const file = await script(
+    t,
+    `export async function run(player, signal) {
+    if (player.messages(0).messages.length !== 0) throw new Error('baseline');
+    const outcome = await player.useInventoryOnInventory({slot:0,item:1}, {slot:1,item:2}, signal, {messageAfter:0});
+    if (outcome.reason !== 'guard-death-observed' || outcome.requestSent !== false) throw new Error('guard');
+  }`,
+  );
+  const tracker = new InterfaceTracker();
+  tracker.setComponents(
+    decodeInterfaceComponents(archive(layer(100, [101, 104]), label(101), label(104, 6))),
+  );
+  tracker.apply({ name: 'IF_SETTAB', payload: Uint8Array.from([0, 1, 0]) });
+  const evidence = new GameEvidence();
+  let sent = 0;
+  const host = new HostDialogue(
+    {
+      npcs: () => ({ status: 'known', npcs: [] }),
+      inventory: () => ({
+        status: 'known',
+        slots: [
+          { slot: 0, item: 1, count: 1 },
+          { slot: 1, item: 2, count: 1 },
+        ],
+      }),
+      messages: (after) => evidence.messages(after),
+      hasUnresolvedMovement: () => false,
+      send: async () => {
+        sent++;
+      },
+    },
+    tracker,
+  );
+  const player = {
+    ...fakePlayer(),
+    messages: () => ({ status: 'known', messages: [], missed: false }),
+    useInventoryOnInventory: async (...args) => {
+      evidence.apply({
+        name: 'MESSAGE_GAME',
+        payload: Uint8Array.from(Buffer.from('Oh dear you are dead!\n')),
+      });
+      return host.useInventoryOnInventory(...args);
+    },
+  };
+  assert.deepEqual(
+    await runSealedScript({ scriptPath: file, player, limits: { deadlineMs: 5000 } }),
+    { status: 'finished', reason: 'completed' },
+  );
+  assert.equal(sent, 0);
+});
 
 test(
   'sealed scripts can navigate, inspect progress and await cancellation',

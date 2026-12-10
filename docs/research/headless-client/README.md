@@ -118,3 +118,4 @@ Run from the repository root so `.runehive/` is Git-ignored. Logs are local diag
 - [68 · Draynor bank, read-only](68-draynor-bank-read-only.md) — booth opening, grid observation and debug-assisted transfers
 - [69 · Modal-close ordering](69-modal-close-ordering.md) — queued close race and unresolved acknowledgment
 - [70 · Bank selector viewer witness](70-bank-selector-viewer-witness.md) — read-only control and menu observations with asset-provenance limits
+- [71 · Fletch and bank loop](71-fletch-bank-loop.md) — debug-assisted deposit, resumed chopping, fletching and interrupted-action limits

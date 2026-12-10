@@ -53,6 +53,27 @@ const actionArities = Object.freeze({
 });
 const actionNames = Object.keys(actionArities);
 
+/** Accepts only a bounded observed-message cursor and optional observed inventory slot. */
+function validInteractionGuard(guard) {
+  if (!guard || typeof guard !== 'object' || Array.isArray(guard)) return false;
+  if (!['item,messageAfter', 'messageAfter'].includes(Object.keys(guard).sort().join(',')))
+    return false;
+  if (!Number.isSafeInteger(guard.messageAfter) || guard.messageAfter < 0) return false;
+  if (guard.item === undefined) return true;
+  const item = guard.item;
+  return Boolean(
+    item &&
+    typeof item === 'object' &&
+    !Array.isArray(item) &&
+    Object.keys(item).sort().join(',') === 'component,item,slot' &&
+    [3214, 1688].includes(item.component) &&
+    Number.isSafeInteger(item.slot) &&
+    item.slot >= 0 &&
+    Number.isSafeInteger(item.item) &&
+    item.item >= 0,
+  );
+}
+
 export const defaultLimits = Object.freeze({
   /** Wall-clock deadline for the whole script. */
   deadlineMs: 30 * 60 * 1000,
@@ -294,8 +315,14 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
       !Array.isArray(args) ||
       (args.length !== actionArities[method] &&
         !(
-          ['interact', 'interactNpc', 'chooseDialogue'].includes(method) &&
-          args.length === actionArities[method] + 1
+          [
+            'interact',
+            'interactNpc',
+            'continueDialogue',
+            'chooseDialogue',
+            'interactContainer',
+            'useInventoryOnInventory',
+          ].includes(method) && args.length === actionArities[method] + 1
         ))
     )
       return finish('killed', 'INVALID_REQUEST');
@@ -306,12 +333,37 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
       const keys = Object.keys(trailing).sort();
       if (
         (method === 'interact' &&
-          (keys.join(',') !== 'until' ||
-            !['location-changed', 'main-interface-changed'].includes(trailing.until))) ||
+          !(
+            (keys.join(',') === 'until' &&
+              ['location-changed', 'main-interface-changed'].includes(trailing.until)) ||
+            (keys.join(',') === 'approach' && trailing.approach === false) ||
+            (keys.join(',') === 'approach,until' &&
+              trailing.approach === false &&
+              ['location-changed', 'main-interface-changed'].includes(trailing.until)) ||
+            (keys.join(',') === 'approach,guard,until' &&
+              trailing.approach === false &&
+              validInteractionGuard(trailing.guard) &&
+              ['location-changed', 'main-interface-changed'].includes(trailing.until))
+          )) ||
         (method === 'interactNpc' &&
           (keys.join(',') !== 'until' || trailing.until !== 'main-interface-changed')) ||
+        (['useInventoryOnInventory', 'interactContainer'].includes(method) &&
+          (keys.join(',') !== 'messageAfter' || !validInteractionGuard(trailing))) ||
+        (method === 'continueDialogue' &&
+          (![
+            'choices,interfaceId,page,speaker',
+            'choices,interfaceId,messageAfter,page,speaker',
+          ].includes(keys.join(',')) ||
+            (trailing.messageAfter !== undefined &&
+              (!Number.isSafeInteger(trailing.messageAfter) || trailing.messageAfter < 0)) ||
+            !Number.isSafeInteger(trailing.page) ||
+            !Number.isSafeInteger(trailing.interfaceId) ||
+            trailing.speaker !== 'none' ||
+            trailing.choices !== null)) ||
         (method === 'chooseDialogue' &&
-          (keys.join(',') !== 'page,text' ||
+          (!['page,text', 'messageAfter,page,text'].includes(keys.join(',')) ||
+            (trailing.messageAfter !== undefined &&
+              (!Number.isSafeInteger(trailing.messageAfter) || trailing.messageAfter < 0)) ||
             !Number.isSafeInteger(trailing.page) ||
             typeof trailing.text !== 'string'))
       )

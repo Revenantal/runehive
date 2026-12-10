@@ -42,6 +42,7 @@ import { packWord } from './protocol/word-pack.ts';
 import type { IdleView, LocalAnimationView, PublicChatView } from './state/public-chat-log.ts';
 import type {
   InteractionOutcome,
+  InteractionPolicy,
   InteractionTarget,
   NearbyLocations,
   NearbyObjects,
@@ -77,6 +78,7 @@ export type HostSessionOptions = Readonly<{
 }>;
 export type {
   InteractionEvidence,
+  InteractionPolicy,
   InteractionTarget,
   NearbyGroundItem,
   NearbyObject,
@@ -133,12 +135,21 @@ export type PlayerView = Readonly<{
     policy?: Readonly<{ until: 'main-interface-changed' }>,
   ) => Promise<DialogueOutcome>;
   /** Presses the open page's continue button; completes when the page changes. */
-  continueDialogue?: (signal: AbortSignal) => Promise<DialogueOutcome>;
+  continueDialogue?: (
+    signal: AbortSignal,
+    expected?: Readonly<{
+      page: number;
+      interfaceId: number;
+      speaker: 'none';
+      choices: null;
+      messageAfter?: number;
+    }>,
+  ) => Promise<DialogueOutcome>;
   /** Presses option `number` (from 1) on the open page; completes when the page changes. */
   chooseDialogue?: (
     number: number,
     signal: AbortSignal,
-    expected?: Readonly<{ page: number; text: string }>,
+    expected?: Readonly<{ page: number; text: string; messageAfter?: number }>,
   ) => Promise<DialogueOutcome>;
   /** Selects Item or Note withdrawals in the recognized open bank. */
   setBankMode?: (mode: 'item' | 'note', signal: AbortSignal) => Promise<MainButtonOutcome>;
@@ -149,7 +160,11 @@ export type PlayerView = Readonly<{
   /** Scrolls the layer around an observed grid locally, as the client's scrollbar would. */
   scrollContainer?: (component: number, offset: number) => number | null;
   /** Requests a numbered option on an observed, clickable grid slot. */
-  interactContainer?: (target: ContainerTarget, signal: AbortSignal) => Promise<MainButtonOutcome>;
+  interactContainer?: (
+    target: ContainerTarget,
+    signal: AbortSignal,
+    guard?: Readonly<{ messageAfter: number }>,
+  ) => Promise<MainButtonOutcome>;
   /** Presses one observed main-interface button against an exact snapshot. */
   pressMainButton?: (target: MainButtonTarget, signal: AbortSignal) => Promise<MainButtonOutcome>;
   /** Requests an observed backpack item's validated menu option. */
@@ -159,6 +174,7 @@ export type PlayerView = Readonly<{
     source: HeldItemTarget,
     target: HeldItemTarget,
     signal: AbortSignal,
+    guard?: Readonly<{ messageAfter: number }>,
   ) => Promise<MainButtonOutcome>;
   /** Sends one public chat message (at most 80 supported characters). */
   say?: (text: string, signal: AbortSignal) => Promise<SayOutcome>;
@@ -171,7 +187,7 @@ export type PlayerView = Readonly<{
     target: InteractionTarget,
     option: number,
     signal: AbortSignal,
-    policy?: Readonly<{ until: 'location-changed' | 'main-interface-changed' }>,
+    policy?: InteractionPolicy,
   ) => Promise<InteractionOutcome>;
 }>;
 /** Session lifecycle authority retained by the trusted host. */
@@ -300,6 +316,7 @@ export async function openHostSession(
           {
             npcs: () => internal.npcs(),
             inventory: () => internal.evidence.container(BACKPACK_COMPONENT),
+            messages: (after: number) => internal.evidence.messages(after),
             inventoryOptions: (item) => options.dialogue?.inventoryOptions?.(item) ?? null,
             npcOptions: (type) => options.dialogue?.npcOptions?.(type) ?? null,
             runMode: () => internal.evidence.runMode(),
@@ -352,11 +369,19 @@ export async function openHostSession(
               deadline: AbortSignal,
               policy?: Readonly<{ until: 'main-interface-changed' }>,
             ) => dialogue.interactNpc(target, option, deadline, policy),
-            continueDialogue: (deadline: AbortSignal) => dialogue.continueDialogue(deadline),
+            continueDialogue: (
+              deadline: AbortSignal,
+              expected?: Readonly<{
+                page: number;
+                interfaceId: number;
+                speaker: 'none';
+                choices: null;
+              }>,
+            ) => dialogue.continueDialogue(deadline, expected),
             chooseDialogue: (
               number: number,
               deadline: AbortSignal,
-              expected?: Readonly<{ page: number; text: string }>,
+              expected?: Readonly<{ page: number; text: string; messageAfter?: number }>,
             ) => dialogue.chooseDialogue(number, deadline, expected),
             pressMainButton: (target: MainButtonTarget, deadline: AbortSignal) =>
               dialogue.pressMainButton(target, deadline),
@@ -367,15 +392,19 @@ export async function openHostSession(
             containers: () => dialogue.containers(),
             scrollContainer: (component: number, offset: number) =>
               dialogue.scrollContainer(component, offset),
-            interactContainer: (target: ContainerTarget, deadline: AbortSignal) =>
-              dialogue.interactContainer(target, deadline),
+            interactContainer: (
+              target: ContainerTarget,
+              deadline: AbortSignal,
+              guard?: Readonly<{ messageAfter: number }>,
+            ) => dialogue.interactContainer(target, deadline, guard),
             interactInventory: (target: InventoryTarget, deadline: AbortSignal) =>
               dialogue.interactInventory(target, deadline),
             useInventoryOnInventory: (
               source: HeldItemTarget,
               target: HeldItemTarget,
               deadline: AbortSignal,
-            ) => dialogue.useInventoryOnInventory(source, target, deadline),
+              guard?: Readonly<{ messageAfter: number }>,
+            ) => dialogue.useInventoryOnInventory(source, target, deadline, guard),
           }
         : {}),
       messages: (after?: number) =>
@@ -435,7 +464,7 @@ export async function openHostSession(
               target: InteractionTarget,
               option: number,
               deadline: AbortSignal,
-              policy?: Readonly<{ until: 'location-changed' | 'main-interface-changed' }>,
+              policy?: InteractionPolicy,
             ) => interaction.interact(target, option, deadline, policy),
           }
         : {}),

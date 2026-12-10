@@ -7,7 +7,7 @@ import { archive, itemGrid, positionedLayer } from './interface-fixture.mjs';
 
 const packet = (name, bytes) => ({ name, payload: Uint8Array.from(bytes) });
 
-function setup(clientCode = 0) {
+function setup(clientCode = 0, messages) {
   const tracker = new InterfaceTracker();
   tracker.setComponents(
     decodeInterfaceComponents(
@@ -34,6 +34,7 @@ function setup(clientCode = 0) {
         component === 3
           ? { status: 'known', slots: state.slots }
           : { status: 'unknown', slots: [] },
+      messages,
       npcs: () => ({ status: 'known', npcs: [] }),
       hasUnresolvedMovement: () => false,
       send: async (build) => {
@@ -84,6 +85,47 @@ test('a visible slot sends the grid option and completes on the observed slot ch
     ['completed', 'slot-changed', true],
   );
   assert.deepEqual(sent, [[74, 0, 100, 0, 0, 0, 3]]);
+});
+
+test('guarded container action refuses death observed after the snapshot', async () => {
+  const messages = (after) => ({
+    status: 'known',
+    missed: false,
+    messages: after < 1 ? [{ seq: 1, text: 'Oh dear you are dead!' }] : [],
+  });
+  const { actions, sent } = setup(0, messages);
+  const result = await actions.interactContainer(
+    { component: 3, slot: 0, item: 100, option: 1 },
+    forever(),
+    { messageAfter: 0 },
+  );
+  assert.equal(result.reason, 'guard-death-observed');
+  assert.equal(result.requestSent, false);
+  assert.deepEqual(sent, []);
+});
+
+test('death and slot change during guarded deposit remain unknown and gated', async () => {
+  let died = false;
+  const messages = (after) => ({
+    status: 'known',
+    missed: false,
+    messages: died && after < 1 ? [{ seq: 1, text: 'Oh dear you are dead!' }] : [],
+  });
+  const { actions, state, whenSent } = setup(0, messages);
+  whenSent(() => {
+    died = true;
+    state.slots = [];
+  });
+  const result = await actions.interactContainer(
+    { component: 3, slot: 0, item: 100, option: 1 },
+    forever(),
+    { messageAfter: 0 },
+  );
+  assert.deepEqual(
+    [result.status, result.reason, result.requestSent],
+    ['unknown', 'death-observed', true],
+  );
+  assert.equal(actions.mainActionUnresolved, true);
 });
 
 test('bank-mode grid actions require a currently visible slot', async () => {

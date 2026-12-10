@@ -21,7 +21,14 @@ export function withLocalJourney({ session, player, signal }) {
       outcome?.requestSent === false && outcome.reason === 'no-route-in-scene';
     wrapped.interact = async (target, option, deadline, policy) => {
       if (control.busy()) throw new Error('JOURNEY_ALREADY_ACTIVE');
-      let result = await player.interact(target, option, deadline, policy);
+      const noApproach = policy?.approach === false;
+      const hostPolicy = noApproach
+        ? Object.fromEntries(Object.entries(policy).filter(([key]) => key !== 'approach'))
+        : policy;
+      const effectivePolicy =
+        hostPolicy && Object.keys(hostPolicy).length === 0 ? undefined : hostPolicy;
+      let result = await player.interact(target, option, deadline, effectivePolicy);
+      if (noApproach) return result;
       for (let leg = 0; leg < 4 && needsApproach(result) && !deadline?.aborted; leg++) {
         const tile = target?.tile;
         if (!tile) break;
@@ -50,7 +57,7 @@ export function withLocalJourney({ session, player, signal }) {
             requestSent: false,
             evidence: [],
           };
-        const again = await player.interact(target, option, deadline, policy);
+        const again = await player.interact(target, option, deadline, effectivePolicy);
         if (needsApproach(again) && !again.requestSent) {
           result = again;
           continue;

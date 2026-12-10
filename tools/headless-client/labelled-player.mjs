@@ -10,6 +10,7 @@ export function labelledPlayer(player, labels) {
     slots: container.slots.map((slot) => ({
       ...slot,
       name: ready ? labels.itemName(slot.item) : null,
+      noted: ready ? (labels.itemNoted?.(slot.item) ?? null) : null,
       ...(backpack && { options: ready ? (labels.inventoryOptions?.(slot.item) ?? null) : null }),
     })),
   });

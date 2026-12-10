@@ -9,6 +9,7 @@ import type { LocalTile } from '../navigation/route.ts';
 import type { SceneJournalSnapshot } from '../navigation/scene-journal.ts';
 import { compressRoute } from '../protocol/walk.ts';
 import type { GroundItemOption } from '../protocol/interaction.ts';
+import { BACKPACK_COMPONENT, WORN_COMPONENT } from '../state/evidence.ts';
 import type { EvidenceEvent, GameEvidence } from '../state/evidence.ts';
 import type { GroundItemsView } from '../state/ground-items.ts';
 import type { MainInterfaceView } from '../state/interfaces.ts';
@@ -33,6 +34,14 @@ export type InteractionEvidence =
   | Readonly<{ kind: 'location-changed'; tile: Tile; before: number; after: number | null }>
   | Readonly<{ kind: 'level-changed'; before: number; after: number }>
   | Readonly<{ kind: 'main-interface-changed'; before: number | null; after: number }>;
+/** Optional fresh-evidence guard for one location request. */
+export type InteractionPolicy = Readonly<{
+  until: 'location-changed' | 'main-interface-changed';
+  guard?: Readonly<{
+    messageAfter: number;
+    item?: Readonly<{ component: number; slot: number; item: number }>;
+  }>;
+}>;
 /** An interaction result that says whether a request may have reached the server. */
 export type InteractionOutcome = Readonly<{
   status: 'completed' | 'unknown';
@@ -102,6 +111,33 @@ const unsent = (reason: string): InteractionOutcome => ({
   evidence: [],
 });
 const pollMs = 250;
+/** Validates an optional declarative pre-send guard without trusting caller data. */
+function validPolicy(policy: InteractionPolicy): boolean {
+  if (!policy || !['guard,until', 'until'].includes(Object.keys(policy).sort().join(',')))
+    return false;
+  if (!['location-changed', 'main-interface-changed'].includes(policy.until)) return false;
+  const guard = policy.guard;
+  if (guard === undefined) return true;
+  if (
+    !guard ||
+    !['item,messageAfter', 'messageAfter'].includes(Object.keys(guard).sort().join(','))
+  )
+    return false;
+  if (!Number.isSafeInteger(guard.messageAfter) || guard.messageAfter < 0) return false;
+  const item = guard.item;
+  return (
+    item === undefined ||
+    Boolean(
+      item &&
+      Object.keys(item).sort().join(',') === 'component,item,slot' &&
+      [BACKPACK_COMPONENT, WORN_COMPONENT].includes(item.component) &&
+      Number.isSafeInteger(item.slot) &&
+      item.slot >= 0 &&
+      Number.isSafeInteger(item.item) &&
+      item.item >= 0,
+    )
+  );
+}
 /**
  * Wall-shaped locations such as doors and gates. The server counts one as reached from its own
  * tile, and only from certain neighbours depending on which edge it faces, so the safe approach
@@ -242,15 +278,9 @@ export class HostInteraction {
     target: InteractionTarget,
     option: number,
     signal: AbortSignal,
-    policy?: Readonly<{ until: 'location-changed' | 'main-interface-changed' }>,
+    policy?: InteractionPolicy,
   ): Promise<InteractionOutcome> {
-    if (
-      policy !== undefined &&
-      (!policy ||
-        Object.keys(policy).join(',') !== 'until' ||
-        !['location-changed', 'main-interface-changed'].includes(policy.until))
-    )
-      return unsent('invalid-completion-policy');
+    if (policy !== undefined && !validPolicy(policy)) return unsent('invalid-completion-policy');
     if ((target as { kind?: string } | null)?.kind === 'ground-item')
       return policy
         ? unsent('invalid-completion-policy')
@@ -263,7 +293,7 @@ export class HostInteraction {
     target: NearbyLocation,
     option: number,
     signal: AbortSignal,
-    policy?: Readonly<{ until: 'location-changed' | 'main-interface-changed' }>,
+    policy?: InteractionPolicy,
   ): Promise<InteractionOutcome> {
     if (this.state !== 'idle' || this.session.hasUnresolvedMovement())
       return unsent('action-unresolved');
@@ -325,6 +355,23 @@ export class HostInteraction {
       return unsent('main-unavailable');
     if (policy?.until === 'main-interface-changed' && mainBefore?.main)
       return unsent('main-already-open');
+    if (policy?.guard) {
+      const { messageAfter, item } = policy.guard;
+      const messages = this.session.evidence.messages(messageAfter);
+      const latest = this.session.evidence.messages(0).messages.at(-1)?.seq ?? 0;
+      if (messages.status !== 'known' || messages.missed || messageAfter > latest)
+        return unsent('guard-evidence-unavailable');
+      if (messages.messages.some((message) => message.text === 'Oh dear you are dead!'))
+        return unsent('guard-death-observed');
+      if (item) {
+        const container = this.session.evidence.container(item.component);
+        if (
+          container.status !== 'known' ||
+          !container.slots.some((slot) => slot.slot === item.slot && slot.item === item.item)
+        )
+          return unsent('guard-item-unavailable');
+      }
+    }
     const mark = this.session.evidence.mark();
     const journalBefore = this.session.sceneJournal();
     const eventsBefore = journalBefore.status === 'available' ? journalBefore.events.length : null;
@@ -590,6 +637,10 @@ export class HostInteraction {
       const evidence = build();
       if (evidence) last = evidence;
       else return { status: 'unknown', reason: 'evidence-lost', requestSent: true, evidence: last };
+      // Death invalidates the original activity even if unrelated progress was also observed.
+      // Keep the sent request uncertain; a message does not prove the server action's outcome.
+      if (evidence.some((item) => item.kind === 'message' && item.text === 'Oh dear you are dead!'))
+        return { status: 'unknown', reason: 'death-observed', requestSent: true, evidence };
       if (done(evidence))
         return { status: 'completed', reason: 'outcome-observed', requestSent: true, evidence };
       const refusal = refused?.(evidence) ?? null;
