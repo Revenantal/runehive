@@ -61,6 +61,8 @@ export type InteractionSession = Readonly<{
   hasUnresolvedMovement(): boolean;
   mainInterface?(): MainInterfaceView;
   /** Private host-only continuation while this exact interaction owns the action gate. */
+  /** Whether a continued level-up page may still be followed by unlock pages. */
+  levelUpChainOpen?(): boolean;
   continueWoodcuttingLevelUp?(
     signal: AbortSignal,
     messageAfter: number,
@@ -681,7 +683,7 @@ export class HostInteraction {
         const increase = changes.events.find(
           (change) => change.skill === 8 && change.after > change.before,
         );
-        if (increase) {
+        if (increase || this.session.levelUpChainOpen?.()) {
           const continuation = await this.session.continueWoodcuttingLevelUp?.(
             signal,
             levelUp.messageAfter,
@@ -694,12 +696,13 @@ export class HostInteraction {
               evidence,
             };
           if (continuation === 'continued') {
-            levelCursor = increase.seq;
+            if (increase) levelCursor = increase.seq;
             continue;
           }
         }
       }
-      if (done(evidence))
+      // A still-open level-up chain is finished first, so no unlock page is left behind.
+      if (done(evidence) && !(levelUp && this.session.levelUpChainOpen?.()))
         return { status: 'completed', reason: 'outcome-observed', requestSent: true, evidence };
       const refusal = refused?.(evidence) ?? null;
       if (refusal) return { status: 'unknown', reason: refusal, requestSent: true, evidence };

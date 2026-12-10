@@ -142,6 +142,30 @@ test('a sent but uncertain location action is never automatically retried', asyn
   assert.equal(calls, 1);
 });
 
+test('an unsent stale-target refusal is retried after a fresh look, a sent one is not', async () => {
+  const target = {
+    id: 5,
+    name: 'Tree',
+    tile: { x: 1, z: 2, level: 0 },
+    options: [{ number: 1, label: 'Chop down' }],
+  };
+  const outcomes = [
+    { status: 'unknown', reason: 'location-or-option-unavailable', requestSent: false },
+    { status: 'unknown', reason: 'state-changed-before-request', requestSent: false },
+    { status: 'completed', reason: 'outcome-observed', requestSent: true },
+  ];
+  let calls = 0;
+  const player = fixture({
+    nearbyLocations: () => ({ status: 'known', locations: [target] }),
+    position: () => ({ status: 'known', tile: { x: 1, z: 1, level: 0 } }),
+    interact: async () => outcomes[calls++],
+  });
+  const h = withScriptHelpers(player, new AbortController().signal).helpers;
+  const result = await h.world.interact('Tree', 'Chop down', { until: 'location-changed' });
+  assert.equal(result.status, 'completed');
+  assert.equal(calls, 3);
+});
+
 test('waiting for a missing observed target does not invent a blocker and remains cancellable', async () => {
   const controller = new AbortController();
   const player = fixture({

@@ -308,6 +308,7 @@ export async function openHostSession(
             sceneJournal: () => internal.sceneJournal(),
             mainInterface: () => internal.interfaceState.mainInterface(),
             ...(options.dialogue && {
+              levelUpChainOpen: () => Boolean(dialogue?.levelUpChainOpen),
               continueWoodcuttingLevelUp: (signal: AbortSignal, messageAfter: number) =>
                 dialogue
                   ? dialogue.continueWoodcuttingLevelUp(signal, messageAfter)

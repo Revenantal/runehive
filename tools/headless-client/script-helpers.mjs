@@ -118,6 +118,7 @@ export function withScriptHelpers(player, signal) {
     async interact(name, optionName, policy, label = 'Location interaction', preflight) {
       const skipped = new Set();
       let previous = null;
+      let staleRetries = 0;
       while (!signal.aborted) {
         checkInterruption();
         preflight?.();
@@ -156,6 +157,20 @@ export function withScriptHelpers(player, signal) {
         if (outcome.status === 'completed') return outcome;
         if (!outcome.requestSent && outcome.reason === 'no-route-in-scene') {
           skipped.add(key(target));
+          continue;
+        }
+        // Nothing was sent: the target changed or the scene was briefly unavailable. Look again,
+        // within a bound, rather than halting; a sent request is never retried here.
+        if (
+          outcome.requestSent === false &&
+          [
+            'location-or-option-unavailable',
+            'state-changed-before-request',
+            'scene-or-position-unavailable',
+          ].includes(outcome.reason) &&
+          ++staleRetries <= 20
+        ) {
+          await pause();
           continue;
         }
         stop(`${label}: ${outcome.reason}.`);

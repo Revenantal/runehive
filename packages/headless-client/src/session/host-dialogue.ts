@@ -109,6 +109,10 @@ export type DialogueSession = Readonly<{
   send(build: (cipher: OpcodeCipher) => Uint8Array, signal: AbortSignal): Promise<void>;
 }>;
 const pollMs = 100;
+/** Object and message boxes in the pinned revision, used for level-up unlock pages. */
+const levelUpUnlockInterfaces: ReadonlySet<number> = new Set([306, 356, 359, 363, 368, 374]);
+/** The most consecutive level-up and unlock pages one chain may continue. */
+const maxLevelUpChain = 6;
 
 /** Performs NPC options and dialogue answers, one at a time, reporting only what it observed. */
 export class HostDialogue {
@@ -118,6 +122,7 @@ export class HostDialogue {
   private humanInput = false;
   private choicePage = -1;
   private mainUnresolved = false;
+  private levelChain = 0;
 
   /** Blocks other bot actions while an interface button outcome is unresolved. */
   get mainActionUnresolved(): boolean {
@@ -237,7 +242,16 @@ export class HostDialogue {
     );
   }
 
-  /** Continues only the observed pinned woodcutting level-up page inside its owning interaction. */
+  /** Whether a continued level-up page may still be followed by its unlock pages. */
+  get levelUpChainOpen(): boolean {
+    return this.levelChain > 0;
+  }
+
+  /**
+   * Continues only the observed pinned woodcutting level-up page inside its owning interaction,
+   * and then the plain unlock pages (object or message boxes) that directly follow it. A page
+   * outside that exact chain ends the chain and is left untouched.
+   */
   async continueWoodcuttingLevelUp(
     signal: AbortSignal,
     messageAfter: number,
@@ -245,14 +259,19 @@ export class HostDialogue {
     const view = this.tracker.dialogue();
     if (view.status !== 'known') return 'unknown';
     const page = view.page;
-    if (
-      !page ||
-      page.interfaceId !== 4272 ||
-      page.speaker.kind !== 'none' ||
-      page.choices !== null ||
-      !page.canContinue
-    )
+    if (!page) {
+      this.levelChain = 0;
       return 'none';
+    }
+    const first = page.interfaceId === 4272;
+    const unlock = this.levelChain > 0 && levelUpUnlockInterfaces.has(page.interfaceId);
+    if (!(first || unlock)) {
+      this.levelChain = 0;
+      return 'none';
+    }
+    // The same page reports it cannot continue once pressed; keep the chain until a new page opens.
+    if (page.speaker.kind !== 'none' || page.choices !== null || !page.canContinue) return 'none';
+    if (this.levelChain >= maxLevelUpChain) return 'unknown';
     const component = this.tracker.continueComponent();
     if (
       component === null ||
@@ -273,7 +292,12 @@ export class HostDialogue {
       () => undefined,
       messageAfter,
     );
-    return result.status === 'completed' ? 'continued' : 'unknown';
+    if (result.status !== 'completed') {
+      this.levelChain = 0;
+      return 'unknown';
+    }
+    this.levelChain++;
+    return 'continued';
   }
 
   /** Presses option `number` (from 1) once on the open page and waits for the page to change. */

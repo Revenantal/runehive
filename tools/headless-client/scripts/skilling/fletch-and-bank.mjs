@@ -6,6 +6,12 @@ export async function run(player, signal, target = defaultTarget) {
   const { inventory, world, halt, check, run: safely } = player.helpers;
   // These two interface identities are from the pinned revision's skill level-up interfaces.
   const levelUpInterfaces = new Set([4272, 6231]);
+  // The object and message boxes the pinned server uses for level-up unlock pages. They are only
+  // continued directly after a level-up page we continued, so an unrelated box stays untouched.
+  const unlockInterfaces = new Set([306, 356, 359, 363, 368, 374]);
+  const maxChain = 6;
+  let chain = 0;
+  let levelSeq = player.levelChanges?.(0).events.at(-1)?.seq ?? 0;
   /** Finds matching ordinary items and refuses missing certificate evidence. */
   function unnoted(name) {
     const matches = inventory
@@ -20,26 +26,53 @@ export async function run(player, signal, target = defaultTarget) {
     return unnoted(name).reduce((sum, item) => sum + item.count, 0);
   }
   /** Continues an identified level-up page with host-side identity revalidation. */
-  async function continueLevelUp(guard) {
-    const view = player.dialogue();
-    const page = view.status === 'known' ? view.page : null;
-    if (!page?.canContinue) return;
-    if (
-      !levelUpInterfaces.has(page.interfaceId) ||
-      page.speaker.kind !== 'none' ||
-      page.choices !== null
-    )
-      halt('Possible interruption needs review; no dialogue was dismissed.');
-    check(
-      await player.continueDialogue(signal, {
-        page: page.page,
-        interfaceId: page.interfaceId,
-        speaker: 'none',
-        choices: null,
-        ...guard,
-      }),
-      'Level-up continuation',
-    );
+  async function continueLevelUp(checkGuard) {
+    for (let settle = 0; ;) {
+      checkGuard();
+      const view = player.dialogue();
+      const page = view.status === 'known' ? view.page : null;
+      // A newly observed level change permits its unlock pages, whoever pressed the first page.
+      const levels = player.levelChanges?.(levelSeq);
+      if (levels?.status === 'known' && levels.events.length > 0) {
+        levelSeq = levels.events.at(-1).seq;
+        chain = Math.max(chain, 1);
+      }
+      if (!page) {
+        // Right after a continued page the next one may take a moment; closed means done.
+        if (chain > 0 && settle > 0 && settle++ < 6) {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          continue;
+        }
+        chain = 0;
+        return;
+      }
+      if (!page.canContinue) {
+        if (chain > 0 && settle > 0 && settle++ < 6) {
+          await new Promise((resolve) => setTimeout(resolve, 250));
+          continue;
+        }
+        return;
+      }
+      const recognized =
+        levelUpInterfaces.has(page.interfaceId) ||
+        (chain > 0 && unlockInterfaces.has(page.interfaceId));
+      if (!recognized || page.speaker.kind !== 'none' || page.choices !== null)
+        halt('Possible interruption needs review; no dialogue was dismissed.');
+      if (chain >= maxChain) halt('Too many consecutive level-up pages; stopping for review.');
+      chain++;
+      check(
+        await player.continueDialogue(signal, {
+          page: page.page,
+          interfaceId: page.interfaceId,
+          speaker: 'none',
+          choices: null,
+          ...checkGuard(),
+        }),
+        'Level-up continuation',
+      );
+      checkGuard();
+      settle = 1;
+    }
   }
 
   return safely(async () => {
@@ -80,7 +113,7 @@ export async function run(player, signal, target = defaultTarget) {
     }
     while (!signal.aborted) {
       checkDeath();
-      await continueLevelUp(checkDeath());
+      await continueLevelUp(checkDeath);
       checkDeath();
       const shafts = count('Arrow shaft');
       if (shafts >= target) {
@@ -141,7 +174,7 @@ export async function run(player, signal, target = defaultTarget) {
         // inventory packets time to arrive, then report uncertainty rather than replaying.
         for (let attempt = 0; attempt < 20 && !unnoted('Logs')[0]; attempt++) {
           checkDeath();
-          await continueLevelUp(checkDeath());
+          await continueLevelUp(checkDeath);
           checkDeath();
           if (signal.aborted) halt('Cancelled; no unobserved outcome was assumed.');
           await new Promise((resolve) => setTimeout(resolve, 250));
@@ -156,7 +189,7 @@ export async function run(player, signal, target = defaultTarget) {
       let choiceSeen = false;
       for (let attempt = 0; attempt < 40; attempt++) {
         checkDeath();
-        await continueLevelUp(checkDeath());
+        await continueLevelUp(checkDeath);
         checkDeath();
         const view = player.dialogue();
         if (
@@ -170,7 +203,16 @@ export async function run(player, signal, target = defaultTarget) {
         if (signal.aborted) halt('Cancelled; no unobserved outcome was assumed.');
         await new Promise((resolve) => setTimeout(resolve, 250));
       }
-      if (!choiceSeen) halt('Fletching choice was not observed.');
+      if (!choiceSeen) {
+        const seen = player.dialogue();
+        const page = seen.status === 'known' ? seen.page : null;
+        const texts = Array.isArray(page?.choices)
+          ? page.choices.map((choice) => String(choice.text).slice(0, 24)).join('|')
+          : String(page?.choices);
+        halt(
+          `Fletching choice was not observed (${seen.status}, interface ${page?.interfaceId}, choices ${texts}).`,
+        );
+      }
       const current = player.dialogue();
       const choices =
         current.status === 'known' && Array.isArray(current.page?.choices)
@@ -189,7 +231,7 @@ export async function run(player, signal, target = defaultTarget) {
       );
       while (!signal.aborted) {
         checkDeath();
-        await continueLevelUp(checkDeath());
+        await continueLevelUp(checkDeath);
         checkDeath();
         if (count('Arrow shaft') > shafts && count('Logs') < logsBefore) break;
         await new Promise((resolve) => setTimeout(resolve, 250));

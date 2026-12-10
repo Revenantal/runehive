@@ -81,6 +81,50 @@ test('composite continues only a recognized fresh woodcutting pause page once', 
   assert.equal(sent, 1);
 });
 
+test('composite continues unlock pages only directly after a continued level-up page', async () => {
+  const tracker = new InterfaceTracker();
+  const components = archive(
+    layer(4272, [4273]),
+    label(4273, 6),
+    layer(306, [307]),
+    label(307, 6),
+    layer(100, [101]),
+    label(101, 6),
+  );
+  components[0] = 0x11;
+  components[1] = 0;
+  tracker.setComponents(decodeInterfaceComponents(components));
+  tracker.apply(packet('IF_SETTAB', [0, 1, 0]));
+  let sent = 0;
+  const actions = new HostDialogue(
+    {
+      npcs: () => ({ status: 'known', npcs: [] }),
+      messages: () => ({ status: 'known', missed: false, messages: [] }),
+      hasUnresolvedMovement: () => true,
+      hasUnresolvedWalking: () => false,
+      send: async () => {
+        sent++;
+        tracker.apply(open(sent === 1 ? 306 : 100));
+      },
+    },
+    tracker,
+  );
+  // An unlock-style box without a preceding level-up page is left alone.
+  tracker.apply(open(306));
+  assert.equal(await actions.continueWoodcuttingLevelUp(forever(), 0), 'none');
+  assert.equal(sent, 0);
+  tracker.apply(open(4272));
+  assert.equal(actions.levelUpChainOpen, false);
+  assert.equal(await actions.continueWoodcuttingLevelUp(forever(), 0), 'continued');
+  assert.equal(actions.levelUpChainOpen, true);
+  assert.equal(await actions.continueWoodcuttingLevelUp(forever(), 0), 'continued');
+  assert.equal(sent, 2);
+  // The next page is not a level-up or unlock page: it is left untouched and the chain ends.
+  assert.equal(await actions.continueWoodcuttingLevelUp(forever(), 0), 'none');
+  assert.equal(actions.levelUpChainOpen, false);
+  assert.equal(sent, 2);
+});
+
 test('composite continuation send failure leaves page suppressed and action gated', async () => {
   const tracker = new InterfaceTracker();
   const components = archive(layer(4272, [4273]), label(4273, 6));

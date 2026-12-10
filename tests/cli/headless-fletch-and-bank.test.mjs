@@ -166,6 +166,43 @@ test('continues the identified level-up page and resumes the existing task', asy
   assert.equal(calls.filter((call) => call[0] === 'choose').length, 1);
 });
 
+test('continues a level-up page and its unlock page, but not an unrelated box', async () => {
+  const box = (id, page) => ({
+    page,
+    interfaceId: id,
+    speaker: { kind: 'none' },
+    choices: null,
+    canContinue: true,
+  });
+  const { player, controller, calls } = setup({ initialShafts: 990, logs: true });
+  const pages = [box(6231, 1), box(306, 2), null];
+  let index = 0;
+  player.dialogue = () => ({ status: 'known', page: pages[index] ?? null });
+  player.continueDialogue = async (_signal, expected) => {
+    calls.push(['continue', expected.interfaceId]);
+    index++;
+    return { status: 'completed' };
+  };
+  const result = await script(withScriptHelpers(player, controller.signal), controller.signal);
+  // The scripted dialogue offers no fletching menu afterwards, so the loop stops there.
+  assert.match(result.message, /Fletching choice was not observed/);
+  assert.deepEqual(
+    calls.filter((call) => call[0] === 'continue'),
+    [
+      ['continue', 6231],
+      ['continue', 306],
+    ],
+  );
+  const unrelated = setup({ initialShafts: 990, logs: true });
+  unrelated.player.dialogue = () => ({ status: 'known', page: box(306, 1) });
+  const stopped = await script(
+    withScriptHelpers(unrelated.player, unrelated.controller.signal),
+    unrelated.controller.signal,
+  );
+  assert.match(stopped.message, /interruption needs review/);
+  assert.deepEqual(unrelated.calls, []);
+});
+
 test('refuses a retained death or incomplete message history at startup', async () => {
   for (const messageView of [
     { status: 'known', missed: true, messages: [] },
