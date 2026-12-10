@@ -613,10 +613,12 @@ export class InterfaceTracker {
       this.chat = { id, page: this.pageCount, members, states };
       this.resumed = false;
     } else if (name === 'IF_CLOSE') {
+      // The server writes text immediately but defers the open to the end of the tick, emitting a
+      // close first when another modal is open. The client keeps component text across a close, so
+      // text sent before this close still belongs to the page that opens next.
       this.chat = null;
       this.mainContent = null;
       this.sideContent = null;
-      this.recent.clear();
     } else if (name === 'IF_OPENMAIN' || name === 'IF_OPENMAIN_SIDE') {
       this.chat = null;
       this.resumed = false;

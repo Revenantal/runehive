@@ -153,6 +153,23 @@ test('composite continuation send failure leaves page suppressed and action gate
   assert.equal(sends, 1);
 });
 
+test('page text sent before a close-then-open survives, as when one modal replaces another', () => {
+  const { tracker } = setup();
+  // The server sends text immediately but defers the open to end of tick, closing the old modal first.
+  tracker.apply(open(100));
+  tracker.apply(say(201, 'Header'));
+  tracker.apply(say(202, 'First'));
+  tracker.apply(say(203, 'Second'));
+  tracker.apply(packet('IF_CLOSE', []));
+  tracker.apply(open(200));
+  const page = tracker.dialogue().page;
+  assert.equal(page.interfaceId, 200);
+  assert.deepEqual(
+    page.choices.map((choice) => choice.text),
+    ['First', 'Second'],
+  );
+});
+
 test('item-on-item validates both slots and observes a resulting interface change', async () => {
   const slots = [
     { slot: 2, item: 100, count: 1 },
