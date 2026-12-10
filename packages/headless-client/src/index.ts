@@ -34,6 +34,7 @@ import type { NpcsView } from './state/npcs.ts';
 import type {
   ContainerView,
   MessagesView,
+  LevelChangesView,
   RunEnergyView,
   RunModeView,
   SkillsView,
@@ -89,7 +90,12 @@ export type {
 } from './session/host-interaction.ts';
 export type { ClientAssetSource } from './navigation/client-assets.ts';
 export type { WalkOutcome } from './session/host-walking.ts';
-export type { RunEnergyView, RunModeView } from './state/evidence.ts';
+export type {
+  LevelChangesView,
+  ObservedLevelChange,
+  RunEnergyView,
+  RunModeView,
+} from './state/evidence.ts';
 /** The shortest gap between two messages one script may send. */
 const sayIntervalMs = 1200;
 /** Whether a public chat message was written; `sent` is not proof it was seen. */
@@ -105,6 +111,8 @@ export type PlayerView = Readonly<{
   inventory: () => Readonly<{ backpack: ContainerView; worn: ContainerView }>;
   /** Skill levels and experience last reported by the server, with freshness. */
   skills: () => SkillsView;
+  /** Observed base-level changes after a session-local sequence number. */
+  levelChanges: (after?: number) => LevelChangesView;
   /** The server-reported whole-percent energy display, not exact energy or run mode. */
   runEnergy: () => RunEnergyView;
   /** The server's persistent walk or run setting, not whether the character is moving. */
@@ -299,6 +307,12 @@ export async function openHostSession(
             position: () => internal.position(),
             sceneJournal: () => internal.sceneJournal(),
             mainInterface: () => internal.interfaceState.mainInterface(),
+            ...(options.dialogue && {
+              continueWoodcuttingLevelUp: (signal: AbortSignal, messageAfter: number) =>
+                dialogue
+                  ? dialogue.continueWoodcuttingLevelUp(signal, messageAfter)
+                  : Promise.resolve('unknown' as const),
+            }),
             evidence: internal.evidence,
             scene: () => internal.captureScene(),
             hasUnresolvedMovement: () =>
@@ -326,6 +340,7 @@ export async function openHostSession(
             controlsTabAssigned: () => internal.evidence.controlsTabAssigned(),
             hasUnresolvedMovement: () =>
               internal.hasUnresolvedMovement() || Boolean(interaction?.unresolved),
+            hasUnresolvedWalking: () => internal.hasUnresolvedMovement(),
             send: (build, deadline) => internal.sendIntent(build, deadline),
           },
           internal.interfaceState,
@@ -354,6 +369,7 @@ export async function openHostSession(
         worn: internal.evidence.container(WORN_COMPONENT),
       }),
       skills: () => internal.evidence.skills(),
+      levelChanges: (after = 0) => internal.evidence.levelChanges(after),
       runEnergy: () => internal.evidence.runEnergy(),
       runMode: () => internal.evidence.runMode(),
       npcs: () => internal.npcs(),

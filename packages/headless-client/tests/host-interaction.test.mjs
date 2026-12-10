@@ -29,7 +29,7 @@ const resets = Array.from({ length: 7 }, (_, x) =>
 ).flat();
 
 /** Builds one fixture session whose send callback decides what the server appears to do. */
-function fixture(onSend, climb = { level: 0 }) {
+function fixture(onSend, climb = { level: 0 }, continuation) {
   const journal = {
     status: 'available',
     origin: { x: 3184, z: 3184 },
@@ -52,6 +52,7 @@ function fixture(onSend, climb = { level: 0 }) {
     }),
     hasUnresolvedMovement: () => false,
     mainInterface: () => main.view,
+    ...(continuation && { continueWoodcuttingLevelUp: continuation }),
     async send(start, waypoints, request) {
       sends.push({ start, waypoints, request });
       onSend?.({ journal, evidence, main });
@@ -102,6 +103,69 @@ test('walks beside the location, sends one option, and completes on an observed 
   assert.equal(sends.length, 1);
   assert.deepEqual(sends[0].request, { x: 3230, z: 3230, id: 1, option: 1 });
   assert.deepEqual(sends[0].waypoints, [{ x: 3229, z: 3230, level: 0 }]);
+});
+
+test('composite level-up continuation retains the original tree observation', async () => {
+  let treeJournal;
+  let continuations = 0;
+  const { interaction, evidence, sends } = fixture(
+    ({ journal, evidence }) => {
+      treeJournal = journal;
+      evidence.apply({ name: 'UPDATE_STAT', payload: Uint8Array.from([8, 0, 0, 0, 83, 2]) });
+    },
+    undefined,
+    async () => {
+      continuations++;
+      treeJournal.events.push({
+        kind: 'location',
+        change: { id: 2, x: 3230, z: 3230, level: 0, shape: 10, rotation: 0 },
+      });
+      return 'continued';
+    },
+  );
+  evidence.apply({ name: 'UPDATE_STAT', payload: Uint8Array.from([8, 0, 0, 0, 0, 1]) });
+  const [tree] = interaction.nearby().locations;
+  const result = await interaction.interact(tree, 1, AbortSignal.timeout(2000), {
+    until: 'location-changed',
+    continueLevelUp: 'woodcutting',
+    guard: { messageAfter: 0 },
+  });
+  assert.equal(result.status, 'completed');
+  assert.equal(continuations, 1);
+  assert.equal(sends.length, 1);
+  assert.equal(interaction.unresolved, false);
+});
+
+test('uncertain composite continuation dominates an observed tree change', async () => {
+  let continuations = 0;
+  const { interaction, evidence, sends } = fixture(
+    ({ journal, evidence }) => {
+      evidence.apply({ name: 'UPDATE_STAT', payload: Uint8Array.from([8, 0, 0, 0, 83, 2]) });
+      journal.events.push({
+        kind: 'location',
+        change: { id: 2, x: 3230, z: 3230, level: 0, shape: 10, rotation: 0 },
+      });
+    },
+    undefined,
+    async () => {
+      continuations++;
+      return 'unknown';
+    },
+  );
+  evidence.apply({ name: 'UPDATE_STAT', payload: Uint8Array.from([8, 0, 0, 0, 0, 1]) });
+  const [tree] = interaction.nearby().locations;
+  const result = await interaction.interact(tree, 1, AbortSignal.timeout(2000), {
+    until: 'location-changed',
+    continueLevelUp: 'woodcutting',
+    guard: { messageAfter: 0 },
+  });
+  assert.deepEqual(
+    [result.status, result.reason, result.requestSent],
+    ['unknown', 'level-up-continuation-unknown', true],
+  );
+  assert.equal(interaction.unresolved, true);
+  assert.equal(continuations, 1);
+  assert.equal(sends.length, 1);
 });
 
 test('host guard refuses death observed after the caller snapshot before sending', async () => {

@@ -33,7 +33,7 @@ const viewNames = [
   'navigationProgress',
 ];
 /** Log views the child filters itself by sequence number. */
-const logNames = ['messages', 'publicChat'];
+const logNames = ['messages', 'publicChat', 'levelChanges'];
 /** Typed action requests the host validates and performs. */
 const actionArities = Object.freeze({
   say: 1,
@@ -343,7 +343,12 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
             (keys.join(',') === 'approach,guard,until' &&
               trailing.approach === false &&
               validInteractionGuard(trailing.guard) &&
-              ['location-changed', 'main-interface-changed'].includes(trailing.until))
+              ['location-changed', 'main-interface-changed'].includes(trailing.until)) ||
+            (keys.join(',') === 'approach,continueLevelUp,guard,until' &&
+              trailing.approach === false &&
+              trailing.continueLevelUp === 'woodcutting' &&
+              trailing.until === 'location-changed' &&
+              validInteractionGuard(trailing.guard))
           )) ||
         (method === 'interactNpc' &&
           (keys.join(',') !== 'until' || trailing.until !== 'main-interface-changed')) ||

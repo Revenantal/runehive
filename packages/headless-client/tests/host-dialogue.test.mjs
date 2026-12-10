@@ -50,6 +50,65 @@ function setup({ unresolved = false, npcs, npcOptions = () => [1, 2], inventory,
 const forever = () => new AbortController().signal;
 const soon = () => AbortSignal.timeout(300);
 
+test('composite continues only a recognized fresh woodcutting pause page once', async () => {
+  const tracker = new InterfaceTracker();
+  const components = archive(layer(4272, [4273]), label(4273, 6), layer(100, [101]), label(101, 6));
+  components[0] = 0x11;
+  components[1] = 0;
+  tracker.setComponents(decodeInterfaceComponents(components));
+  tracker.apply(packet('IF_SETTAB', [0, 1, 0]));
+  let sent = 0;
+  const actions = new HostDialogue(
+    {
+      npcs: () => ({ status: 'known', npcs: [] }),
+      messages: () => ({ status: 'known', missed: false, messages: [] }),
+      hasUnresolvedMovement: () => true,
+      hasUnresolvedWalking: () => false,
+      send: async () => {
+        sent++;
+        tracker.apply(packet('IF_CLOSE', []));
+      },
+    },
+    tracker,
+  );
+  tracker.apply(open(100));
+  assert.equal(await actions.continueWoodcuttingLevelUp(forever(), 0), 'none');
+  assert.equal(sent, 0);
+  tracker.apply(open(4272));
+  assert.equal(await actions.continueWoodcuttingLevelUp(forever(), 0), 'continued');
+  assert.equal(sent, 1);
+  assert.equal(await actions.continueWoodcuttingLevelUp(forever(), 0), 'none');
+  assert.equal(sent, 1);
+});
+
+test('composite continuation send failure leaves page suppressed and action gated', async () => {
+  const tracker = new InterfaceTracker();
+  const components = archive(layer(4272, [4273]), label(4273, 6));
+  components[0] = 0x11;
+  components[1] = 0;
+  tracker.setComponents(decodeInterfaceComponents(components));
+  tracker.apply(packet('IF_SETTAB', [0, 1, 0]));
+  tracker.apply(open(4272));
+  let sends = 0;
+  const actions = new HostDialogue(
+    {
+      npcs: () => ({ status: 'known', npcs: [] }),
+      messages: () => ({ status: 'known', missed: false, messages: [] }),
+      hasUnresolvedMovement: () => true,
+      hasUnresolvedWalking: () => false,
+      send: async () => {
+        sends++;
+        throw new Error('uncertain send');
+      },
+    },
+    tracker,
+  );
+  assert.equal(await actions.continueWoodcuttingLevelUp(forever(), 0), 'unknown');
+  assert.equal(actions.mainActionUnresolved, true);
+  assert.equal(await actions.continueWoodcuttingLevelUp(forever(), 0), 'none');
+  assert.equal(sends, 1);
+});
+
 test('item-on-item validates both slots and observes a resulting interface change', async () => {
   const slots = [
     { slot: 2, item: 100, count: 1 },

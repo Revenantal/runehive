@@ -418,7 +418,9 @@ export async function runFormalClient({
                 const category =
                   name === 'interact' && args[0]?.kind === 'ground-item'
                     ? 'ground-item'
-                    : interactionCategory[name];
+                    : name === 'interact' && args[3]?.continueLevelUp === 'woodcutting'
+                      ? 'location-level-up'
+                      : interactionCategory[name];
                 const interacting =
                   category && services.beforeInteraction && services.afterInteraction;
                 if (!walking && !chatting && !interacting) {

@@ -133,7 +133,7 @@ export async function run(player, signal, target = defaultTarget) {
         await world.interact(
           'Tree',
           'Chop down',
-          { until: 'location-changed' },
+          { until: 'location-changed', continueLevelUp: 'woodcutting' },
           'Tree interaction',
           checkAxe,
         );

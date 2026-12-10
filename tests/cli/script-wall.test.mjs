@@ -28,6 +28,11 @@ function fakePlayer(log = []) {
     runMode: () => ({ status: 'known', mode: 'run' }),
     messages: () => ({ status: 'known', messages: [{ seq: 1, text: 'a' }], missed: false }),
     publicChat: () => ({ status: 'known', messages: [], missed: false }),
+    levelChanges: () => ({
+      status: 'known',
+      events: [{ seq: 1, skill: 8, name: 'woodcutting', before: 1, after: 2, experience: 83 }],
+      missed: false,
+    }),
     walkTo: async (tile, signal) => {
       assert.ok(signal instanceof AbortSignal);
       log.push(tile);
@@ -60,6 +65,7 @@ test('a script uses cached views and typed actions through the wall', { skip }, 
       if (player.isIdle().idle !== false || player.isIdle().evidence !== 'movement-step') throw new Error('idle');
       if (player.runEnergy().percent !== 73) throw new Error('energy');
       if (player.runMode().mode !== 'run') throw new Error('mode');
+      if (player.levelChanges(0).events[0].after !== 2 || player.levelChanges(1).events.length !== 0) throw new Error('levels');
       player.position().tile.x = 1; // a copy: changing it must not matter
       if (player.position().tile.x !== 3200) throw new Error('shared');
     }`,
@@ -84,6 +90,8 @@ test(
       if (result.status !== 'completed') throw new Error('choice');
       const opened = await player.interact({id: 2}, 2, new AbortController().signal, {until: 'main-interface-changed'});
       if (opened.status !== 'completed') throw new Error('interface');
+      const composite = await player.interact({id: 1}, 1, new AbortController().signal, {until:'location-changed', approach:false, continueLevelUp:'woodcutting', guard:{messageAfter:0}});
+      if (composite.status !== 'completed') throw new Error('composite');
       const c = new AbortController();
       const waiting = player.interact({id: 1}, 1, c.signal, {until: 'location-changed'});
       c.abort();
@@ -100,7 +108,8 @@ test(
       },
       interact: async (target, option, signal, policy) => {
         calls.push({ target, option, policy });
-        if (policy.until === 'main-interface-changed') return { status: 'completed' };
+        if (policy.until === 'main-interface-changed' || policy.continueLevelUp)
+          return { status: 'completed' };
         if (!signal.aborted)
           await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
         return { status: 'unknown', reason: 'cancelled' };
@@ -113,6 +122,16 @@ test(
     assert.deepEqual(calls, [
       { number: 2, expected: { page: 7, text: 'Make 1' } },
       { target: { id: 2 }, option: 2, policy: { until: 'main-interface-changed' } },
+      {
+        target: { id: 1 },
+        option: 1,
+        policy: {
+          until: 'location-changed',
+          approach: false,
+          continueLevelUp: 'woodcutting',
+          guard: { messageAfter: 0 },
+        },
+      },
       { target: { id: 1 }, option: 1, policy: { until: 'location-changed' } },
     ]);
   },

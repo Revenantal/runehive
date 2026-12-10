@@ -49,6 +49,21 @@ export type MessagesView = Readonly<{
   messages: readonly ObservedMessage[];
   missed: boolean;
 }>;
+/** A change in client-derived base level between two observed skill reports. */
+export type ObservedLevelChange = Readonly<{
+  seq: number;
+  skill: number;
+  name: string | null;
+  before: number;
+  after: number;
+  experience: number;
+}>;
+/** Bounded session-local changes; `missed` warns that older events were discarded. */
+export type LevelChangesView = Readonly<{
+  status: Freshness;
+  events: readonly ObservedLevelChange[];
+  missed: boolean;
+}>;
 /** Observed skills; `unknown` means none were observed yet. */
 export type SkillsView = Readonly<{ status: Freshness; skills: readonly ObservedSkill[] }>;
 /** The last displayed whole-percent run energy reported by the server, if available. */
@@ -80,6 +95,8 @@ export class GameEvidence {
   private stale = false;
   private readonly recent: ObservedMessage[] = [];
   private messageCount = 0;
+  private readonly levelChangesRecent: ObservedLevelChange[] = [];
+  private levelChangeCount = 0;
   private readonly recentLimit = 100;
   private readonly limit = 1000;
 
@@ -126,6 +143,18 @@ export class GameEvidence {
     return {
       status: this.stale ? 'stale' : 'known',
       messages: this.recent.filter((m) => m.seq > after).map((m) => ({ ...m })),
+      missed: after + 1 < first,
+    };
+  }
+
+  /** Returns observed base-level changes after a session-local sequence number. */
+  levelChanges(after = 0): LevelChangesView {
+    const first = this.levelChangesRecent[0]?.seq ?? this.levelChangeCount + 1;
+    return {
+      status: this.stale ? 'stale' : this.invalid || this.levels.size === 0 ? 'unknown' : 'known',
+      events: this.levelChangesRecent
+        .filter((event) => event.seq > after)
+        .map((event) => ({ ...event })),
       missed: after + 1 < first,
     };
   }
@@ -238,8 +267,22 @@ export class GameEvidence {
     const before = this.experience.get(skill);
     this.experience.set(skill, after);
     this.levels.set(skill, payload[5] ?? 0);
-    if (before !== undefined && before !== after)
+    if (before !== undefined && before !== after) {
       this.add({ kind: 'experience', skill, before, after });
+      const previousLevel = baseLevelFor(before);
+      const level = baseLevelFor(after);
+      if (previousLevel !== level) {
+        this.levelChangesRecent.push({
+          seq: ++this.levelChangeCount,
+          skill,
+          name: SKILL_NAMES[skill] ?? null,
+          before: previousLevel,
+          after: level,
+          experience: after,
+        });
+        if (this.levelChangesRecent.length > this.recentLimit) this.levelChangesRecent.shift();
+      }
+    }
   }
 
   /** Reads a count that is one byte, or four bytes after a 255 marker. */

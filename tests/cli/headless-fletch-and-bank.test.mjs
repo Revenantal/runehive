@@ -128,6 +128,7 @@ test('banks only shafts, then attempts an ordinary tree action without explicit 
     1,
     {
       until: 'location-changed',
+      continueLevelUp: 'woodcutting',
       approach: false,
       guard: { messageAfter: 0, item: { component: 3214, slot: 1, item: 2 } },
     },

@@ -27,6 +27,7 @@ These methods are called on the `player` object supplied to trusted scripts; the
 - [`session.player.containers()`](containers.md), [`session.player.scrollContainer()`](containers.md) and [`session.player.interactContainer()`](containers.md) — read, locally scroll and use item grids such as a bank through conservatively clickable slots; present only when the host grants `dialogue`.
 
 - [`session.player.inventory()`](inventory.md) and [`session.player.skills()`](skills.md) — read the last server-reported backpack, worn items, and skill levels, each with freshness.
+- [`session.player.levelChanges(after?)`](skills.md) — read bounded observed base-level changes, with a gap flag.
 - [`session.player.messages(after?)`](messages.md) — read the game messages the server sent, in order, with a gap flag.
 - [`session.player.say(text, signal)`](say.md) — send one public chat message (host-granted).
 - [`session.player.publicChat(after?)`](public-chat.md) — read public chat lines the graphical client would show, with sender names.

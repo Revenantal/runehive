@@ -37,6 +37,8 @@ export type InteractionEvidence =
 /** Optional fresh-evidence guard for one location request. */
 export type InteractionPolicy = Readonly<{
   until: 'location-changed' | 'main-interface-changed';
+  /** Opt in to a host-owned continuation of an observed woodcutting level-up page. */
+  continueLevelUp?: 'woodcutting';
   guard?: Readonly<{
     messageAfter: number;
     item?: Readonly<{ component: number; slot: number; item: number }>;
@@ -58,6 +60,11 @@ export type InteractionSession = Readonly<{
   scene(): MovementScene | null;
   hasUnresolvedMovement(): boolean;
   mainInterface?(): MainInterfaceView;
+  /** Private host-only continuation while this exact interaction owns the action gate. */
+  continueWoodcuttingLevelUp?(
+    signal: AbortSignal,
+    messageAfter: number,
+  ): Promise<'none' | 'continued' | 'unknown'>;
   send(
     start: Tile,
     waypoints: readonly Tile[],
@@ -113,9 +120,21 @@ const unsent = (reason: string): InteractionOutcome => ({
 const pollMs = 250;
 /** Validates an optional declarative pre-send guard without trusting caller data. */
 function validPolicy(policy: InteractionPolicy): boolean {
-  if (!policy || !['guard,until', 'until'].includes(Object.keys(policy).sort().join(',')))
+  if (
+    !policy ||
+    !['guard,until', 'until', 'continueLevelUp,guard,until'].includes(
+      Object.keys(policy).sort().join(','),
+    )
+  )
     return false;
   if (!['location-changed', 'main-interface-changed'].includes(policy.until)) return false;
+  if (
+    policy.continueLevelUp !== undefined &&
+    (policy.continueLevelUp !== 'woodcutting' ||
+      policy.until !== 'location-changed' ||
+      !policy.guard)
+  )
+    return false;
   const guard = policy.guard;
   if (guard === undefined) return true;
   if (
@@ -372,6 +391,15 @@ export class HostInteraction {
           return unsent('guard-item-unavailable');
       }
     }
+    const levelsBefore = policy?.continueLevelUp
+      ? this.session.evidence.levelChanges(0)
+      : undefined;
+    if (
+      policy?.continueLevelUp &&
+      (levelsBefore?.status !== 'known' || !this.session.continueWoodcuttingLevelUp)
+    )
+      return unsent('level-up-observation-unavailable');
+    const levelCursor = levelsBefore?.events.at(-1)?.seq ?? 0;
     const mark = this.session.evidence.mark();
     const journalBefore = this.session.sceneJournal();
     const eventsBefore = journalBefore.status === 'available' ? journalBefore.events.length : null;
@@ -400,6 +428,9 @@ export class HostInteraction {
       policy ? (evidence) => evidence.some((item) => item.kind === policy.until) : undefined,
       cannotReach,
       mainBefore,
+      policy?.continueLevelUp && policy.guard
+        ? { levelCursor, messageAfter: policy.guard.messageAfter }
+        : undefined,
     );
     this.state =
       result.status === 'completed' || result.reason === 'cannot-reach-reported'
@@ -568,6 +599,7 @@ export class HostInteraction {
     complete?: (evidence: readonly InteractionEvidence[]) => boolean,
     refused?: (evidence: readonly InteractionEvidence[]) => string | null,
     mainBefore?: MainInterfaceView,
+    levelUp?: Readonly<{ levelCursor: number; messageAfter: number }>,
   ): Promise<InteractionOutcome> {
     /** Collects the evidence log and target change observed since the request. */
     const build = (): InteractionEvidence[] | null => {
@@ -626,6 +658,7 @@ export class HostInteraction {
                 (item.before.item !== item.after.item || item.after.count > item.before.count),
             ));
     let last: readonly InteractionEvidence[] = [];
+    let levelCursor = levelUp?.levelCursor ?? 0;
     while (true) {
       if (this.humanInput)
         return {
@@ -641,6 +674,31 @@ export class HostInteraction {
       // Keep the sent request uncertain; a message does not prove the server action's outcome.
       if (evidence.some((item) => item.kind === 'message' && item.text === 'Oh dear you are dead!'))
         return { status: 'unknown', reason: 'death-observed', requestSent: true, evidence };
+      if (levelUp) {
+        const changes = this.session.evidence.levelChanges(levelCursor);
+        if (changes.status !== 'known' || changes.missed)
+          return { status: 'unknown', reason: 'level-evidence-lost', requestSent: true, evidence };
+        const increase = changes.events.find(
+          (change) => change.skill === 8 && change.after > change.before,
+        );
+        if (increase) {
+          const continuation = await this.session.continueWoodcuttingLevelUp?.(
+            signal,
+            levelUp.messageAfter,
+          );
+          if (continuation === 'unknown')
+            return {
+              status: 'unknown',
+              reason: 'level-up-continuation-unknown',
+              requestSent: true,
+              evidence,
+            };
+          if (continuation === 'continued') {
+            levelCursor = increase.seq;
+            continue;
+          }
+        }
+      }
       if (done(evidence))
         return { status: 'completed', reason: 'outcome-observed', requestSent: true, evidence };
       const refusal = refused?.(evidence) ?? null;

@@ -25,6 +25,7 @@ export function createEventScriptRunner({
   const defs = new Map(catalogue.map((def) => [def.name, def]));
   const equipped = new Map();
   let cursor = null;
+  let levelCursor = null;
   let timer = null;
   let running = null;
   let lastView = '';
@@ -184,6 +185,27 @@ export function createEventScriptRunner({
               seq: line.seq,
               key,
             });
+          }
+        }
+      }
+      const levels = player.levelChanges?.(levelCursor ?? 0);
+      if (levels?.status === 'known') {
+        const changes = levelCursor === null ? [] : levels.events;
+        if (levelCursor !== null && levels.missed) {
+          for (const entry of equipped.values()) {
+            if (entry.def.trigger.kind === 'skill-level-change') {
+              entry.suppressed++;
+              record('event-script-evidence-lost', entry.def, 'warning');
+            }
+          }
+        }
+        const last = levels.events.at(-1);
+        if (last) levelCursor = last.seq;
+        else levelCursor ??= 0;
+        for (const change of changes) {
+          for (const entry of equipped.values()) {
+            if (entry.def.trigger.kind === 'skill-level-change')
+              enqueue(entry, { ...change, key: String(change.skill) });
           }
         }
       }

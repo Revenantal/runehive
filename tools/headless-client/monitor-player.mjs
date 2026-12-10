@@ -51,6 +51,7 @@ export function monitorPlayer(player, notify) {
     position: (...args) => player.position(...args),
     inventory: () => player.inventory(),
     skills: () => player.skills(),
+    ...(player.levelChanges && { levelChanges: (after) => player.levelChanges(after) }),
     ...(player.runEnergy && { runEnergy: () => player.runEnergy() }),
     ...(player.runMode && { runMode: () => player.runMode() }),
     messages: (after) => player.messages(after),

@@ -14,8 +14,14 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** A fake player whose public chat can be appended to and whose say calls are recorded. */
 function fixture({ say } = {}) {
   const lines = [];
+  const levels = [];
   const said = [];
   const player = {
+    levelChanges: (after = 0) => ({
+      status: 'known',
+      missed: false,
+      events: levels.filter((event) => event.seq > after),
+    }),
     publicChat: (after = 0) => ({
       status: 'known',
       missed: false,
@@ -30,7 +36,16 @@ function fixture({ say } = {}) {
   };
   const say_ = (sender, text, local = false) =>
     lines.push({ seq: lines.length + 1, sender, local, text });
-  return { player, said, say_ };
+  const level_ = (skill, before, after) =>
+    levels.push({
+      seq: levels.length + 1,
+      skill,
+      name: 'woodcutting',
+      before,
+      after,
+      experience: 83,
+    });
+  return { player, said, say_, level_ };
 }
 
 async function setup(options = {}) {
@@ -92,6 +107,43 @@ test('the catalogue validates declared metadata and bounds it', async () => {
     undefined,
   ])
     assert.throws(() => validateEventScript('a', bad), { message: 'INVALID_PASSIVE' });
+});
+
+test('level changes queue while an action is active and do not replay old events', async (t) => {
+  const received = [];
+  const def = validateEventScript('level.mjs', {
+    label: 'Levels',
+    description: '',
+    priority: 'normal',
+    trigger: { kind: 'skill-level-change' },
+  });
+  const f = await setup({
+    catalogue: [def],
+    load: async () => ({ run: async (_player, _signal, event) => received.push(event) }),
+  });
+  t.after(() => f.runner.stop());
+  f.level_(8, 1, 2);
+  await f.runner.equip('level.mjs');
+  f.runner.tick();
+  let release;
+  const active = f.gate.runExclusive(
+    { signal: f.controller.signal },
+    () =>
+      new Promise((resolve) => {
+        release = resolve;
+      }),
+  );
+  await sleep(10);
+  f.level_(8, 2, 3);
+  f.runner.tick();
+  await sleep(20);
+  assert.deepEqual(received, []);
+  release();
+  await active;
+  f.runner.tick();
+  await sleep(20);
+  assert.equal(received.length, 1);
+  assert.deepEqual([received[0].skill, received[0].before, received[0].after], [8, 2, 3]);
 });
 
 test('naming the character fires the reply, ignoring old and own lines', async (t) => {

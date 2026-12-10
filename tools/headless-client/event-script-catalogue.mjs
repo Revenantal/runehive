@@ -8,14 +8,19 @@ export const eventScriptNames = Object.freeze([
 export const eventScriptSlots = 8;
 
 /** Trigger kinds the host can evaluate. A script declares one as data and never evaluates it. */
-export const triggerKinds = Object.freeze(['public-chat-message', 'inventory']);
+export const triggerKinds = Object.freeze([
+  'public-chat-message',
+  'inventory',
+  'skill-level-change',
+]);
 
 /** Which item names an `inventory` trigger may declare. */
 const itemNamePattern = /^[A-Za-z0-9][A-Za-z0-9 '-]{0,39}$/;
 
 /** Validates a declared trigger and returns a frozen copy, or null if it is not allowed. */
 function checkTrigger(trigger) {
-  if (trigger?.kind === 'public-chat-message') return Object.freeze({ kind: trigger.kind });
+  if (trigger?.kind === 'public-chat-message' || trigger?.kind === 'skill-level-change')
+    return Object.freeze({ kind: trigger.kind });
   if (trigger?.kind === 'inventory' && itemNamePattern.test(trigger.item ?? ''))
     return Object.freeze({ kind: trigger.kind, item: trigger.item });
   return null;
@@ -33,9 +38,9 @@ export function triggerKey(trigger) {
 
 /** A short human description of a trigger, for the monitor. */
 export function describeTrigger(trigger) {
-  return trigger.kind === 'inventory'
-    ? `${trigger.item} changes in the backpack`
-    : 'another player sends a public message';
+  if (trigger.kind === 'inventory') return `${trigger.item} changes in the backpack`;
+  if (trigger.kind === 'skill-level-change') return 'an observed base skill level changes';
+  return 'another player sends a public message';
 }
 const priorities = new Set(['normal', 'emergency']);
 

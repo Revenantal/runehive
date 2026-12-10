@@ -483,6 +483,29 @@ test('a sent interaction with an aborted observation survives worker replacement
   assert.throws(() => manager().start(request()), { message: 'RECOVERY_REQUIRED' });
 });
 
+test('uncertain composite continuation preserves its durable location marker', (t) => {
+  const { store, workers, manager, advance } = setup(t);
+  const run = manager().start(request()).run;
+  const worker = workers[0];
+  worker.emit('message', { type: 'connected' });
+  store.beginInteraction('test', run, walkId, 'location-level-up');
+  assert.equal(
+    store.finishInteraction('test', run, walkId, {
+      status: 'unknown',
+      reason: 'level-up-continuation-unknown',
+      requestSent: true,
+    }),
+    false,
+  );
+  worker.emit('message', { type: 'logout', status: 'closed' });
+  worker.emit('exit', 0);
+  advance();
+  assert.deepEqual(store.read('test').pending, [
+    { id: walkId, kind: 'interact', category: 'location-level-up' },
+  ]);
+  assert.throws(() => manager().start(request()), { message: 'RECOVERY_REQUIRED' });
+});
+
 test('interaction refusals proven unsent settle and invalid categories are rejected', (t) => {
   const { store, workers, manager } = setup(t);
   manager().start(request());

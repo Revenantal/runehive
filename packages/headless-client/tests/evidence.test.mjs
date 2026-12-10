@@ -47,6 +47,33 @@ test('records messages and only reports experience changes it saw the start of',
   assert.deepEqual(evidence.since(evidence.mark()), []);
 });
 
+test('records base-level changes only between observed skill reports', () => {
+  const evidence = new GameEvidence();
+  assert.equal(evidence.levelChanges().status, 'unknown');
+  evidence.apply(stat(8, 0, 1));
+  evidence.apply(stat(9, 1000, 5));
+  assert.deepEqual(evidence.levelChanges().events, []);
+  evidence.apply(stat(8, 83, 2));
+  evidence.apply(stat(8, 100, 2));
+  assert.deepEqual(evidence.levelChanges().events, [
+    { seq: 1, skill: 8, name: 'woodcutting', before: 1, after: 2, experience: 83 },
+  ]);
+  assert.deepEqual(evidence.levelChanges(1).events, []);
+  evidence.apply(stat(8, 0, 1));
+  assert.equal(evidence.levelChanges(1).events[0].after, 1);
+  evidence.invalidate();
+  assert.equal(evidence.levelChanges().status, 'stale');
+});
+
+test('level-change history reports dropped events', () => {
+  const evidence = new GameEvidence();
+  evidence.apply(stat(8, 0, 1));
+  for (let i = 0; i < 101; i++) evidence.apply(stat(8, i % 2 === 0 ? 83 : 0, 1));
+  assert.equal(evidence.levelChanges(0).missed, true);
+  assert.equal(evidence.levelChanges(1).missed, false);
+  assert.equal(evidence.levelChanges(0).events.length, 100);
+});
+
 test('reports backpack changes only against observed contents', () => {
   const evidence = new GameEvidence();
   evidence.apply(full(3214, [[10, 1]]));

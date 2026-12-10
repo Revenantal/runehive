@@ -46,6 +46,7 @@ test('separates read-only player capabilities from host lifecycle and credential
     'position',
     'inventory',
     'skills',
+    'levelChanges',
     'runEnergy',
     'runMode',
     'npcs',

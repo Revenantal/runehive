@@ -50,6 +50,7 @@ export const interactionCategories = Object.freeze([
   'dialogue',
   'inventory',
   'location',
+  'location-level-up',
   'ground-item',
   'interface',
 ]);

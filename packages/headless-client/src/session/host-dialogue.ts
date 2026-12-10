@@ -104,6 +104,8 @@ export type DialogueSession = Readonly<{
   messages?(after: number): MessagesView;
   inventoryOptions?(item: number): readonly number[] | null;
   hasUnresolvedMovement(): boolean;
+  /** Movement-only gate for the owning composite interaction, never a general bypass. */
+  hasUnresolvedWalking?(): boolean;
   send(build: (cipher: OpcodeCipher) => Uint8Array, signal: AbortSignal): Promise<void>;
 }>;
 const pollMs = 100;
@@ -233,6 +235,45 @@ export class HostDialogue {
       () => this.tracker.markContinued(),
       expected?.messageAfter,
     );
+  }
+
+  /** Continues only the observed pinned woodcutting level-up page inside its owning interaction. */
+  async continueWoodcuttingLevelUp(
+    signal: AbortSignal,
+    messageAfter: number,
+  ): Promise<'none' | 'continued' | 'unknown'> {
+    const view = this.tracker.dialogue();
+    if (view.status !== 'known') return 'unknown';
+    const page = view.page;
+    if (
+      !page ||
+      page.interfaceId !== 4272 ||
+      page.speaker.kind !== 'none' ||
+      page.choices !== null ||
+      !page.canContinue
+    )
+      return 'none';
+    const component = this.tracker.continueComponent();
+    if (
+      component === null ||
+      signal.aborted ||
+      this.busy ||
+      this.mainUnresolved ||
+      !this.session.hasUnresolvedWalking ||
+      this.session.hasUnresolvedWalking() ||
+      this.messageGuard(messageAfter)
+    )
+      return 'unknown';
+    // Mark before the send: a thrown send still may have reached the server and must never replay.
+    this.tracker.markContinued();
+    const result = await this.run(
+      (cipher) => encodeContinue(cipher, component),
+      signal,
+      () => this.changedFrom(page.page),
+      () => undefined,
+      messageAfter,
+    );
+    return result.status === 'completed' ? 'continued' : 'unknown';
   }
 
   /** Presses option `number` (from 1) once on the open page and waits for the page to change. */
