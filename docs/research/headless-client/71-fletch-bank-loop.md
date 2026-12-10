@@ -27,3 +27,13 @@ An opt-in host-owned composite is now implemented (`continueLevelUp: 'woodcuttin
 ## Limits
 
 The successful 1,000-shaft deposit used granted shafts. Fletching and banking were observed in separate portions of the development test, not as a complete unattended 1,000-shaft gathering, banking and repeat cycle. In particular, successful return to a booth after a full naturally gathered batch remains unverified. A lack of scene candidates or an interaction with no completion evidence can wait indefinitely; silence does not prove that chopping is idle. Script cancellation is not a safe action-boundary protocol, as the interrupted request demonstrates. Generated scripts remain disabled.
+
+## Live run, 2026-12-10 (debug-assisted, not clean evidence)
+
+Tools were debug-granted. Adrian reached trees east of the Lumbridge castle via the owner's marks and ran the real loop with no further help. Observed:
+
+- Three full chop, fletch and choose-shafts batches, taking the stack from 30 to 45 shafts, with no replayed request.
+- A genuine Woodcutting level-up to 10 (XP 1150 to 1175 on a log). The level-up page (interface 4272, `canContinue: true`) opened about one tick after the tree request had already completed and while the next knife-on-logs request was in flight. The composite tree continuation therefore **was not exercised**; this ordering is the loop's ordinary level-up continuation, and it did not press the page.
+- The knife-on-logs request reported `interface-changed`, then the fletching menu (interface 8880) appeared with `choices: incomplete`. The script waited ten seconds, never saw a populated choice, and halted fail-closed ("Fletching choice was not observed."). A restart then sent a second knife-on-logs request that got no observed response (`no-response-observed`), leaving an `inventory` marker pending.
+
+Open issues: the choice text did not populate after the level-up page, and the level-up page itself was left unpressed while the menu opened. Whether the server's menu waits on the level-up dialogue, or the client tracker lost the texts, is unknown. The case the composite targets, a level-up while the tree request is still pending, has not yet been observed live.
