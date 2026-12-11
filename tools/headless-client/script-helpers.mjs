@@ -55,6 +55,7 @@ export function withScriptHelpers(player, signal) {
   const checkInterruption = async () => {
     if (typeof player.dialogue !== 'function') return;
     for (let settle = 0; ;) {
+      if (signal.aborted) stop('Cancelled; no unobserved outcome was assumed.');
       const view = player.dialogue();
       const guard = levelUpGuard();
       // A level-up page opens about a tick after its level change, and unlock pages follow it.

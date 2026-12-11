@@ -434,3 +434,25 @@ test('wait.for refuses an unbounded or invalid number of tries', async () => {
   for (const tries of [Infinity, 0, -1, 1.5, '3'])
     assert.match((await h.run(() => h.wait.for(() => false, { tries }))).message, /whole number/);
 });
+
+test('cancellation during a level-up settle does not continue a later page', async () => {
+  const controller = new AbortController();
+  let reads = 0;
+  let presses = 0;
+  const player = fixture({
+    levelChanges: (after) => ({
+      status: 'known',
+      events: ++reads > 1 && after === 0 ? [{ seq: 1 }] : [],
+    }),
+    dialogue: () => ({ status: 'known', page: controller.signal.aborted ? box(4272, 1) : null }),
+    continueDialogue: async () => {
+      presses++;
+      return { status: 'completed' };
+    },
+  });
+  const h = withScriptHelpers(player, controller.signal).helpers;
+  const pending = h.run(() => h.wait.settle());
+  controller.abort();
+  assert.match((await pending).message, /Cancelled/);
+  assert.equal(presses, 0);
+});
