@@ -254,3 +254,183 @@ test('running.enableAt skips unknown state and unsent refusals, but halts on an 
   for (const bad of [0, 101, 1.5, '50'])
     assert.equal((await sent.run(() => sent.running.enableAt(bad))).status, 'warning');
 });
+
+/** A scripted dialogue source: each continue advances to the next page, then closes. */
+function levelUpPlayer(pages, extra = {}) {
+  const calls = [];
+  let index = 0;
+  const player = fixture({
+    dialogue: () => ({ status: 'known', page: pages[index] ?? null }),
+    continueDialogue: async (_signal, expected) => {
+      calls.push(expected);
+      index++;
+      return { status: 'completed' };
+    },
+    ...extra,
+  });
+  return { player, calls };
+}
+const box = (interfaceId, page) => ({
+  page,
+  interfaceId,
+  speaker: { kind: 'none' },
+  choices: null,
+  canContinue: true,
+});
+
+test('any skill level-up page and its unlock page are continued by the shared helper', async () => {
+  const { player, calls } = levelUpPlayer([box(4416, 1), box(306, 2)]);
+  const h = withScriptHelpers(player, new AbortController().signal).helpers;
+  await h.wait.settle();
+  assert.deepEqual(
+    calls.map((call) => [call.interfaceId, call.messageAfter]),
+    [
+      [4416, 0],
+      [306, 0],
+    ],
+  );
+});
+
+test('an unlock-style box with no level-up before it is left for review', async () => {
+  const { player, calls } = levelUpPlayer([box(306, 1)]);
+  const h = withScriptHelpers(player, new AbortController().signal).helpers;
+  assert.match((await h.run(() => h.wait.settle())).message, /interruption needs review/);
+  assert.deepEqual(calls, []);
+});
+
+test('a page that opens a moment after its level change is waited for and continued', async () => {
+  let reads = 0;
+  let changedAt = 0;
+  let pressed = false;
+  const calls = [];
+  const player = fixture({
+    levelChanges: (after = 0) => {
+      if (reads++ > 0 && changedAt === 0) changedAt = Date.now();
+      return {
+        status: 'known',
+        missed: false,
+        events:
+          reads > 1 && after < 1
+            ? [{ seq: 1, skill: 8, name: 'woodcutting', before: 9, after: 10, experience: 1 }]
+            : [],
+      };
+    },
+    dialogue: () => ({
+      status: 'known',
+      page: changedAt !== 0 && Date.now() >= changedAt + 400 && !pressed ? box(4272, 3) : null,
+    }),
+    continueDialogue: async (_signal, expected) => {
+      calls.push(expected.interfaceId);
+      pressed = true;
+      return { status: 'completed' };
+    },
+  });
+  const h = withScriptHelpers(player, new AbortController().signal).helpers;
+  await h.wait.settle();
+  assert.deepEqual(calls, [4272]);
+});
+
+test('a newly observed death stops the helper before it presses anything', async () => {
+  const { player, calls } = levelUpPlayer([box(4272, 1)]);
+  let died = false;
+  player.messages = (after = 0) => ({
+    status: 'known',
+    missed: false,
+    messages: died && after < 1 ? [{ seq: 1, text: 'Oh dear you are dead!' }] : [],
+  });
+  const h = withScriptHelpers(player, new AbortController().signal).helpers;
+  died = true;
+  assert.match((await h.run(() => h.wait.settle())).message, /Death observed/);
+  assert.deepEqual(calls, []);
+});
+
+test('without message evidence a level-up page is never continued', async () => {
+  const { player, calls } = levelUpPlayer([box(4272, 1)]);
+  delete player.messages;
+  const h = withScriptHelpers(player, new AbortController().signal).helpers;
+  assert.match((await h.run(() => h.wait.settle())).message, /interruption needs review/);
+  assert.deepEqual(calls, []);
+});
+
+test('wait.for is bounded, reports the result, and never waits forever', async () => {
+  const h = withScriptHelpers(fixture(), new AbortController().signal).helpers;
+  let polls = 0;
+  assert.equal(await h.wait.for(() => ++polls >= 3, { tries: 5 }), true);
+  assert.equal(await h.wait.for(() => false, { tries: 2 }), false);
+});
+
+test('the message cursor keeps pace with a bounded history, so a late level-up still works', async () => {
+  let latest = 0;
+  const retained = 100;
+  const calls = [];
+  let open = false;
+  const player = fixture({
+    messages: (after = 0) => {
+      const first = Math.max(1, latest - retained + 1);
+      return {
+        status: 'known',
+        missed: latest > 0 && after + 1 < first,
+        messages: Array.from({ length: latest }, (_, i) => ({ seq: i + 1, text: 'You swing' }))
+          .filter((message) => message.seq > after)
+          .slice(-retained),
+      };
+    },
+    dialogue: () => ({ status: 'known', page: open ? box(4272, 1) : null }),
+    continueDialogue: async (_signal, expected) => {
+      calls.push(expected.messageAfter);
+      open = false;
+      return { status: 'completed' };
+    },
+  });
+  const h = withScriptHelpers(player, new AbortController().signal).helpers;
+  // Three hundred messages arrive in small steps, each followed by an ordinary helper call.
+  for (let step = 0; step < 60; step++) {
+    latest += 5;
+    await h.wait.settle();
+  }
+  open = true;
+  latest += 2;
+  await h.wait.settle();
+  assert.deepEqual(calls, [302], 'it pressed with a fresh cursor and did not report lost evidence');
+});
+
+test('a death seen while no page is open still stops the helper', async () => {
+  let died = false;
+  const player = fixture({
+    messages: (after = 0) => ({
+      status: 'known',
+      missed: false,
+      messages: died && after < 1 ? [{ seq: 1, text: 'Oh dear you are dead!' }] : [],
+    }),
+  });
+  const h = withScriptHelpers(player, new AbortController().signal).helpers;
+  await h.wait.settle();
+  died = true;
+  assert.match((await h.run(() => h.wait.settle())).message, /Death observed/);
+});
+
+test('a chain of unlock pages is capped and then left for review', async () => {
+  const pages = [box(4272, 1), ...Array.from({ length: 8 }, (_, i) => box(306, i + 2))];
+  const { player, calls } = levelUpPlayer(pages);
+  const h = withScriptHelpers(player, new AbortController().signal).helpers;
+  assert.match((await h.run(() => h.wait.settle())).message, /Too many consecutive/);
+  assert.equal(calls.length, 6);
+});
+
+test('a level-up id with a speaker or choices is never continued', async () => {
+  for (const page of [
+    { ...box(4272, 1), speaker: { kind: 'npc' } },
+    { ...box(4272, 1), choices: [{ number: 1, text: 'Yes' }] },
+  ]) {
+    const { player, calls } = levelUpPlayer([page]);
+    const h = withScriptHelpers(player, new AbortController().signal).helpers;
+    assert.match((await h.run(() => h.wait.settle())).message, /interruption needs review/);
+    assert.deepEqual(calls, []);
+  }
+});
+
+test('wait.for refuses an unbounded or invalid number of tries', async () => {
+  const h = withScriptHelpers(fixture(), new AbortController().signal).helpers;
+  for (const tries of [Infinity, 0, -1, 1.5, '3'])
+    assert.match((await h.run(() => h.wait.for(() => false, { tries }))).message, /whole number/);
+});

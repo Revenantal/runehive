@@ -3,17 +3,7 @@ const shaftsChoice = /^(?:\\n|\s)*15 Arrow Shafts(?:\\n|\s)*$/i;
 
 /** Gathers and fletches shafts, deposits only those shafts, and repeats until stopped. */
 export async function run(player, signal, target = defaultTarget) {
-  const { inventory, world, halt, check, run: safely } = player.helpers;
-  // These two interface identities are from the pinned revision's skill level-up interfaces.
-  const levelUpInterfaces = new Set([4272, 6231]);
-  // The object and message boxes the pinned server uses for level-up unlock pages. They are only
-  // continued directly after a level-up page we continued, so an unrelated box stays untouched.
-  const unlockInterfaces = new Set([306, 356, 359, 363, 368, 374]);
-  const maxChain = 6;
-  // Woodcutting and Fletching, the skills this script trains.
-  const trained = new Set([8, 9]);
-  let chain = 0;
-  let levelSeq = player.levelChanges?.(0).events.at(-1)?.seq ?? 0;
+  const { inventory, world, wait, halt, check, run: safely } = player.helpers;
   /** Finds matching ordinary items and refuses missing certificate evidence. */
   function unnoted(name) {
     const matches = inventory
@@ -27,60 +17,6 @@ export async function run(player, signal, target = defaultTarget) {
   function count(name) {
     return unnoted(name).reduce((sum, item) => sum + item.count, 0);
   }
-  /** Continues an identified level-up page with host-side identity revalidation. */
-  async function continueLevelUp(checkGuard) {
-    for (let settle = 0; ;) {
-      checkGuard();
-      const view = player.dialogue();
-      const page = view.status === 'known' ? view.page : null;
-      // A newly observed level change permits its unlock pages, whoever pressed the first page.
-      const levels = player.levelChanges?.(levelSeq);
-      if (levels?.status === 'known' && levels.events.length > 0) {
-        levelSeq = levels.events.at(-1).seq;
-        // Only the skills this script trains; its page opens about a tick after the change.
-        if (levels.events.some((change) => trained.has(change.skill))) {
-          chain = Math.max(chain, 1);
-          settle = Math.max(settle, 1);
-        }
-      }
-      if (!page) {
-        // Right after a continued page the next one may take a moment; closed means done.
-        if (chain > 0 && settle > 0 && settle++ < 6) {
-          await new Promise((resolve) => setTimeout(resolve, 250));
-          continue;
-        }
-        chain = 0;
-        return;
-      }
-      if (!page.canContinue) {
-        if (chain > 0 && settle > 0 && settle++ < 6) {
-          await new Promise((resolve) => setTimeout(resolve, 250));
-          continue;
-        }
-        return;
-      }
-      const recognized =
-        levelUpInterfaces.has(page.interfaceId) ||
-        (chain > 0 && unlockInterfaces.has(page.interfaceId));
-      if (!recognized || page.speaker.kind !== 'none' || page.choices !== null)
-        halt('Possible interruption needs review; no dialogue was dismissed.');
-      if (chain >= maxChain) halt('Too many consecutive level-up pages; stopping for review.');
-      chain++;
-      check(
-        await player.continueDialogue(signal, {
-          page: page.page,
-          interfaceId: page.interfaceId,
-          speaker: 'none',
-          choices: null,
-          ...checkGuard(),
-        }),
-        'Level-up continuation',
-      );
-      checkGuard();
-      settle = 1;
-    }
-  }
-
   return safely(async () => {
     if (!Number.isSafeInteger(target) || target < 1) halt('Invalid arrow shaft target.');
     const baseline = player.messages(0);
@@ -119,7 +55,8 @@ export async function run(player, signal, target = defaultTarget) {
     }
     while (!signal.aborted) {
       checkDeath();
-      await continueLevelUp(checkDeath);
+      // Routine level-up pages are handled by the helper layer, never by this script.
+      await wait.settle();
       checkDeath();
       const shafts = count('Arrow shaft');
       if (shafts >= target) {
@@ -178,37 +115,26 @@ export async function run(player, signal, target = defaultTarget) {
         );
         // The target has changed, so this is no longer a healthy ongoing chop. Give delayed
         // inventory packets time to arrive, then report uncertainty rather than replaying.
-        for (let attempt = 0; attempt < 20 && !unnoted('Logs')[0]; attempt++) {
-          checkDeath();
-          await continueLevelUp(checkDeath);
-          checkDeath();
-          if (signal.aborted) halt('Cancelled; no unobserved outcome was assumed.');
-          await new Promise((resolve) => setTimeout(resolve, 250));
-        }
-        if (!unnoted('Logs')[0]) halt('Tree changed but no log was observed.');
+        const gotLogs = await wait.for(() => Boolean(unnoted('Logs')[0]), {
+          tries: 20,
+          onWait: checkDeath,
+        });
+        if (!gotLogs) halt('Tree changed but no log was observed.');
         continue;
       }
 
       const logsBefore = count('Logs');
       await inventory.useOn(knife, logs, 'Knife-on-logs', checkDeath());
       // The first interface update can precede the populated choice page.
-      let choiceSeen = false;
-      for (let attempt = 0; attempt < 40; attempt++) {
-        checkDeath();
-        await continueLevelUp(checkDeath);
-        checkDeath();
+      const choiceVisible = () => {
         const view = player.dialogue();
-        if (
+        return (
           view.status === 'known' &&
           Array.isArray(view.page?.choices) &&
           view.page.choices.some((choice) => shaftsChoice.test(choice.text))
-        ) {
-          choiceSeen = true;
-          break;
-        }
-        if (signal.aborted) halt('Cancelled; no unobserved outcome was assumed.');
-        await new Promise((resolve) => setTimeout(resolve, 250));
-      }
+        );
+      };
+      const choiceSeen = await wait.for(choiceVisible, { tries: 40, onWait: checkDeath });
       if (!choiceSeen) {
         const seen = player.dialogue();
         const page = seen.status === 'known' ? seen.page : null;
@@ -235,13 +161,10 @@ export async function run(player, signal, target = defaultTarget) {
         }),
         'Fletching choice',
       );
-      while (!signal.aborted) {
-        checkDeath();
-        await continueLevelUp(checkDeath);
-        checkDeath();
-        if (count('Arrow shaft') > shafts && count('Logs') < logsBefore) break;
-        await new Promise((resolve) => setTimeout(resolve, 250));
-      }
+      await wait.until(
+        () => count('Arrow shaft') > shafts && count('Logs') < logsBefore,
+        checkDeath,
+      );
     }
     return { status: 'warning', message: 'Cancelled; no unobserved outcome was assumed.' };
   });

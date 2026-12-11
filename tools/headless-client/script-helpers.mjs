@@ -1,6 +1,15 @@
 /** A deliberate script stop that preserves the observed reason rather than retrying an action. */
 export class ScriptHalt extends Error {}
 
+// Client interface data for the pinned revision: one level-up page per skill, and the plain object
+// and message boxes the server opens for an unlock after it. Revision-specific; verify on upgrade.
+const levelUpInterfaces = new Set([
+  4261, 4267, 4272, 4277, 4282, 4416, 4443, 6206, 6211, 6216, 6221, 6226, 6231, 6237, 6242, 6247,
+  6253, 6258, 6263,
+]);
+const unlockInterfaces = new Set([306, 356, 359, 363, 368, 374]);
+const maxLevelUpChain = 6;
+
 /** Adds optional, ordinary-player convenience helpers without replacing the underlying primitives. */
 export function withScriptHelpers(player, signal) {
   const stop = (message) => {
@@ -18,11 +27,80 @@ export function withScriptHelpers(player, signal) {
     pattern.lastIndex = 0;
     return pattern.test(text);
   };
-  const checkInterruption = () => {
+  // Level-ups are routine, so the shared interruption check handles them and scripts never do.
+  let chain = 0;
+  let levelSeq = 0;
+  let messageCursor = null;
+  try {
+    levelSeq = player.levelChanges?.(0).events.at(-1)?.seq ?? 0;
+    if (typeof player.messages === 'function')
+      messageCursor = player.messages(0).messages.at(-1)?.seq ?? 0;
+  } catch {
+    // Without baseline evidence a level-up page is left for review, never continued.
+  }
+  /**
+   * Scans messages seen since the last call, advancing the cursor every time so the bounded
+   * history is never outrun. Stops on a newly observed death or lost history; returns the cursor.
+   */
+  const levelUpGuard = () => {
+    if (messageCursor === null) return null;
+    const view = player.messages(messageCursor);
+    if (view.status !== 'known' || view.missed) stop('Game message evidence lost.');
+    for (const message of view.messages) {
+      messageCursor = message.seq;
+      if (message.text === 'Oh dear you are dead!') stop('Death observed; stopping for review.');
+    }
+    return { messageAfter: messageCursor };
+  };
+  const checkInterruption = async () => {
     if (typeof player.dialogue !== 'function') return;
-    const view = player.dialogue();
-    if (view.status === 'known' && view.page?.canContinue)
-      stop('Possible interruption needs review; no dialogue was dismissed.');
+    for (let settle = 0; ;) {
+      const view = player.dialogue();
+      const guard = levelUpGuard();
+      // A level-up page opens about a tick after its level change, and unlock pages follow it.
+      const levels = player.levelChanges?.(levelSeq);
+      if (levels?.status === 'known' && levels.events.length > 0) {
+        levelSeq = levels.events.at(-1).seq;
+        chain = Math.max(chain, 1);
+        settle = Math.max(settle, 1);
+      }
+      const page = view.status === 'known' ? view.page : null;
+      if (!page?.canContinue) {
+        if (chain > 0 && settle > 0 && settle++ < 6) {
+          await pause();
+          continue;
+        }
+        // An unlock page after the settle window is no longer tied to its level-up.
+        chain = 0;
+        return;
+      }
+      const recognized =
+        levelUpInterfaces.has(page.interfaceId) ||
+        (chain > 0 && unlockInterfaces.has(page.interfaceId));
+      if (
+        !recognized ||
+        !guard ||
+        page.speaker?.kind !== 'none' ||
+        page.choices !== null ||
+        typeof player.continueDialogue !== 'function'
+      )
+        stop('Possible interruption needs review; no dialogue was dismissed.');
+      if (chain >= maxLevelUpChain)
+        stop('Too many consecutive level-up pages; stopping for review.');
+      chain++;
+      check(
+        await player.continueDialogue(signal, {
+          page: page.page,
+          interfaceId: page.interfaceId,
+          speaker: 'none',
+          choices: null,
+          ...guard,
+        }),
+        'Level-up continuation',
+      );
+      levelUpGuard();
+      settle = 1;
+    }
   };
   const pause = () =>
     new Promise((resolve) => {
@@ -63,7 +141,7 @@ export function withScriptHelpers(player, signal) {
       return inventory.items().length >= 28;
     },
     async useOn(source, target, label = 'Item-on-item', guard) {
-      checkInterruption();
+      await checkInterruption();
       if (typeof player.useInventoryOnInventory !== 'function')
         stop('Item-on-item action is unavailable in this script host.');
       return check(
@@ -79,11 +157,11 @@ export function withScriptHelpers(player, signal) {
   };
   const dialogue = {
     async select(name, options) {
-      checkInterruption();
+      await checkInterruption();
       let view = player.dialogue();
       while (!signal.aborted && view.status === 'known' && view.page?.choices === 'incomplete') {
         await pause();
-        checkInterruption();
+        await checkInterruption();
         view = player.dialogue();
       }
       if (signal.aborted) stop('Cancelled; no unobserved outcome was assumed.');
@@ -104,9 +182,29 @@ export function withScriptHelpers(player, signal) {
     },
   };
   const wait = {
+    /** Handles any routine level-up page, then halts on any other continuable dialogue. */
+    async settle() {
+      await checkInterruption();
+    },
+    /**
+     * Polls up to `tries` times, handling any level-up between polls, and returns whether the
+     * condition became true. It never waits forever and never replays an action.
+     */
+    async for(predicate, { tries = 20, onWait = () => {} } = {}) {
+      if (!Number.isSafeInteger(tries) || tries < 1)
+        stop('wait.for needs a whole number of tries.');
+      for (let attempt = 0; attempt < tries && !signal.aborted; attempt++) {
+        await checkInterruption();
+        onWait();
+        if (predicate()) return true;
+        await pause();
+      }
+      if (signal.aborted) stop('Cancelled; no unobserved outcome was assumed.');
+      return false;
+    },
     async until(predicate, onWait = async () => {}) {
       while (!signal.aborted) {
-        checkInterruption();
+        await checkInterruption();
         if (predicate()) return;
         await onWait();
         await pause();
@@ -120,7 +218,7 @@ export function withScriptHelpers(player, signal) {
       let previous = null;
       let staleRetries = 0;
       while (!signal.aborted) {
-        checkInterruption();
+        await checkInterruption();
         preflight?.();
         const view = player.nearbyLocations();
         const position = player.position();
@@ -190,7 +288,7 @@ export function withScriptHelpers(player, signal) {
         stop('Run threshold must be a whole percentage from 1 to 100.');
       if (typeof player.setRunMode !== 'function')
         stop('Run control is unavailable in this script host.');
-      checkInterruption();
+      await checkInterruption();
       const mode = player.runMode();
       const energy = player.runEnergy();
       if (mode.status !== 'known' || energy.status !== 'known')
