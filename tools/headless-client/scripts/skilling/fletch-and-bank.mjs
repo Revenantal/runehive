@@ -10,6 +10,8 @@ export async function run(player, signal, target = defaultTarget) {
   // continued directly after a level-up page we continued, so an unrelated box stays untouched.
   const unlockInterfaces = new Set([306, 356, 359, 363, 368, 374]);
   const maxChain = 6;
+  // Woodcutting and Fletching, the skills this script trains.
+  const trained = new Set([8, 9]);
   let chain = 0;
   let levelSeq = player.levelChanges?.(0).events.at(-1)?.seq ?? 0;
   /** Finds matching ordinary items and refuses missing certificate evidence. */
@@ -35,7 +37,11 @@ export async function run(player, signal, target = defaultTarget) {
       const levels = player.levelChanges?.(levelSeq);
       if (levels?.status === 'known' && levels.events.length > 0) {
         levelSeq = levels.events.at(-1).seq;
-        chain = Math.max(chain, 1);
+        // Only the skills this script trains; its page opens about a tick after the change.
+        if (levels.events.some((change) => trained.has(change.skill))) {
+          chain = Math.max(chain, 1);
+          settle = Math.max(settle, 1);
+        }
       }
       if (!page) {
         // Right after a continued page the next one may take a moment; closed means done.

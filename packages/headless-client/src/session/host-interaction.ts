@@ -63,6 +63,8 @@ export type InteractionSession = Readonly<{
   /** Private host-only continuation while this exact interaction owns the action gate. */
   /** Whether a continued level-up page may still be followed by unlock pages. */
   levelUpChainOpen?(): boolean;
+  /** Forgets any chain left open by an earlier interaction. */
+  resetLevelUpChain?(): void;
   continueWoodcuttingLevelUp?(
     signal: AbortSignal,
     messageAfter: number,
@@ -402,6 +404,8 @@ export class HostInteraction {
     )
       return unsent('level-up-observation-unavailable');
     const levelCursor = levelsBefore?.events.at(-1)?.seq ?? 0;
+    // A chain left open by an earlier interaction must not authorize pages in this one.
+    if (policy?.continueLevelUp) this.session.resetLevelUpChain?.();
     const mark = this.session.evidence.mark();
     const journalBefore = this.session.sceneJournal();
     const eventsBefore = journalBefore.status === 'available' ? journalBefore.events.length : null;
@@ -661,6 +665,9 @@ export class HostInteraction {
             ));
     let last: readonly InteractionEvidence[] = [];
     let levelCursor = levelUp?.levelCursor ?? 0;
+    // A fresh level change is followed by its page about a tick later; completion waits briefly.
+    let unsettled = false;
+    let waitPolls = 0;
     while (true) {
       if (this.humanInput)
         return {
@@ -683,7 +690,8 @@ export class HostInteraction {
         const increase = changes.events.find(
           (change) => change.skill === 8 && change.after > change.before,
         );
-        if (increase || this.session.levelUpChainOpen?.()) {
+        const chainOpen = this.session.levelUpChainOpen?.() ?? false;
+        if (increase || chainOpen) {
           const continuation = await this.session.continueWoodcuttingLevelUp?.(
             signal,
             levelUp.messageAfter,
@@ -697,12 +705,32 @@ export class HostInteraction {
             };
           if (continuation === 'continued') {
             if (increase) levelCursor = increase.seq;
+            unsettled = false;
+            waitPolls = 0;
             continue;
+          }
+          if (chainOpen) {
+            // A chain page that cannot be continued must not hold the interaction forever.
+            if (++waitPolls > 40)
+              return {
+                status: 'unknown',
+                reason: 'level-up-chain-unsettled',
+                requestSent: true,
+                evidence,
+              };
+          } else if (increase) {
+            unsettled = true;
+            // No page opened in about three seconds: stop holding; a late page is the script's.
+            if (++waitPolls > 12) {
+              levelCursor = increase.seq;
+              unsettled = false;
+              waitPolls = 0;
+            }
           }
         }
       }
-      // A still-open level-up chain is finished first, so no unlock page is left behind.
-      if (done(evidence) && !(levelUp && this.session.levelUpChainOpen?.()))
+      // An open level-up chain, or a fresh level change still awaiting its page, finishes first.
+      if (done(evidence) && !(levelUp && (this.session.levelUpChainOpen?.() || unsettled)))
         return { status: 'completed', reason: 'outcome-observed', requestSent: true, evidence };
       const refusal = refused?.(evidence) ?? null;
       if (refusal) return { status: 'unknown', reason: refusal, requestSent: true, evidence };

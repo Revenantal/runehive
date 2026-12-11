@@ -132,6 +132,37 @@ test('a script that returns or throws is reported and clears the display', async
   assert.equal(runner.running(), null);
 });
 
+test('a failure names only the known recovery gate and never echoes error text', async () => {
+  const notes = [];
+  // Three checks happen while starting; the fourth is inside the script's own task.
+  const plan = [true, true, true, false, true, true, true, true];
+  let checks = 0;
+  const runner = createScriptRunner({
+    player: {},
+    load: async (name) => ({
+      source: '// x\n',
+      run: async () => {
+        if (name === 'boom.mjs') throw new Error('secret text');
+      },
+    }),
+    notify: (m, v) => notes.push([m, v]),
+    signal: new AbortController().signal,
+    canStart: () => plan[checks++],
+  });
+  await (
+    await runner.start('gated.mjs')
+  ).done;
+  await (
+    await runner.start('boom.mjs')
+  ).done;
+  const failures = notes
+    .filter(([m, e]) => m === 'event' && e.name === 'script-failed')
+    .map(([, e]) => e.details);
+  assert.equal(failures[0].reason, 'action-recovery-required');
+  assert.equal(failures[1].reason, undefined);
+  assert.equal(JSON.stringify(failures).includes('secret'), false);
+});
+
 test('a script completion explanation is shown in its monitor event', async () => {
   const notes = [];
   const runner = createScriptRunner({

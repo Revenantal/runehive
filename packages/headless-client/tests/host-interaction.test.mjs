@@ -136,6 +136,59 @@ test('composite level-up continuation retains the original tree observation', as
   assert.equal(interaction.unresolved, false);
 });
 
+test('a fresh level change holds completion until its page opens a tick later', async () => {
+  let calls = 0;
+  const { interaction, evidence, sends } = fixture(
+    ({ journal, evidence }) => {
+      // The log, the experience and the tree change arrive together; the page comes later.
+      evidence.apply({ name: 'UPDATE_STAT', payload: Uint8Array.from([8, 0, 0, 0, 83, 2]) });
+      journal.events.push({
+        kind: 'location',
+        change: { id: 2, x: 3230, z: 3230, level: 0, shape: 10, rotation: 0 },
+      });
+    },
+    undefined,
+    async () => (++calls < 3 ? 'none' : 'continued'),
+  );
+  evidence.apply({ name: 'UPDATE_STAT', payload: Uint8Array.from([8, 0, 0, 0, 0, 1]) });
+  const [tree] = interaction.nearby().locations;
+  const result = await interaction.interact(tree, 1, AbortSignal.timeout(5000), {
+    until: 'location-changed',
+    continueLevelUp: 'woodcutting',
+    guard: { messageAfter: 0 },
+  });
+  assert.equal(result.status, 'completed');
+  assert.equal(calls, 3, 'it kept looking until the page was continued');
+  assert.equal(sends.length, 1);
+});
+
+test('a level change whose page never opens stops holding after a bound', async () => {
+  let calls = 0;
+  const { interaction, evidence } = fixture(
+    ({ journal, evidence }) => {
+      evidence.apply({ name: 'UPDATE_STAT', payload: Uint8Array.from([8, 0, 0, 0, 83, 2]) });
+      journal.events.push({
+        kind: 'location',
+        change: { id: 2, x: 3230, z: 3230, level: 0, shape: 10, rotation: 0 },
+      });
+    },
+    undefined,
+    async () => {
+      calls++;
+      return 'none';
+    },
+  );
+  evidence.apply({ name: 'UPDATE_STAT', payload: Uint8Array.from([8, 0, 0, 0, 0, 1]) });
+  const [tree] = interaction.nearby().locations;
+  const result = await interaction.interact(tree, 1, AbortSignal.timeout(8000), {
+    until: 'location-changed',
+    continueLevelUp: 'woodcutting',
+    guard: { messageAfter: 0 },
+  });
+  assert.equal(result.status, 'completed');
+  assert.ok(calls > 12 && calls < 20, `held for a bounded ${calls} looks`);
+});
+
 test('uncertain composite continuation dominates an observed tree change', async () => {
   let continuations = 0;
   const { interaction, evidence, sends } = fixture(

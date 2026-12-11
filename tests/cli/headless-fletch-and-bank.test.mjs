@@ -203,6 +203,42 @@ test('continues a level-up page and its unlock page, but not an unrelated box', 
   assert.deepEqual(unrelated.calls, []);
 });
 
+test('waits for the level-up page that opens just after a fresh level change', async () => {
+  const { player, controller, calls } = setup({ initialShafts: 990, logs: true });
+  let reads = 0;
+  let changedAt = 0;
+  let pressed = false;
+  // The first read is the baseline at start; later reads show a new Woodcutting level.
+  player.levelChanges = (after = 0) => {
+    if (reads++ > 0 && changedAt === 0) changedAt = Date.now();
+    const events =
+      reads > 1 && after < 1
+        ? [{ seq: 1, skill: 8, name: 'woodcutting', before: 9, after: 10, experience: 1 }]
+        : [];
+    return { status: 'known', missed: false, events };
+  };
+  player.dialogue = () => ({
+    status: 'known',
+    page:
+      changedAt !== 0 && Date.now() >= changedAt + 400 && !pressed
+        ? {
+            page: 9,
+            interfaceId: 4272,
+            speaker: { kind: 'none' },
+            choices: null,
+            canContinue: true,
+          }
+        : null,
+  });
+  player.continueDialogue = async (_signal, expected) => {
+    calls.push(['continue', expected.interfaceId]);
+    pressed = true;
+    return { status: 'completed' };
+  };
+  await script(withScriptHelpers(player, controller.signal), controller.signal);
+  assert.deepEqual(calls[0], ['continue', 4272], 'the page was pressed before any other action');
+});
+
 test('refuses a retained death or incomplete message history at startup', async () => {
   for (const messageView of [
     { status: 'known', missed: true, messages: [] },

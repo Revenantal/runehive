@@ -309,6 +309,7 @@ export async function openHostSession(
             mainInterface: () => internal.interfaceState.mainInterface(),
             ...(options.dialogue && {
               levelUpChainOpen: () => Boolean(dialogue?.levelUpChainOpen),
+              resetLevelUpChain: () => dialogue?.resetLevelUpChain(),
               continueWoodcuttingLevelUp: (signal: AbortSignal, messageAfter: number) =>
                 dialogue
                   ? dialogue.continueWoodcuttingLevelUp(signal, messageAfter)

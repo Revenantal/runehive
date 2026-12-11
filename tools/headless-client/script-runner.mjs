@@ -101,8 +101,17 @@ export function createScriptRunner({
             ...(message ? { message } : {}),
           });
         }
-      } catch {
-        if (!controller.signal.aborted) record('script-failed', name, 'bot', 'error');
+      } catch (error) {
+        // Only the known recovery gate is named; other errors stay opaque, never echoing text.
+        const gated = error?.message === 'ACTION_RECOVERY_REQUIRED';
+        if (!controller.signal.aborted)
+          record(
+            'script-failed',
+            name,
+            'bot',
+            'error',
+            gated ? { reason: 'action-recovery-required' } : {},
+          );
       } finally {
         try {
           await onScriptStop?.();

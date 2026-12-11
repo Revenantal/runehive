@@ -242,6 +242,11 @@ export class HostDialogue {
     );
   }
 
+  /** Forgets a chain left open by an earlier interaction. */
+  resetLevelUpChain(): void {
+    this.levelChain = 0;
+  }
+
   /** Whether a continued level-up page may still be followed by its unlock pages. */
   get levelUpChainOpen(): boolean {
     return this.levelChain > 0;
