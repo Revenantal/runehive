@@ -62,12 +62,12 @@ export function withScriptHelpers(player, signal) {
       const levels = player.levelChanges?.(levelSeq);
       if (levels?.status === 'known' && levels.events.length > 0) {
         levelSeq = levels.events.at(-1).seq;
-        chain = Math.max(chain, 1);
+        // A level change justifies waiting, not attributing a generic message box to it.
         settle = Math.max(settle, 1);
       }
       const page = view.status === 'known' ? view.page : null;
       if (!page?.canContinue) {
-        if (chain > 0 && settle > 0 && settle++ < 6) {
+        if (settle > 0 && settle++ < 6) {
           await pause();
           continue;
         }

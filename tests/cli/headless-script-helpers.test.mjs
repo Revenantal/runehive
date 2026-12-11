@@ -298,6 +298,21 @@ test('an unlock-style box with no level-up before it is left for review', async 
   assert.deepEqual(calls, []);
 });
 
+test('a level change alone does not authorize a generic box, including after host continuation', async () => {
+  for (const interfaceId of [306, 356, 359, 363, 368, 374]) {
+    let reads = 0;
+    const { player, calls } = levelUpPlayer([box(interfaceId, 1)], {
+      levelChanges: (after = 0) => ({
+        status: 'known',
+        events: ++reads > 1 && after === 0 ? [{ seq: 1, skill: 8 }] : [],
+      }),
+    });
+    const h = withScriptHelpers(player, new AbortController().signal).helpers;
+    assert.match((await h.run(() => h.wait.settle())).message, /interruption needs review/);
+    assert.deepEqual(calls, []);
+  }
+});
+
 test('a page that opens a moment after its level change is waited for and continued', async () => {
   let reads = 0;
   let changedAt = 0;
