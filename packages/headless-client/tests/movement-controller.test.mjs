@@ -49,6 +49,43 @@ test('only completes after arrival and prevents overlapping actions', async () =
   assert.deepEqual(await action, { status: 'completed', reason: 'arrival-observed' });
 });
 
+test('a walk that lost scene evidence stops blocking other actions; a cancelled one still does', async () => {
+  const lost = fixture();
+  const action = lost.controller.moveTo(destination, new AbortController().signal);
+  await Promise.resolve();
+  lost.invalidateScene();
+  lost.controller.update({ status: 'known', tile: { ...destination, x: 3202 } });
+  assert.equal((await action).reason, 'observation-invalidated');
+  assert.equal(lost.controller.hasUnresolved(), true, 'still unresolved for another walk');
+  assert.equal(lost.controller.blocksLogout(), false, 'but not blocking another action');
+  const cancelled = fixture();
+  const abort = new AbortController();
+  const second = cancelled.controller.moveTo(destination, abort.signal);
+  await Promise.resolve();
+  abort.abort();
+  await second;
+  assert.equal(cancelled.controller.blocksLogout(), true);
+});
+
+test('a walk whose write failed keeps blocking other actions', async () => {
+  const current = { status: 'known', tile: { x: 3201, z: 3201, level: 0 } };
+  const controller = new MovementController({
+    position: () => current,
+    scene: () => ({
+      origin: { x: 3200, z: 3200 },
+      level: 0,
+      grid: { blocked: new Uint8Array(4096), edges: new Uint8Array(4096) },
+      ticket: { isCurrent: () => true },
+    }),
+    async send() {
+      throw new Error('write failed');
+    },
+  });
+  const outcome = await controller.moveTo(destination, new AbortController().signal);
+  assert.equal(outcome.status, 'unknown');
+  assert.equal(controller.blocksLogout(), true);
+});
+
 test('timeout preserves the gate even after a later observed arrival', async () => {
   const { controller } = fixture();
   const abort = new AbortController();

@@ -178,8 +178,11 @@ export function validStoredAction(action, settled) {
       return false;
     if (action.kind === 'walk' && result.status === 'superseded')
       return (
-        ['later-walk-arrival-observed', 'later-walk-request-sent'].includes(result.reason) &&
-        result.requestSent === true
+        [
+          'later-walk-arrival-observed',
+          'later-walk-request-sent',
+          'later-interaction-observed',
+        ].includes(result.reason) && result.requestSent === true
       );
     const original = {
       ...result,

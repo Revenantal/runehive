@@ -27,6 +27,21 @@ import {
 const validName = /^[a-z0-9]+(?: [a-z0-9]+)*$/;
 const validRun = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
+/** Interaction categories whose request carries its own route, so it governs the movement. */
+const movementCategories = new Set(['npc', 'location', 'location-level-up', 'ground-item']);
+
+/**
+ * Whether every pending action is a walk whose scene evidence was lost after it was sent. Such a
+ * walk has no side effect beyond where the character stands, which any later action observes, so
+ * it never blocks another action; a later request supersedes it.
+ */
+function onlyInterruptedWalks(marker) {
+  return (
+    marker.pending.length < 4 &&
+    marker.pending.every((item) => item.kind === 'walk' && item.interrupted === true)
+  );
+}
+
 /** An owner-only, fail-closed marker written before any worker may connect. */
 export function createRecoveryStore(directory) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -260,9 +275,9 @@ export function createRecoveryStore(directory) {
       if (!prior || prior.run !== run || prior.schemaVersion !== 3)
         throw new Error('RECOVERY_CHANGED');
       const action = validateChatIntent(id);
-      if (prior.pending.length || prior.recent.some((item) => item.id === id))
+      if (!onlyInterruptedWalks(prior) || prior.recent.some((item) => item.id === id))
         throw new Error('ACTION_RECOVERY_REQUIRED');
-      replace(name, { ...prior, pending: [action] });
+      replace(name, { ...prior, pending: [...prior.pending, action] });
     },
     finishChat(name, run, id, outcome) {
       const prior = read(name);
@@ -288,9 +303,9 @@ export function createRecoveryStore(directory) {
       if (!prior || prior.run !== run || prior.schemaVersion !== 3)
         throw new Error('RECOVERY_CHANGED');
       const action = validateInteractionIntent(id, category);
-      if (prior.pending.length || prior.recent.some((item) => item.id === id))
+      if (!onlyInterruptedWalks(prior) || prior.recent.some((item) => item.id === id))
         throw new Error('ACTION_RECOVERY_REQUIRED');
-      replace(name, { ...prior, pending: [action] });
+      replace(name, { ...prior, pending: [...prior.pending, action] });
     },
     finishInteraction(name, run, id, outcome) {
       const prior = read(name);
@@ -300,12 +315,34 @@ export function createRecoveryStore(directory) {
       if (!action) throw new Error('RECOVERY_CHANGED');
       const result = classifyInteractionOutcome(outcome);
       if (!result) return false;
-      const recent = [...prior.recent, { ...action, result }];
-      const dropped = prior.dropped + (recent.length > 64 ? 1 : 0);
-      if (recent.length > 64) recent.shift();
+      // An observed interaction's own request governed the character's movement, so it supersedes
+      // earlier walks whose evidence was lost; an unsent or unknown one leaves them unresolved.
+      // Only an interaction that sends a route of its own governs movement; an eat, deposit or
+      // dialogue press does not, so it leaves the interrupted walks as they were recorded.
+      const superseded =
+        result.status === 'observed' && movementCategories.has(action.category)
+          ? prior.pending.filter((item) => item.id !== id && item.interrupted === true)
+          : [];
+      const recent = [
+        ...prior.recent,
+        ...superseded.map((item) => ({
+          id: item.id,
+          kind: 'walk',
+          target: item.target,
+          result: {
+            status: 'superseded',
+            reason: 'later-interaction-observed',
+            requestSent: true,
+          },
+        })),
+        { ...action, result },
+      ];
+      const dropped = prior.dropped + Math.max(0, recent.length - 64);
+      while (recent.length > 64) recent.shift();
+      const cleared = new Set([id, ...superseded.map((item) => item.id)]);
       replace(name, {
         ...prior,
-        pending: prior.pending.filter((item) => item.id !== id),
+        pending: prior.pending.filter((item) => !cleared.has(item.id)),
         recent,
         dropped,
       });
@@ -341,13 +378,23 @@ export function createRecoveryStore(directory) {
     },
     clear(name, run) {
       const prior = read(name);
+      // Interrupted walks are archived with the marker as they were recorded, never given an
+      // invented outcome; any other pending action still needs a person to review it.
+      const interruptedOnly =
+        prior &&
+        [2, 3].includes(prior.schemaVersion) &&
+        prior.pending.length > 0 &&
+        onlyInterruptedWalks(prior);
       if (
         !prior ||
         prior.run !== run ||
-        ([2, 3].includes(prior.schemaVersion) && prior.pending.length)
+        ([2, 3].includes(prior.schemaVersion) && prior.pending.length && !interruptedOnly)
       )
         throw new Error('RECOVERY_CHANGED');
-      if ([2, 3].includes(prior.schemaVersion) && (prior.recent.length || prior.dropped)) {
+      if (
+        [2, 3].includes(prior.schemaVersion) &&
+        (prior.recent.length || prior.dropped || interruptedOnly)
+      ) {
         const completed = path.join(directory, 'completed');
         mkdirSync(completed, { recursive: true, mode: 0o700 });
         const stat = lstatSync(completed);

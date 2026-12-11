@@ -626,30 +626,120 @@ test('interrupted walks stay pending until a later request supersedes them', (t)
   );
 });
 
-test('only interrupted walks may precede another action', (t) => {
+test('an interrupted walk does not block chat or an interaction, and an observed one supersedes it', (t) => {
   const { store, workers, manager } = setup(t);
   manager().start(request());
   const worker = workers[0];
   worker.emit('message', { type: 'connected' });
+  const requestId = '11111111-1111-4111-8111-111111111111';
+  const interactionId = '55555555-5555-4555-8555-555555555555';
+  const send = (type, operation, actionId, extra = {}) =>
+    worker.emit('message', { type, operation, requestId, actionId, ...extra });
+  send('recovery-walk', 'begin', walkId, { target: tile });
+  send('recovery-walk', 'interrupt', walkId);
+  // Chat has no movement of its own, so it may follow an interrupted walk.
+  send('recovery-chat', 'begin', '44444444-4444-4444-8444-444444444444');
+  assert.equal(worker.message.ok, true);
+  send('recovery-chat', 'finish', '44444444-4444-4444-8444-444444444444', {
+    outcome: { status: 'sent', reason: 'written', requestSent: true },
+  });
+  assert.equal(store.read('test').pending.length, 1, 'chat does not supersede the walk');
+  // A request that was never sent leaves the interrupted walk unresolved.
+  send('recovery-interaction', 'begin', interactionId, { category: 'location' });
+  assert.equal(worker.message.ok, true);
+  send('recovery-interaction', 'finish', interactionId, {
+    outcome: { status: 'unknown', reason: 'no-route-in-scene', requestSent: false },
+  });
+  assert.deepEqual(
+    store.read('test').pending.map((item) => item.id),
+    [walkId],
+  );
+  // An observed interaction's own request governed movement, so it supersedes the walk.
+  const observedId = '66666666-6666-4666-8666-666666666666';
+  send('recovery-interaction', 'begin', observedId, { category: 'location' });
+  send('recovery-interaction', 'finish', observedId, {
+    outcome: { status: 'completed', reason: 'outcome-observed', requestSent: true },
+  });
+  const marker = store.read('test');
+  assert.deepEqual(marker.pending, []);
+  assert.ok(
+    marker.recent.some((item) => item.result.reason === 'later-interaction-observed'),
+    'the interrupted walk is recorded as superseded by the interaction',
+  );
+});
+
+test('only an interaction that carries a route supersedes an interrupted walk', (t) => {
+  const { store, workers, manager } = setup(t);
+  manager().start(request());
+  const worker = workers[0];
+  worker.emit('message', { type: 'connected' });
+  const requestId = '11111111-1111-4111-8111-111111111111';
+  const send = (type, operation, actionId, extra = {}) =>
+    worker.emit('message', { type, operation, requestId, actionId, ...extra });
+  send('recovery-walk', 'begin', walkId, { target: tile });
+  send('recovery-walk', 'interrupt', walkId);
+  const eat = '77777777-7777-4777-8777-777777777777';
+  send('recovery-interaction', 'begin', eat, { category: 'inventory' });
+  send('recovery-interaction', 'finish', eat, {
+    outcome: { status: 'completed', reason: 'outcome-observed', requestSent: true },
+  });
+  assert.deepEqual(
+    store.read('test').pending.map((item) => item.id),
+    [walkId],
+    'an observed eat or deposit sends no route, so it leaves the walk as recorded',
+  );
+  const chop = '88888888-8888-4888-8888-888888888888';
+  send('recovery-interaction', 'begin', chop, { category: 'location' });
+  send('recovery-interaction', 'finish', chop, {
+    outcome: { status: 'unknown', reason: 'death-observed', requestSent: true },
+  });
+  assert.deepEqual(
+    store.read('test').pending.map((item) => item.id),
+    [walkId, chop],
+    'a sent unconfirmed interaction stays pending beside the interrupted walk',
+  );
+  worker.emit('message', { type: 'logout', status: 'closed' });
+  worker.emit('exit', 0);
+  assert.ok(store.read('test'), 'the marker is kept for review');
+});
+
+test('a sent but unconfirmed interaction still blocks the next action', (t) => {
+  const { store, workers, manager } = setup(t);
+  manager().start(request());
+  const worker = workers[0];
+  worker.emit('message', { type: 'connected' });
+  const requestId = '11111111-1111-4111-8111-111111111111';
+  const send = (type, operation, actionId, extra = {}) =>
+    worker.emit('message', { type, operation, requestId, actionId, ...extra });
+  send('recovery-interaction', 'begin', walkId, { category: 'location' });
+  send('recovery-interaction', 'finish', walkId, {
+    outcome: { status: 'unknown', reason: 'death-observed', requestSent: true },
+  });
+  send('recovery-chat', 'begin', '44444444-4444-4444-8444-444444444444');
+  assert.equal(worker.message.ok, false);
+  assert.equal(store.read('test').pending.length, 1);
+});
+
+test('a clean logout archives interrupted walks but never an unconfirmed interaction', (t) => {
+  const { store, workers, manager } = setup(t);
+  manager().start(request());
+  const worker = workers[0];
+  worker.emit('message', { type: 'connected' });
+  const requestId = '11111111-1111-4111-8111-111111111111';
   worker.emit('message', {
     type: 'recovery-walk',
     operation: 'begin',
-    requestId: '11111111-1111-4111-8111-111111111111',
+    requestId,
     actionId: walkId,
     target: tile,
   });
   worker.emit('message', {
     type: 'recovery-walk',
     operation: 'interrupt',
-    requestId: '11111111-1111-4111-8111-111111111111',
+    requestId,
     actionId: walkId,
   });
-  worker.emit('message', {
-    type: 'recovery-chat',
-    operation: 'begin',
-    requestId: '11111111-1111-4111-8111-111111111111',
-    actionId: '44444444-4444-4444-8444-444444444444',
-  });
-  assert.equal(worker.message.ok, false);
-  assert.equal(store.read('test').pending.length, 1);
+  worker.emit('message', { type: 'logout', status: 'closed' });
+  worker.emit('exit', 0);
+  assert.equal(store.read('test'), null, 'only an interrupted walk remained, so it was archived');
 });

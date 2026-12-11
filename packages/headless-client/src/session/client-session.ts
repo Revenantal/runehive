@@ -160,6 +160,15 @@ export class ClientSession {
     return this.movement.hasUnresolved();
   }
 
+  /**
+   * Reports whether movement should stop a non-walk action: a walk in flight, a pending write, or
+   * an unknown outcome after a timeout or failed write. A walk whose write settled but whose scene
+   * evidence was later lost does not block, since a new action's own request supersedes it.
+   */
+  hasBlockingMovement(): boolean {
+    return this.movement.blocksLogout();
+  }
+
   /** Reports transport or protocol loss without exposing raw network details. */
   get error(): string | null {
     return this.observations.error;

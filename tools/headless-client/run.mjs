@@ -8,6 +8,7 @@ import { createWorldObserver } from './world-observer.mjs';
 import { createInventoryLabels, loadClientDefinitions } from './inventory-labels.mjs';
 import { loadSampleScript, scriptNames } from './script-catalogue.mjs';
 import { createScriptRunner } from './script-runner.mjs';
+import { buildInterruptionReport } from './interruption-report.mjs';
 import { actionMethods, createActionGate } from './action-gate.mjs';
 import { createEventScriptRunner } from './event-script-runner.mjs';
 import {
@@ -406,6 +407,29 @@ export async function runFormalClient({
                 grantBusy = false;
               }
             }
+            /** Gates the run once, and reports what happened and where the character stands. */
+            function gateRun(method, category, outcome) {
+              const first = !recoveryBlocked;
+              recoveryBlocked = true;
+              if (!first) return;
+              try {
+                notify('event', {
+                  type: 'script',
+                  source: 'script',
+                  name: 'interruption',
+                  level: 'warning',
+                  details: buildInterruptionReport({
+                    method,
+                    category,
+                    outcome,
+                    player: observedPlayer,
+                    gated: true,
+                  }),
+                });
+              } catch {
+                // A reporting failure never changes whether the run is gated.
+              }
+            }
             const player = { ...observedPlayer };
             for (const name of actionMethods) {
               if (typeof player[name] !== 'function') continue;
@@ -433,10 +457,10 @@ export async function runFormalClient({
                         outcome?.reason,
                       )
                     )
-                      recoveryBlocked = true;
+                      gateRun(name, category, outcome);
                     return outcome;
                   } catch (error) {
-                    recoveryBlocked = true;
+                    gateRun(name, category, { status: 'unknown', reason: 'action-error' });
                     throw error;
                   }
                 }
@@ -448,7 +472,7 @@ export async function runFormalClient({
                       ? await services.beforeInteraction(category)
                       : await services.beforeChat();
                 } catch (error) {
-                  recoveryBlocked = true;
+                  gateRun(name, category, { status: 'unknown', reason: 'action-error' });
                   throw error;
                 }
                 try {
@@ -469,23 +493,23 @@ export async function runFormalClient({
                       'handed-off-near-destination',
                     ].includes(outcome.reason)
                   ) {
-                    if (!(await services.interruptWalk(id))) recoveryBlocked = true;
+                    if (!(await services.interruptWalk(id))) gateRun(name, category, outcome);
                     return outcome;
                   }
                   if (
                     (outcome.status === 'unknown' && outcome.requestSent !== false) ||
                     outcome.reason === 'action-unresolved'
                   )
-                    recoveryBlocked = true;
+                    gateRun(name, category, outcome);
                   const settled = walking
                     ? await services.afterWalk(id, outcome)
                     : interacting
                       ? await services.afterInteraction(id, outcome)
                       : await services.afterChat(id, outcome);
-                  if (settled === false) recoveryBlocked = true;
+                  if (settled === false) gateRun(name, category, outcome);
                   return outcome;
                 } catch (error) {
-                  recoveryBlocked = true;
+                  gateRun(name, category, { status: 'unknown', reason: 'action-error' });
                   throw error;
                 }
               };

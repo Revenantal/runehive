@@ -21,6 +21,12 @@ A timeout ends waiting, not necessarily the game action. Client-observed plain-w
 
 On bounded reconnect, initialize fresh trackers and observe position, region, inventory, interfaces and scene as received. Compare new evidence to the prior action's declared criterion; a later destination observation can establish arrival, but cannot fill in the unobserved route or prove when it occurred. If sufficient safe state cannot be established, report unresolved and stop ([24](../../../research/headless-client/24-reconnect-and-scene.md)). Which observations can admit a new action is a design and testing decision.
 
+## Interrupted walks and the interruption report
+
+A walk that was sent and then lost its scene evidence is **interrupted**, not unresolved in the way a sent interaction is. It does not block a later action, and a later interaction that is observed to complete supersedes it ([0035](../../../decisions/0035-interrupted-walks-do-not-block-other-actions.md)). Scripts should be restartable loops: after any interruption they re-read position, backpack and surroundings before acting, and never assume a prior step landed.
+
+A sent action whose result was never observed (a tree request when the character died, an unconfirmed deposit) still gates the run. At that moment the host emits one `interruption` event: what was attempted and why it is unconfirmed, position, a backpack summary, recent game messages (untrusted text), any open dialogue, and that the gate is closed. It does not state the action's outcome. The agent reads it, then either acknowledges the uncertainty and continues or changes its plan.
+
 ## Generated-script boundary
 
 No LLM calls or generated-code execution are authorized by this outline. Before such execution, separately review isolation and least privilege, output and capability validation, wall time, CPU/memory/action limits, process and session cleanup, cancellation and hostile input. In-game text, chat, interface labels and human nudges are untrusted data. A JavaScript type checker or `vm` alone is not an established security boundary. Human-approved hand-written scripts are a distinct earlier test stage, not evidence of isolation.

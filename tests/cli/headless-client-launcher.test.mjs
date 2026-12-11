@@ -806,6 +806,57 @@ test('unknown chat write or unclassified result blocks automatic follow-on', asy
   }
 });
 
+test('a gated run reports the interruption with the character state', async () => {
+  const events = [];
+  const { services } = fixture(({ wrapped }) => ({
+    wrapTransport: () => wrapped,
+    stop: async () => {},
+    event: (event) => events.push(event),
+  }));
+  const open = services.openSession;
+  services.openSession = async (...args) => {
+    const result = await open(...args);
+    result.session.player.say = async () => ({
+      status: 'unknown',
+      reason: 'write-failed',
+      requestSent: true,
+    });
+    result.session.player.inventory = () => ({
+      backpack: { status: 'known', slots: [{ slot: 0, item: 1, name: 'Knife', count: 1 }] },
+      worn: { status: 'known', slots: [] },
+    });
+    return result;
+  };
+  services.beforeChat = async () => 'id';
+  services.afterChat = async () => false;
+  services.runScript = async (player) => {
+    await player.say('hello');
+    await assert.rejects(player.say('again'), { message: 'ACTION_RECOVERY_REQUIRED' });
+    process.emit('SIGINT');
+  };
+  await runFormalClient({ monitorEnabled: true, env: {}, services });
+  const reports = events.filter((event) => event.name === 'interruption');
+  assert.equal(reports.length, 1, 'the run is reported once, when it becomes gated');
+  assert.deepEqual(
+    {
+      kind: reports[0].details.kind,
+      method: reports[0].details.method,
+      reason: reports[0].details.reason,
+      gate: reports[0].details.gate,
+      position: reports[0].details.position,
+      backpack: reports[0].details.backpack,
+    },
+    {
+      kind: 'action-uncertain',
+      method: 'say',
+      reason: 'write-failed',
+      gate: 'blocked',
+      position: '1,2,0',
+      backpack: '1 unnamed',
+    },
+  );
+});
+
 test('talkTo reports a gameplay attempt before its NPC request', async () => {
   const { services, calls } = fixture(() => {
     throw new Error('unexpected monitor');

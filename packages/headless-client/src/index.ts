@@ -318,7 +318,7 @@ export async function openHostSession(
             evidence: internal.evidence,
             scene: () => internal.captureScene(),
             hasUnresolvedMovement: () =>
-              internal.hasUnresolvedMovement() || Boolean(dialogue?.mainActionUnresolved),
+              internal.hasBlockingMovement() || Boolean(dialogue?.mainActionUnresolved),
             send: (start, waypoints, request, deadline) =>
               internal.sendInteraction(start, waypoints, request, deadline),
             groundItems: () => internal.groundItems(),
@@ -341,8 +341,8 @@ export async function openHostSession(
             runEnergy: () => internal.evidence.runEnergy(),
             controlsTabAssigned: () => internal.evidence.controlsTabAssigned(),
             hasUnresolvedMovement: () =>
-              internal.hasUnresolvedMovement() || Boolean(interaction?.unresolved),
-            hasUnresolvedWalking: () => internal.hasUnresolvedMovement(),
+              internal.hasBlockingMovement() || Boolean(interaction?.unresolved),
+            hasUnresolvedWalking: () => internal.hasBlockingMovement(),
             send: (build, deadline) => internal.sendIntent(build, deadline),
           },
           internal.interfaceState,
