@@ -3,6 +3,8 @@ import { accessSync, constants, existsSync, realpathSync } from 'node:fs';
 import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { admitScript } from './admission.mjs';
+import { sendSource } from './source-pipe.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const childPath = path.join(here, 'child.mjs');
@@ -98,7 +100,7 @@ export const defaultLimits = Object.freeze({
 });
 
 /** Builds the bwrap argument list that seals a Node child with read access to only `files`. */
-function sealArguments(files, nodeArguments) {
+function sealArguments(files, nodeArguments, sourcePipe = false) {
   const binds = files.flatMap(([from, to]) => ['--ro-bind', from, to]);
   return [
     '--unshare-all',
@@ -123,6 +125,7 @@ function sealArguments(files, nodeArguments) {
     '--tmpfs',
     '/tmp',
     ...binds,
+    ...(sourcePipe ? ['--ro-bind-data', '3', '/wall/script.mjs'] : []),
     '/usr/bin/node',
     '--permission',
     '--allow-fs-read=/wall',
@@ -132,12 +135,12 @@ function sealArguments(files, nodeArguments) {
 }
 
 /** Applies a hard and soft OS address-space limit before entering the unchanged wall. */
-function limitedArguments(files, nodeArguments) {
+function limitedArguments(files, nodeArguments, sourcePipe = false) {
   return [
     `--as=${addressSpaceBytes}`,
     '--',
     '/usr/bin/bwrap',
-    ...sealArguments(files, nodeArguments),
+    ...sealArguments(files, nodeArguments, sourcePipe),
   ];
 }
 
@@ -231,15 +234,54 @@ function plain(read, limit) {
  * `{ status, reason }`, where status is `finished`, `failed`, `cancelled` or `killed`.
  * The wall refuses to run (rejects) unless its self-check passes.
  */
-export async function runSealedScript({ scriptPath, player, signal, event, limits = {} }) {
+export async function runSealedScript(options) {
+  return runInWall(options);
+}
+
+/** Validates one bounded source snapshot and executes precisely its bytes inside the wall. */
+export async function runValidatedSealedScript(options) {
+  if (options.signal?.aborted) return { status: 'cancelled', reason: 'cancelled' };
+  let source;
+  try {
+    source = await admitScript(options.scriptPath, options.signal);
+  } catch (error) {
+    if (error.message === 'SCRIPT_ADMISSION_CANCELLED')
+      return { status: 'cancelled', reason: 'cancelled' };
+    throw error;
+  }
+  if (options.signal?.aborted) return { status: 'cancelled', reason: 'cancelled' };
+  return runInWall(options, source);
+}
+
+/** Runs either a fixed sample path or an already validated source snapshot. */
+async function runInWall({ scriptPath, player, signal, event, limits = {} }, source) {
   const config = { ...defaultLimits, ...limits };
   // An event is untrusted game data: copy it as bounded plain JSON, never a live object.
   const eventCopy = event === undefined ? undefined : plain(() => event, config.eventBytes);
   if (event !== undefined && eventCopy === undefined) throw new Error('INVALID_EVENT');
-  const checkedWall = await wallSelfCheck();
+  const check = wallSelfCheck();
+  let checkedWall;
+  if (source !== undefined && signal) {
+    const cancelled = Symbol('cancelled');
+    let abort;
+    const cancellation = new Promise((resolve) => {
+      abort = () => resolve(cancelled);
+      signal.addEventListener('abort', abort, { once: true });
+      if (signal.aborted) abort();
+    });
+    try {
+      checkedWall = await Promise.race([check, cancellation]);
+    } finally {
+      signal.removeEventListener('abort', abort);
+    }
+    if (checkedWall === cancelled || signal.aborted)
+      return { status: 'cancelled', reason: 'cancelled' };
+  } else {
+    checkedWall = await check;
+  }
   if (!checkedWall.ok) throw new Error(checkedWall.reason);
-  const script = realpathSync(scriptPath);
-  if (!existsSync(script)) throw new Error('SCRIPT_NOT_FOUND');
+  const script = source === undefined ? realpathSync(scriptPath) : undefined;
+  if (script !== undefined && !existsSync(script)) throw new Error('SCRIPT_NOT_FOUND');
   const available = (name) => typeof player[name] === 'function';
   const views = viewNames.filter(available);
   const actions = actionNames.filter(available);
@@ -249,11 +291,15 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
       [
         [childPath, '/wall/child.mjs'],
         [helpersPath, '/wall/helpers.mjs'],
-        [script, '/wall/script.mjs'],
+        ...(script === undefined ? [] : [[script, '/wall/script.mjs']]),
       ],
       [`--max-old-space-size=${config.memoryMb}`, '/wall/child.mjs', '/wall/script.mjs'],
+      source !== undefined,
     ),
-    { stdio: ['pipe', 'pipe', 'ignore'], env: {} },
+    {
+      stdio: source === undefined ? ['pipe', 'pipe', 'ignore'] : ['pipe', 'pipe', 'ignore', 'pipe'],
+      env: {},
+    },
   );
   let outcome = null;
   let accepting = true;
@@ -276,6 +322,8 @@ export async function runSealedScript({ scriptPath, player, signal, event, limit
     outcome ??= { status, reason };
     child.kill('SIGKILL');
   };
+  if (source !== undefined)
+    sendSource(child.stdio[3], source, () => finish('killed', 'SOURCE_PIPE_FAILED'));
   const write = (message) => {
     if (!child.stdin.writable) return;
     const line = `${JSON.stringify(message)}\n`;

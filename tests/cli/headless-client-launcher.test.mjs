@@ -6,7 +6,12 @@ import path from 'node:path';
 import { HostInteraction } from '../../packages/headless-client/src/session/host-interaction.ts';
 import { GameEvidence } from '../../packages/headless-client/src/state/evidence.ts';
 import { createRecoveryStore } from '../../tools/bot-service/recovery-store.mjs';
-import { runSealedScript, wallSupported } from '../../tools/script-wall/wall.mjs';
+import {
+  runSealedScript,
+  runValidatedSealedScript,
+  wallSupported,
+} from '../../tools/script-wall/wall.mjs';
+import { formatScriptSource } from '../../tools/headless-client/script-validation.mjs';
 import { runFormalClient } from '../../tools/headless-client/run.mjs';
 import { parseBotArguments } from '../../tools/headless-client/bot-arguments.mjs';
 
@@ -454,19 +459,18 @@ test('sealed sample mode uses the wall after its self-check, not the worker scri
   assert.ok(calls.includes('logout'));
 });
 
-test('sealed deadline keeps a real uncertain interaction connected and journaled until stop', async (t) => {
+async function uncertainSealedInteraction(t, validated) {
   const support = wallSupported();
   if (!support.ok) return t.skip(support.reason);
   const directory = await mkdtemp(path.join(os.tmpdir(), 'rh-formal-deadline-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const file = path.join(directory, 'sample.mjs');
-  await writeFile(
-    file,
-    `export async function run(player, signal) {
+  const source = `/** Runs. */
+export async function run(player, signal) {
     const tree = player.nearbyLocations().locations[0];
     await player.interact(tree, 1, signal, {until:'location-changed'});
-  }`,
-  );
+  }`;
+  await writeFile(file, validated ? await formatScriptSource(source) : source);
   const origin = { x: 3200, z: 3200 };
   const regions = [-1, 0, 1].flatMap((dx) =>
     [-1, 0, 1].map((dz) => ({
@@ -554,7 +558,7 @@ test('sealed deadline keeps a real uncertain interaction connected and journaled
     return result;
   };
   services.runSealedScript = ({ player, signal }) =>
-    runSealedScript({
+    (validated ? runValidatedSealedScript : runSealedScript)({
       scriptPath: file,
       player,
       signal,
@@ -578,7 +582,7 @@ test('sealed deadline keeps a real uncertain interaction connected and journaled
   const outcome = await Promise.race([
     outcomeObserved,
     new Promise((_, reject) => {
-      timeout = setTimeout(() => reject(new Error('INTERACTION_NOT_SETTLED')), 5000);
+      timeout = setTimeout(() => reject(new Error('INTERACTION_NOT_SETTLED')), 15000);
     }),
   ]).finally(() => clearTimeout(timeout));
   assert.deepEqual(
@@ -601,7 +605,13 @@ test('sealed deadline keeps a real uncertain interaction connected and journaled
     'explicit shutdown does not send logout over an uncertain action',
   );
   assert.equal(calls.includes('session-close'), true);
-});
+}
+
+test('sealed deadline keeps a real uncertain interaction connected and journaled until stop', (t) =>
+  uncertainSealedInteraction(t, false));
+
+test('validated wall deadline keeps a formal-host uncertain interaction journaled until stop', (t) =>
+  uncertainSealedInteraction(t, true));
 
 test('recovery sessions reconstruct fresh observations without installing action controls or running scripts', async () => {
   const controls = [];

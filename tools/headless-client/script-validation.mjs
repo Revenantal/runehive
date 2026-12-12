@@ -1,3 +1,4 @@
+import { constants } from 'node:fs';
 import { open, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -20,6 +21,18 @@ const scriptRule = {
   create(context) {
     return {
       Program(node) {
+        const localFunctions = new Set();
+        for (const item of node.body) {
+          if (item.type === 'FunctionDeclaration' && item.id) localFunctions.add(item.id.name);
+          if (item.type === 'VariableDeclaration' && item.kind === 'const') {
+            for (const declaration of item.declarations)
+              if (
+                declaration.id.type === 'Identifier' &&
+                ['ArrowFunctionExpression', 'FunctionExpression'].includes(declaration.init?.type)
+              )
+                localFunctions.add(declaration.id.name);
+          }
+        }
         const exported = node.body.some(
           (item) =>
             item.type === 'ExportNamedDeclaration' &&
@@ -32,7 +45,13 @@ const scriptRule = {
                     d.id.name === 'run' &&
                     ['ArrowFunctionExpression', 'FunctionExpression'].includes(d.init?.type),
                 )) ||
-              item.specifiers.some((specifier) => specifier.exported?.name === 'run')),
+              (!item.source &&
+                item.specifiers.some(
+                  (specifier) =>
+                    specifier.exported?.name === 'run' &&
+                    specifier.local?.type === 'Identifier' &&
+                    localFunctions.has(specifier.local.name),
+                ))),
         );
         if (!exported) context.report({ node, messageId: 'entry' });
         for (const comment of context.sourceCode.getAllComments())
@@ -99,7 +118,7 @@ export async function validateScriptSource(source) {
 
 /** Reads a bounded regular UTF-8 file; never imports or executes it. */
 export async function readScriptSource(file) {
-  const handle = await open(file, 'r');
+  const handle = await open(file, constants.O_RDONLY | constants.O_NONBLOCK);
   try {
     const info = await handle.stat();
     if (!info.isFile() || info.size > maxBytes) throw new Error('SCRIPT_FILE_INVALID_OR_TOO_LARGE');
@@ -111,7 +130,9 @@ export async function readScriptSource(file) {
       size += result.bytesRead;
     }
     if (size > maxBytes) throw new Error('SCRIPT_FILE_INVALID_OR_TOO_LARGE');
-    return new TextDecoder('utf-8', { fatal: true }).decode(buffer.subarray(0, size));
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(
+      buffer.subarray(0, size),
+    );
   } finally {
     await handle.close();
   }

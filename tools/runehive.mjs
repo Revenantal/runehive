@@ -34,6 +34,7 @@ Commands:
   bot-service          Manage the local bot service and its bots.
   script validate <file>  Check script lint and formatting without executing it.
   script format <file>    Print formatted script source without executing it.
+  script deploy           Unavailable: generated script deployment is disabled.
 
 Services: lostcity
 
@@ -312,6 +313,12 @@ async function runServices(action, names, ctx) {
 /** Runs the CLI and returns an exit code. */
 async function main(argv) {
   if (argv[0] === 'script') {
+    if (argv[1] === 'deploy') {
+      console.error(
+        'Script deployment is disabled: sealed admission and security review are incomplete.',
+      );
+      return 1;
+    }
     try {
       const { runScriptValidation } = await import('./headless-client/script-validation.mjs');
       return await runScriptValidation(argv.slice(1));

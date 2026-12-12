@@ -4,7 +4,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import net from 'node:net';
-import { runSealedScript, wallSelfCheck, wallSupported } from '../../tools/script-wall/wall.mjs';
+import {
+  runSealedScript,
+  runValidatedSealedScript,
+  wallSelfCheck,
+  wallSupported,
+} from '../../tools/script-wall/wall.mjs';
+import { formatScriptSource } from '../../tools/headless-client/script-validation.mjs';
 import { run as walkLoop } from '../../tools/headless-client/scripts/navigation/walk-loop.mjs';
 import { createScriptRunner } from '../../tools/headless-client/script-runner.mjs';
 import { createRecoveryStore } from '../../tools/bot-service/recovery-store.mjs';
@@ -425,6 +431,69 @@ test(
     await initial.done;
     assert.equal(sends, 1, 'aborting the observation sends no game cancellation');
     assert.deepEqual(store.read('test').pending, [
+      { id: action, kind: 'interact', category: 'location' },
+    ]);
+    await assert.rejects(runner.start('replacement'), /ACTION_RECOVERY_REQUIRED/);
+    assert.throws(
+      () => store.reserve('test', '00000000-0000-4000-8000-000000000003'),
+      /RECOVERY_REQUIRED/,
+    );
+  },
+);
+
+test(
+  'validated admission with a simulated recovery gate preserves an uncertain interaction',
+  { skip },
+  async (t) => {
+    const source = await formatScriptSource(`/** Runs. */
+export async function run(player, signal) {
+  await player.interact({ id: 1 }, 1, signal, { until: 'location-changed' });
+}`);
+    const file = await script(t, source);
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'rh-wall-validated-recovery-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const store = createRecoveryStore(directory);
+    const run = '00000000-0000-4000-8000-000000000001';
+    const action = '00000000-0000-4000-8000-000000000002';
+    store.reserve('test', run);
+    let recoveryBlocked = false;
+    let sends = 0;
+    const player = {
+      ...fakePlayer(),
+      interact: async (_target, _option, signal) => {
+        store.beginInteraction('test', run, action, 'location');
+        sends++;
+        if (!signal.aborted)
+          await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+        const outcome = {
+          status: 'unknown',
+          reason: 'deadline-or-cancellation',
+          requestSent: true,
+        };
+        recoveryBlocked = !store.finishInteraction('test', run, action, outcome);
+        return outcome;
+      },
+    };
+    const runner = createScriptRunner({
+      player,
+      canStart: () => !recoveryBlocked,
+      load: async () => ({
+        source,
+        run: (wrapped, signal) =>
+          runValidatedSealedScript({
+            scriptPath: file,
+            player: wrapped,
+            signal,
+            limits: { deadlineMs: 300 },
+          }),
+      }),
+      notify: () => {},
+      signal: new AbortController().signal,
+    });
+    const initial = await runner.start('first');
+    await initial.done;
+    assert.equal(sends, 1);
+    assert.deepEqual(createRecoveryStore(directory).read('test').pending, [
       { id: action, kind: 'interact', category: 'location' },
     ]);
     await assert.rejects(runner.start('replacement'), /ACTION_RECOVERY_REQUIRED/);
