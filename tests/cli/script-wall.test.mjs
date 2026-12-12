@@ -40,6 +40,11 @@ function fakePlayer(log = []) {
     runMode: () => ({ status: 'known', mode: 'run' }),
     messages: () => ({ status: 'known', messages: [{ seq: 1, text: 'a' }], missed: false }),
     publicChat: () => ({ status: 'known', messages: [], missed: false }),
+    localHitmarks: () => ({
+      status: 'known',
+      events: [{ seq: 2, damage: 0, type: 0, health: 7, totalHealth: 10 }],
+      missed: true,
+    }),
     levelChanges: () => ({
       status: 'known',
       events: [{ seq: 1, skill: 8, name: 'woodcutting', before: 1, after: 2, experience: 83 }],
@@ -77,6 +82,7 @@ test('a script uses cached views and typed actions through the wall', { skip }, 
       if (player.isIdle().idle !== false || player.isIdle().evidence !== 'movement-step') throw new Error('idle');
       if (player.runEnergy().percent !== 73) throw new Error('energy');
       if (player.runMode().mode !== 'run') throw new Error('mode');
+      if (!player.localHitmarks(0).missed || player.localHitmarks(1).events[0].damage !== 0 || player.localHitmarks(2).events.length) throw new Error('hitmarks');
       if (player.levelChanges(0).events[0].after !== 2 || player.levelChanges(1).events.length !== 0) throw new Error('levels');
       player.position().tile.x = 1; // a copy: changing it must not matter
       if (player.position().tile.x !== 3200) throw new Error('shared');

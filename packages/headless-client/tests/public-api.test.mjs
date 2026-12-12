@@ -57,6 +57,7 @@ test('separates read-only player capabilities from host lifecycle and credential
     'messages',
     'isIdle',
     'localAnimation',
+    'localHitmarks',
     'publicChat',
   ]);
   assert.deepEqual(session.player.position(), { status: 'unknown' });

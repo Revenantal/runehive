@@ -1,6 +1,7 @@
 import { unpackWord } from '../protocol/word-pack.ts';
 import type { Freshness } from './evidence.ts';
 import { PublicChatTracker } from './public-chat.ts';
+import type { LocalHitmark } from './public-chat.ts';
 
 /** One public chat line the graphical client would have shown, as untrusted data. */
 export type ObservedPublicChat = Readonly<{
@@ -16,6 +17,13 @@ export type ObservedPublicChat = Readonly<{
 export type PublicChatView = Readonly<{
   status: Freshness;
   messages: readonly ObservedPublicChat[];
+  missed: boolean;
+}>;
+
+/** Local hitmarks from complete updates, with bounded history and gap indication. */
+export type LocalHitmarksView = Readonly<{
+  status: Freshness;
+  events: readonly (LocalHitmark & Readonly<{ seq: number }>)[];
   missed: boolean;
 }>;
 
@@ -35,6 +43,8 @@ export class PublicChatLog {
   private readonly tracker = new PublicChatTracker();
   private readonly lines: ObservedPublicChat[] = [];
   private count = 0;
+  private readonly hitmarks: (LocalHitmark & Readonly<{ seq: number }>)[] = [];
+  private hitmarkCount = 0;
   private seen = false;
   private stale = false;
   private readonly limit = 100;
@@ -75,6 +85,10 @@ export class PublicChatLog {
     this.seen = true;
     this.movementObservedAt = this.tracker.localMoved ? this.clock() : null;
     this.lastAnimation = this.tracker.localAnimation;
+    for (const hitmark of this.tracker.localHitmarks) {
+      this.hitmarks.push({ seq: ++this.hitmarkCount, ...hitmark });
+      if (this.hitmarks.length > this.limit) this.hitmarks.shift();
+    }
     for (const chat of chats) {
       // The client shows nothing without a known sender, and does not display its own text-less updates.
       if (chat.sender === null) continue;
@@ -116,6 +130,16 @@ export class PublicChatLog {
     return {
       status: this.stale ? 'stale' : this.lastAnimation ? 'known' : 'unknown',
       instruction: this.lastAnimation ? { ...this.lastAnimation } : null,
+    };
+  }
+
+  /** Returns local hitmark observations after a sequence number. */
+  localHitmarks(after: number): LocalHitmarksView {
+    const first = this.hitmarks[0];
+    return {
+      status: this.stale ? 'stale' : this.seen ? 'known' : 'unknown',
+      events: this.hitmarks.filter((event) => event.seq > after).map((event) => ({ ...event })),
+      missed: first !== undefined && first.seq > after + 1,
     };
   }
 

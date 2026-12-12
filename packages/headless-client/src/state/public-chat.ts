@@ -13,6 +13,14 @@ export type PackedPublicChat = Readonly<{
   sender: string | null;
 }>;
 
+/** Raw local hitmark fields from one complete player update. */
+export type LocalHitmark = Readonly<{
+  damage: number;
+  type: number;
+  health: number;
+  totalHealth: number;
+}>;
+
 const NAME_LETTERS = '_abcdefghijklmnopqrstuvwxyz0123456789';
 
 /** Decodes a base-37 account hash and formats it like the graphical client's screen name. */
@@ -77,6 +85,7 @@ export class PublicChatTracker {
   }> | null = null;
   private animationSequence = 0;
   private movedInLastUpdate = false;
+  private hitmarks: readonly LocalHitmark[] = [];
 
   /** Whether the last complete player update explicitly contained a local walk or run step. */
   get localMoved(): boolean {
@@ -90,6 +99,11 @@ export class PublicChatTracker {
     delay: number;
   }> | null {
     return this.broken || !this.animationUpdate ? null : { ...this.animationUpdate };
+  }
+
+  /** Hitmarks in the last complete update, without attributing their cause. */
+  get localHitmarks(): readonly LocalHitmark[] {
+    return this.broken ? [] : this.hitmarks.map((hitmark) => ({ ...hitmark }));
   }
 
   /** How many other players the last complete update left in view, or null if tracking was lost. */
@@ -148,6 +162,17 @@ export class PublicChatTracker {
       };
       const messages: PackedPublicChat[] = [];
       let animation: Readonly<{ animation: number | null; delay: number }> | null = null;
+      const hitmarks: LocalHitmark[] = [];
+      const hitmark = (id: number | null): void => {
+        const fields = take(4);
+        if (id === null)
+          hitmarks.push({
+            damage: fields[0] ?? 0,
+            type: fields[1] ?? 0,
+            health: fields[2] ?? 0,
+            totalHealth: fields[3] ?? 0,
+          });
+      };
       const learned = new Map<number, string>();
       const nameOf = (id: number | null): string | null =>
         learned.get(id ?? -1) ?? this.names.get(id ?? -1) ?? null;
@@ -170,7 +195,7 @@ export class PublicChatTracker {
           while (byte() !== 10) {
             /* bounded by take */
           }
-        if ((mask & 0x10) !== 0) take(4);
+        if ((mask & 0x10) !== 0) hitmark(id);
         if ((mask & 0x20) !== 0) take(4);
         if ((mask & 0x40) !== 0) {
           const colour = byte();
@@ -188,9 +213,10 @@ export class PublicChatTracker {
         }
         if ((mask & 0x100) !== 0) take(6);
         if ((mask & 0x200) !== 0) take(9);
-        if ((mask & 0x400) !== 0) take(4);
+        if ((mask & 0x400) !== 0) hitmark(id);
       }
       if (offset !== payload.length) throw new Error('TRAILING_PLAYER_INFO');
+      this.hitmarks = hitmarks;
       this.visible = next;
       this.movedInLastUpdate = localMoved;
       if (animation) this.animationUpdate = { sequence: ++this.animationSequence, ...animation };

@@ -40,7 +40,12 @@ import type {
   SkillsView,
 } from './state/evidence.ts';
 import { packWord } from './protocol/word-pack.ts';
-import type { IdleView, LocalAnimationView, PublicChatView } from './state/public-chat-log.ts';
+import type {
+  IdleView,
+  LocalAnimationView,
+  LocalHitmarksView,
+  PublicChatView,
+} from './state/public-chat-log.ts';
 import type {
   InteractionOutcome,
   InteractionPolicy,
@@ -125,6 +130,8 @@ export type PlayerView = Readonly<{
   isIdle: () => IdleView;
   /** The last explicit local animation instruction, not a current activity or idle state. */
   localAnimation: () => LocalAnimationView;
+  /** Recent local hitmarks, without attributing their cause. */
+  localHitmarks: (after?: number) => LocalHitmarksView;
   /** The NPCs the server last reported in view, each with its server type id and tile. */
   npcs: () => NpcsView;
   /** Items lying on the ground in the zones the server keeps in sync with the character. */
@@ -264,6 +271,7 @@ export type {
 export type {
   IdleView,
   LocalAnimationView,
+  LocalHitmarksView,
   ObservedPublicChat,
   PublicChatView,
 } from './state/public-chat-log.ts';
@@ -431,6 +439,10 @@ export async function openHostSession(
         ),
       isIdle: () => internal.isIdle(),
       localAnimation: () => internal.localAnimation(),
+      localHitmarks: (after?: number) =>
+        internal.localHitmarks(
+          typeof after === 'number' && Number.isSafeInteger(after) && after > 0 ? after : 0,
+        ),
       publicChat: (after?: number) =>
         internal.publicChat(
           typeof after === 'number' && Number.isSafeInteger(after) && after > 0 ? after : 0,

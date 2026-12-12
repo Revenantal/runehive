@@ -20,7 +20,12 @@ import type { LoginResult, LoginTransport, SessionLoginInputs } from './login-se
 import { packWord } from '../protocol/word-pack.ts';
 import { SessionObservations } from './observations.ts';
 import type { BankModeEvidence } from './bank-mode-evidence.ts';
-import type { IdleView, LocalAnimationView, PublicChatView } from '../state/public-chat-log.ts';
+import type {
+  IdleView,
+  LocalAnimationView,
+  LocalHitmarksView,
+  PublicChatView,
+} from '../state/public-chat-log.ts';
 import type { PositionObservation, Tile } from '../state/position.ts';
 
 /** Host-owned transport that can hand off login bytes to ordered session observation. */
@@ -138,6 +143,11 @@ export class ClientSession {
   /** Returns recent public chat the graphical client would show, with freshness. */
   publicChat(after: number): PublicChatView {
     return this.observations.publicChat.view(after);
+  }
+
+  /** Returns bounded local hitmark observations. */
+  localHitmarks(after: number): LocalHitmarksView {
+    return this.observations.publicChat.localHitmarks(after);
   }
 
   /** Reports activity only when the latest player update explicitly shows movement. */

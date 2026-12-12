@@ -320,3 +320,56 @@ test('a remote movement update does not imply the local character moved', async 
   );
   assert.deepEqual(log.isIdle(), { status: 'unknown' });
 });
+
+test('records only complete local hitmarks, preserving gaps and stale evidence', async () => {
+  const { PublicChatLog } = await import('../src/state/public-chat-log.ts');
+  const log = new PublicChatLog();
+  const local = bits([
+    [1, 1],
+    [0, 2],
+    [0, 8],
+    [2047, 11],
+  ]);
+  assert.deepEqual(log.localHitmarks(0), { status: 'unknown', events: [], missed: false });
+  const packet = Buffer.concat([local, Buffer.from([0x90, 0x04, 3, 1, 7, 10, 0, 0, 7, 10])]);
+  log.apply(packet);
+  assert.deepEqual(log.localHitmarks(0), {
+    status: 'known',
+    events: [
+      { seq: 1, damage: 3, type: 1, health: 7, totalHealth: 10 },
+      { seq: 2, damage: 0, type: 0, health: 7, totalHealth: 10 },
+    ],
+    missed: false,
+  });
+  assert.equal(log.localHitmarks(1).events.length, 1);
+  for (let i = 0; i < 50; i++) log.apply(packet);
+  assert.equal(log.localHitmarks(0).missed, true);
+  log.apply(Buffer.concat([local, Buffer.from([0x10, 9, 1])]));
+  assert.equal(log.localHitmarks(0).status, 'stale');
+  assert.equal(log.localHitmarks(0).events.at(-1).seq, 102);
+});
+
+test('remote hitmarks are not attributed to the local character', async () => {
+  const { PublicChatLog } = await import('../src/state/public-chat-log.ts');
+  const log = new PublicChatLog();
+  const added = bits([
+    [0, 1],
+    [0, 8],
+    [42, 11],
+    [0, 5],
+    [0, 5],
+    [0, 1],
+    [0, 1],
+    [2047, 11],
+  ]);
+  log.apply(added);
+  const update = bits([
+    [0, 1],
+    [1, 8],
+    [1, 1],
+    [0, 2],
+    [2047, 11],
+  ]);
+  log.apply(Buffer.concat([update, Buffer.from([0x10, 5, 1, 5, 10])]));
+  assert.deepEqual(log.localHitmarks(0), { status: 'known', events: [], missed: false });
+});

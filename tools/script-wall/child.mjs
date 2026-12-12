@@ -79,17 +79,18 @@ function buildPlayer(init) {
       };
     };
   for (const name of ['messages', 'publicChat']) player[name] = (after) => logView(name, after);
-  player.levelChanges = (after = 0) => {
-    const view = copy(views.levelChanges);
-    if (!view) return { status: 'unknown', events: [], missed: false };
-    const since = Number.isSafeInteger(after) && after > 0 ? after : 0;
-    const first = view.events[0];
-    return {
-      status: view.status,
-      events: view.events.filter((event) => event.seq > since),
-      missed: since === 0 ? view.missed : first !== undefined && first.seq > since + 1,
+  for (const name of ['levelChanges', 'localHitmarks'])
+    player[name] = (after = 0) => {
+      const view = copy(views[name]);
+      if (!view) return { status: 'unknown', events: [], missed: false };
+      const since = Number.isSafeInteger(after) && after > 0 ? after : 0;
+      const first = view.events[0];
+      return {
+        status: view.status,
+        events: view.events.filter((event) => event.seq > since),
+        missed: since === 0 ? view.missed : first !== undefined && first.seq > since + 1,
+      };
     };
-  };
   if (init.names.includes('navigationProgress'))
     player.navigationProgress = (after = 0) => {
       const view = copy(views.navigationProgress);

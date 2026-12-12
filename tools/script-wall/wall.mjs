@@ -35,7 +35,7 @@ const viewNames = [
   'navigationProgress',
 ];
 /** Log views the child filters itself by sequence number. */
-const logNames = ['messages', 'publicChat', 'levelChanges'];
+const logNames = ['messages', 'publicChat', 'levelChanges', 'localHitmarks'];
 /** Typed action requests the host validates and performs. */
 const actionArities = Object.freeze({
   say: 1,

@@ -19,6 +19,7 @@ These methods are called on the `player` object supplied to trusted scripts; the
 
 - [`session.player.position()`](position.md) — read the most recent supported position observation.
 - [`session.player.isIdle()`](is-idle.md) — conservative activity evidence; stationary state remains unknown.
+- [`session.player.localHitmarks(after?)`](local-hitmarks.md) — read bounded local hitmark evidence without attributing an attacker.
 - [`session.player.localAnimation()`](local-animation.md) — read the last explicit local animation instruction, not a current idle state.
 - [`session.player.runEnergy()`](run-energy.md) — read the last reported whole-percent run energy, not run mode.
 - [`session.player.runMode()`](run-mode.md) — read the server's persistent walk or run setting.
