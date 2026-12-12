@@ -112,6 +112,7 @@ function buildPlayer(init) {
     pressMainButton: 1,
     setRunMode: 1,
     setBankMode: 1,
+    scrollContainer: 2,
     interactContainer: 1,
     interactInventory: 1,
     useInventoryOnInventory: 2,

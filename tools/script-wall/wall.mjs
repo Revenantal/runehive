@@ -47,6 +47,7 @@ const actionArities = Object.freeze({
   pressMainButton: 1,
   setRunMode: 1,
   setBankMode: 1,
+  scrollContainer: 2,
   interactContainer: 1,
   interactInventory: 1,
   useInventoryOnInventory: 2,
@@ -374,6 +375,11 @@ async function runInWall({ scriptPath, player, signal, event, limits = {} }, sou
         ))
     )
       return finish('killed', 'INVALID_REQUEST');
+    if (
+      method === 'scrollContainer' &&
+      !args.every((value) => Number.isSafeInteger(value) && value >= 0 && value <= 65535)
+    )
+      return finish('killed', 'INVALID_REQUEST');
     const trailing = args.length > actionArities[method] ? args.at(-1) : undefined;
     if (trailing !== undefined) {
       if (!trailing || typeof trailing !== 'object' || Array.isArray(trailing))
@@ -440,9 +446,15 @@ async function runInWall({ scriptPath, player, signal, event, limits = {} }, sou
       const value =
         method === 'cancelNavigation'
           ? await player.cancelNavigation()
-          : trailing === undefined
-            ? await player[method](...args, deadline)
-            : await player[method](...args.slice(0, -1), deadline, trailing);
+          : method === 'scrollContainer'
+            ? player
+                .containers?.()
+                ?.containers?.some((container) => container.component === args[0])
+              ? await player.scrollContainer(...args)
+              : null
+            : trailing === undefined
+              ? await player[method](...args, deadline)
+              : await player[method](...args.slice(0, -1), deadline, trailing);
       if (accepting) {
         // The result must not overtake the host's current perception in the child stream.
         push();

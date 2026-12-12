@@ -18,6 +18,8 @@ The ordinary side-tab backpack is not a side interface; use `inventory()` and `i
 
 Sets the local scroll offset, in pixels, of the layer around one observed grid, as the graphical client's scrollbar or wheel would. Nothing is sent: the server never learns the scroll position. It returns the clamped offset, or `null` if the component is not an observed grid in a scrollable layer. A server-requested scroll position replaces a local one, and the offset survives closing and reopening the interface, as the client's component field does.
 
+Trusted scripts and the monitor call this synchronously. Sealed scripts must use `await player.scrollContainer(component, offset)`: the IPC call is asynchronous and counts against the wall's action-call quota. Both arguments must be integers from 0 through 65535; malformed requests terminate the sealed run. The host must grant the capability, and rechecks the component against its current container view before calling the host scroll; an absent grid returns `null`. The current view is refreshed before the response, so `player.containers()` after the await reflects the scroll when the view is available. The host may still refuse with `null` if the grid no longer has a scrollable layer.
+
 ## `interactContainer({ component, slot, item, option }, signal, guard?)`
 
 An optional `{ messageAfter }` guard refuses the request unsent if current host message evidence is incomplete or includes a newer death. If death or lost message evidence is observed after sending and before completion, the result is unknown and remains gated.
@@ -27,5 +29,5 @@ Requests one numbered option on an observed, currently clickable slot and resolv
 ## Limits to know
 
 - Some grid options cannot complete through this API. A bank's "Withdraw-X" asks the player to type a number, which is not supported, and a withdrawal that fails (for example a full backpack) only sends a game message and leaves the slot unchanged. Both end `unknown` with `requestSent: true`, which blocks further bot actions until recovery. Prefer the fixed-amount options, and check backpack space first.
-- `scrollContainer` is available to trusted scripts and the monitor, not to sealed samples, which therefore see only the slots clickable at the initial offset. Local scrolling does not change `revision`, which counts server interface updates.
+- Local scrolling does not change `revision`, which counts server interface updates.
 - A layer the server has repositioned, or whose scroll is unknown, is treated as covering its parent's whole area, which hides the slots it overlaps.

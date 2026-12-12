@@ -18,7 +18,13 @@ import { HostInteraction } from '../../packages/headless-client/src/session/host
 import { HostDialogue } from '../../packages/headless-client/src/session/host-dialogue.ts';
 import { InterfaceTracker } from '../../packages/headless-client/src/state/interfaces.ts';
 import { decodeInterfaceComponents } from '../../packages/headless-client/src/interface/components.ts';
-import { archive, label, layer } from '../../packages/headless-client/tests/interface-fixture.mjs';
+import {
+  archive,
+  itemGrid,
+  label,
+  layer,
+  positionedLayer,
+} from '../../packages/headless-client/tests/interface-fixture.mjs';
 import { GameEvidence } from '../../packages/headless-client/src/state/evidence.ts';
 import { withLocalJourney } from '../../tools/headless-client/script-local-journey.mjs';
 
@@ -603,6 +609,133 @@ test('sealed action results follow an immediate refreshed observation', { skip }
     }),
     { status: 'finished', reason: 'completed' },
   );
+});
+
+test(
+  'sealed scrolling refreshes the real host container view and sends no packet',
+  { skip },
+  async (t) => {
+    const file = await script(
+      t,
+      `export async function run(player) {
+    if (player.containers().containers[0].slots[0].slot !== 0) throw new Error('initial');
+    if (await player.scrollContainer(3, 40) !== 40) throw new Error('scroll');
+    const view = player.containers().containers[0];
+    if (view.scroll.offset !== 40 || view.slots[0].slot !== 3) throw new Error('stale');
+    if (await player.scrollContainer(99, 5) !== null) throw new Error('fabricated');
+    if (await player.scrollContainer(3, 65535) !== 142) throw new Error('clamp');
+  }`,
+    );
+    const tracker = new InterfaceTracker();
+    tracker.setComponents(
+      decodeInterfaceComponents(
+        archive(
+          positionedLayer(1, [{ id: 2, x: 0, y: 0 }], 100, 70, 0),
+          positionedLayer(2, [{ id: 3, x: 5, y: 5 }], 100, 70, 212),
+          itemGrid(3, { width: 2, height: 6 }),
+        ),
+      ),
+    );
+    tracker.apply({ name: 'IF_SETTAB', payload: Uint8Array.from([0, 1, 0]) });
+    tracker.apply({ name: 'IF_OPENMAIN', payload: Uint8Array.from([0, 1]) });
+    let sends = 0;
+    const host = new HostDialogue(
+      {
+        container: () => ({
+          status: 'known',
+          slots: [
+            { slot: 0, item: 100, count: 7 },
+            { slot: 3, item: 101, count: 2 },
+          ],
+        }),
+        send: async () => {
+          sends++;
+        },
+      },
+      tracker,
+    );
+    const player = {
+      ...fakePlayer(),
+      containers: () => host.containers(),
+      scrollContainer: (component, offset) => host.scrollContainer(component, offset),
+    };
+    assert.deepEqual(
+      await runSealedScript({ scriptPath: file, player, limits: { viewIntervalMs: 10000 } }),
+      { status: 'finished', reason: 'completed' },
+    );
+    assert.equal(sends, 0);
+  },
+);
+
+test('sealed scroll preserves host refusal and consumes the action quota', { skip }, async (t) => {
+  const file = await script(
+    t,
+    `export async function run(player) {
+    if (await player.scrollContainer(3, 1) !== null) throw new Error('refusal');
+    await player.scrollContainer(3, 2);
+  }`,
+  );
+  let calls = 0;
+  const player = {
+    ...fakePlayer(),
+    containers: () => ({ containers: [{ component: 3 }] }),
+    scrollContainer: () => {
+      calls++;
+      return null;
+    },
+  };
+  assert.deepEqual(await runSealedScript({ scriptPath: file, player, limits: { totalCalls: 1 } }), {
+    status: 'killed',
+    reason: 'QUOTA_EXCEEDED',
+  });
+  assert.equal(calls, 1);
+});
+
+test('sealed scroll rejects malformed IPC and requires a host grant', { skip }, async (t) => {
+  for (const args of [
+    [-1, 0],
+    [3, -1],
+    [3, 1.5],
+    [3, 65536],
+    [65536, 0],
+    [3, null],
+    [3, 0, {}],
+    [3],
+  ]) {
+    const file = await script(
+      t,
+      `export async function run() {
+      process.stdout.write(JSON.stringify({t:'call',id:1,method:'scrollContainer',args:${JSON.stringify(args)}}) + '\\n');
+      await new Promise(() => {});
+    }`,
+    );
+    let calls = 0;
+    const player = {
+      ...fakePlayer(),
+      containers: () => ({ containers: [{ component: 3 }] }),
+      scrollContainer: () => {
+        calls++;
+        return 0;
+      },
+    };
+    assert.deepEqual(await runSealedScript({ scriptPath: file, player }), {
+      status: 'killed',
+      reason: 'INVALID_REQUEST',
+    });
+    assert.equal(calls, 0);
+  }
+  const file = await script(
+    t,
+    `export async function run(player) {
+    if ('scrollContainer' in player) throw new Error('unexpected grant');
+    process.stdout.write(JSON.stringify({t:'call',id:1,method:'scrollContainer',args:[3,0]}) + '\\n');
+    await new Promise(() => {});
+  }`,
+  );
+  assert.deepEqual(await runSealedScript({ scriptPath: file, player: fakePlayer() }), {
+    status: 'killed',
+    reason: 'INVALID_REQUEST',
+  });
 });
 
 test('sealed NPC actions preserve a validated interface-change criterion', { skip }, async (t) => {
