@@ -180,6 +180,13 @@ export type PlayerView = Readonly<{
     signal: AbortSignal,
     guard?: Readonly<{ messageAfter: number }>,
   ) => Promise<MainButtonOutcome>;
+  /** Withdraws a count using an observed Withdraw-X option and fresh prompt. */
+  withdrawX?: (
+    target: ContainerTarget,
+    count: number,
+    signal: AbortSignal,
+    guard?: Readonly<{ messageAfter: number }>,
+  ) => Promise<MainButtonOutcome>;
   /** Presses one observed main-interface button against an exact snapshot. */
   pressMainButton?: (target: MainButtonTarget, signal: AbortSignal) => Promise<MainButtonOutcome>;
   /** Requests an observed backpack item's validated menu option. */
@@ -345,6 +352,7 @@ export async function openHostSession(
             npcOptions: (type) => options.dialogue?.npcOptions?.(type) ?? null,
             runMode: () => internal.evidence.runMode(),
             bankMode: () => internal.bankModeEvidence.latestReport(),
+            countPrompt: () => internal.countPrompt(),
             container: (component: number) => internal.evidence.container(component),
             runEnergy: () => internal.evidence.runEnergy(),
             controlsTabAssigned: () => internal.evidence.controlsTabAssigned(),
@@ -423,6 +431,12 @@ export async function openHostSession(
               deadline: AbortSignal,
               guard?: Readonly<{ messageAfter: number }>,
             ) => dialogue.interactContainer(target, deadline, guard),
+            withdrawX: (
+              target: ContainerTarget,
+              count: number,
+              deadline: AbortSignal,
+              guard?: Readonly<{ messageAfter: number }>,
+            ) => dialogue.withdrawX(target, count, deadline, guard),
             interactInventory: (target: InventoryTarget, deadline: AbortSignal) =>
               dialogue.interactInventory(target, deadline),
             useInventoryOnInventory: (

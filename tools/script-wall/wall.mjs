@@ -49,6 +49,7 @@ const actionArities = Object.freeze({
   setBankMode: 1,
   scrollContainer: 2,
   interactContainer: 1,
+  withdrawX: 2,
   interactInventory: 1,
   useInventoryOnInventory: 2,
   navigateTo: 1,
@@ -370,6 +371,7 @@ async function runInWall({ scriptPath, player, signal, event, limits = {} }, sou
             'continueDialogue',
             'chooseDialogue',
             'interactContainer',
+            'withdrawX',
             'useInventoryOnInventory',
           ].includes(method) && args.length === actionArities[method] + 1
         ))
@@ -406,7 +408,7 @@ async function runInWall({ scriptPath, player, signal, event, limits = {} }, sou
           )) ||
         (method === 'interactNpc' &&
           (keys.join(',') !== 'until' || trailing.until !== 'main-interface-changed')) ||
-        (['useInventoryOnInventory', 'interactContainer'].includes(method) &&
+        (['useInventoryOnInventory', 'interactContainer', 'withdrawX'].includes(method) &&
           (keys.join(',') !== 'messageAfter' || !validInteractionGuard(trailing))) ||
         (method === 'continueDialogue' &&
           (![

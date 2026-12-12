@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decodeInterfaceComponents } from '../src/interface/components.ts';
 import { HostDialogue } from '../src/session/host-dialogue.ts';
+import { SessionObservations } from '../src/session/observations.ts';
 import { InterfaceTracker } from '../src/state/interfaces.ts';
 import { archive, itemGrid, positionedLayer } from './interface-fixture.mjs';
 
 const packet = (name, bytes) => ({ name, payload: Uint8Array.from(bytes) });
 
-function setup(clientCode = 0, messages) {
+function setup(clientCode = 0, messages, countPrompt) {
   const tracker = new InterfaceTracker();
   tracker.setComponents(
     decodeInterfaceComponents(
@@ -25,7 +26,7 @@ function setup(clientCode = 0, messages) {
     { slot: 3, item: 101, count: 2 },
     { slot: 9, item: 102, count: 1 },
   ];
-  const state = { slots };
+  const state = { slots, prompt: 0 };
   const sent = [];
   let onSend = () => {};
   const actions = new HostDialogue(
@@ -35,6 +36,13 @@ function setup(clientCode = 0, messages) {
           ? { status: 'known', slots: state.slots }
           : { status: 'unknown', slots: [] },
       messages,
+      countPrompt:
+        countPrompt ??
+        (() => ({
+          sequence: state.prompt,
+          open: state.promptOpen ?? true,
+          fresh: state.promptFresh ?? true,
+        })),
       npcs: () => ({ status: 'known', npcs: [] }),
       hasUnresolvedMovement: () => false,
       send: async (build) => {
@@ -258,4 +266,147 @@ test('a bank-style side grid is observed in its own panel and hidden by server s
   );
   tracker.apply(packet('IF_OPENMAIN', [0, 1]));
   assert.equal(tracker.visibleGrids().has(11), false);
+});
+
+test('withdrawX sends one option then one count after a fresh prompt and observes a slot change', async () => {
+  const { actions, sent, state, whenSent } = setup();
+  state.prompt = 3;
+  whenSent(() => {
+    if (sent.length === 1) state.prompt++;
+    else state.slots = [{ slot: 0, item: 100, count: 4 }];
+  });
+  const result = await actions.withdrawX(
+    { component: 3, slot: 0, item: 100, option: 3 },
+    3,
+    forever(),
+  );
+  assert.deepEqual(
+    [result.status, result.reason, result.requestSent],
+    ['completed', 'slot-changed', true],
+  );
+  assert.deepEqual(sent, [
+    [239, 0, 100, 0, 0, 0, 3],
+    [102, 0, 0, 0, 3],
+  ]);
+  assert.equal(actions.mainActionUnresolved, false);
+});
+
+test('withdrawX refuses invalid count and non-X option without sending', async () => {
+  const { actions, sent } = setup();
+  const target = { component: 3, slot: 0, item: 100, option: 3 };
+  for (const count of [undefined, 0, -1, 1.5, 2147483648])
+    assert.equal((await actions.withdrawX(target, count, forever())).reason, 'invalid-count');
+  assert.equal(
+    (await actions.withdrawX({ ...target, option: 1 }, 2, forever())).reason,
+    'option-unavailable',
+  );
+  assert.deepEqual(sent, []);
+});
+
+test('withdrawX missing or competing prompt and human input leave one unresolved action', async () => {
+  for (const scenario of ['missing', 'multiple', 'human', 'context']) {
+    const { actions, sent, state, whenSent } = setup();
+    whenSent(() => {
+      if (scenario === 'multiple') state.prompt += 2;
+      if (scenario === 'human') {
+        state.prompt++;
+        actions.noteHumanInput();
+      }
+      if (scenario === 'context') {
+        state.prompt++;
+        state.slots = [];
+      }
+    });
+    const result = await actions.withdrawX(
+      { component: 3, slot: 0, item: 100, option: 3 },
+      2,
+      AbortSignal.timeout(120),
+    );
+    assert.equal(result.status, 'unknown', scenario);
+    assert.equal(result.requestSent, true);
+    assert.equal(sent.length, 1);
+    assert.equal(actions.mainActionUnresolved, true);
+    assert.equal(
+      (await actions.interactContainer({ component: 3, slot: 0, item: 100, option: 1 }, forever()))
+        .reason,
+      'action-unresolved',
+    );
+  }
+});
+
+test('withdrawX count send failure stays unresolved and is never retried', async () => {
+  const { actions, sent, state, whenSent } = setup();
+  whenSent(() => {
+    if (sent.length === 1) state.prompt++;
+    else throw new Error('write failed');
+  });
+  const result = await actions.withdrawX(
+    { component: 3, slot: 0, item: 100, option: 3 },
+    2,
+    forever(),
+  );
+  assert.deepEqual(
+    [result.status, result.reason, result.requestSent],
+    ['unknown', 'send-failed', true],
+  );
+  assert.equal(sent.length, 2);
+  assert.equal(actions.mainActionUnresolved, true);
+});
+
+test('withdrawX after count with no result remains unknown and gated', async () => {
+  const { actions, sent, state, whenSent } = setup();
+  whenSent(() => {
+    if (sent.length === 1) state.prompt++;
+  });
+  const result = await actions.withdrawX(
+    { component: 3, slot: 0, item: 100, option: 3 },
+    2,
+    AbortSignal.timeout(120),
+  );
+  assert.equal(result.status, 'unknown');
+  assert.equal(result.requestSent, true);
+  assert.equal(sent.length, 2);
+  assert.equal(actions.mainActionUnresolved, true);
+});
+
+test('withdrawX does not send a count for a closed or unsettled fresh prompt', async () => {
+  for (const scenario of ['closed', 'partial']) {
+    const { actions, sent, state, whenSent } = setup();
+    whenSent(() => {
+      state.prompt++;
+      if (scenario === 'closed') state.promptOpen = false;
+      else state.promptFresh = false;
+    });
+    const result = await actions.withdrawX(
+      { component: 3, slot: 0, item: 100, option: 3 },
+      2,
+      AbortSignal.timeout(120),
+    );
+    assert.equal(result.status, 'unknown');
+    assert.equal(result.requestSent, true);
+    assert.equal(sent.length, 1);
+    assert.equal(actions.mainActionUnresolved, true);
+  }
+});
+
+test('withdrawX does not send a count after prompt and same-ID main reopen in one chunk', async () => {
+  const observations = new SessionObservations({ nextInt: 0 });
+  const { actions, sent, tracker, whenSent } = setup(0, undefined, () =>
+    observations.countPrompt(),
+  );
+  whenSent(() => {
+    observations.receive(Uint8Array.from([210, 211, 0, 1]));
+    tracker.apply(packet('IF_OPENMAIN', [0, 1]));
+  });
+  const result = await actions.withdrawX(
+    { component: 3, slot: 0, item: 100, option: 3 },
+    2,
+    forever(),
+  );
+  assert.deepEqual(
+    [result.status, result.reason, result.requestSent],
+    ['unknown', 'prompt-closed', true],
+  );
+  assert.equal(sent.length, 1);
+  assert.equal(actions.mainActionUnresolved, true);
 });

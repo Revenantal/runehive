@@ -32,6 +32,7 @@ const interactionCategory = Object.freeze({
   setRunMode: 'interface',
   setBankMode: 'interface',
   interactContainer: 'inventory',
+  withdrawX: 'inventory',
 });
 
 /** Runs one trusted script against one formal host-owned ordinary-player session. */

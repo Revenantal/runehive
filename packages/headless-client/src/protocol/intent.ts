@@ -6,11 +6,23 @@ const npcOpcodes = [236, 233, 223, 147, 189] as const;
 const CONTINUE_OPCODE = 72;
 /** IF_BUTTON: press an interface button. */
 const BUTTON_OPCODE = 9;
+/** RESUME_P_COUNTDIALOG: submit the entered count as a signed 32-bit integer. */
+const COUNT_DIALOG_OPCODE = 102;
 const heldOpcodes = [185, 2, 123, 216, 42] as const;
 const inventoryButtonOpcodes = [74, 82, 239, 179, 46] as const;
 
 const valid16 = (value: number): boolean =>
   Number.isSafeInteger(value) && value >= 0 && value <= 0xffff;
+
+/** Encodes a positive count for the client's count-dialog response. */
+export function encodeCountDialog(cipher: OpcodeCipher, count: number): Uint8Array {
+  if (!Number.isSafeInteger(count) || count < 1 || count > 0x7fffffff)
+    throw new Error('INVALID_COUNT_DIALOG_VALUE');
+  const bytes = Buffer.alloc(5);
+  bytes[0] = (COUNT_DIALOG_OPCODE + cipher.nextInt) & 255;
+  bytes.writeInt32BE(count, 1);
+  return bytes;
+}
 
 /** Encodes one numbered option on an NPC, validating before the cipher is used. */
 export function encodeNpcOption(cipher: OpcodeCipher, index: number, option: number): Uint8Array {

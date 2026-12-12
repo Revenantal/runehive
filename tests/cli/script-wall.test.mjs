@@ -1221,3 +1221,33 @@ test(
     );
   },
 );
+
+test('sealed withdrawX forwards count and guard as one action', { skip }, async (t) => {
+  const file = await script(
+    t,
+    `export async function run(player) {
+    const result = await player.withdrawX({component:3,slot:0,item:100,option:3}, 4, new AbortController().signal, {messageAfter:0});
+    if (result.status !== 'completed') throw new Error('withdraw');
+  }`,
+  );
+  const calls = [];
+  const player = {
+    ...fakePlayer(),
+    withdrawX: async (target, count, signal, guard) => {
+      assert.ok(signal instanceof AbortSignal);
+      calls.push({ target, count, guard });
+      return { status: 'completed' };
+    },
+  };
+  assert.deepEqual(await runSealedScript({ scriptPath: file, player }), {
+    status: 'finished',
+    reason: 'completed',
+  });
+  assert.deepEqual(calls, [
+    {
+      target: { component: 3, slot: 0, item: 100, option: 3 },
+      count: 4,
+      guard: { messageAfter: 0 },
+    },
+  ]);
+});

@@ -12,6 +12,7 @@ export const actionMethods = Object.freeze([
   'setRunMode',
   'setBankMode',
   'interactContainer',
+  'withdrawX',
   'interactInventory',
   'useInventoryOnInventory',
 ]);

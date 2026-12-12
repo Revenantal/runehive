@@ -26,8 +26,14 @@ An optional `{ messageAfter }` guard refuses the request unsent if current host 
 
 Requests one numbered option on an observed, currently clickable slot and resolves to `{ status, reason, requestSent, view }`. It is refused before sending (`requestSent: false`) for an invalid target, an unobserved or non-clickable slot or a different item (`slot-unavailable`), or an option the grid does not define (`option-unavailable`), and for the same arbitration reasons as other actions. After sending, `completed` means that slot's contents (`slot-changed`) or the main interface (`main-changed`) changed, which is evidence and not proof of the amount or cause; `unknown` leaves the request unresolved and blocks further bot actions. It is never retried automatically.
 
+## `withdrawX(target, count, signal, guard?)`
+
+Uses a currently clickable slot and its observed `Withdraw-X` option, waits for a fresh server count prompt, sends one positive signed 32-bit count, and waits for the same slot or main-interface change as `interactContainer`. Both packets form one action and one durable recovery marker. Any uncertainty after the first send, including a competing observed human input, missing prompt, cancellation, or failed write, returns `unknown` and requires recovery; it never retries. The optional message guard has the same semantics as `interactContainer`.
+
+The prompt has no target or correlation identifier. Freshness, timing, unchanged observed context and absence of observed competing input are pragmatic evidence, not proof that the prompt belongs to this request. Likewise, a subsequent slot change does not prove the amount or cause. Unobserved competing input or server activity can still make attribution wrong. Check inventory and bank evidence before and after acting.
+
 ## Limits to know
 
-- Some grid options cannot complete through this API. A bank's "Withdraw-X" asks the player to type a number, which is not supported, and a withdrawal that fails (for example a full backpack) only sends a game message and leaves the slot unchanged. Both end `unknown` with `requestSent: true`, which blocks further bot actions until recovery. Prefer the fixed-amount options, and check backpack space first.
+- Some grid options cannot complete through this API. A withdrawal that fails (for example a full backpack) may only send a game message and leave the slot unchanged. Such requests end `unknown` with `requestSent: true`, which blocks further bot actions until recovery. Prefer the fixed-amount options, and check backpack space first.
 - Local scrolling does not change `revision`, which counts server interface updates.
 - A layer the server has repositioned, or whose scroll is unknown, is treated as covering its parent's whole area, which hides the slots it overlaps.

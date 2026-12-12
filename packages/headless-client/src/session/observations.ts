@@ -30,6 +30,9 @@ export class SessionObservations {
   private readonly groundTracker = new GroundItemTracker();
   readonly interfaceState = new InterfaceTracker();
   readonly bankMode = new BankModeEvidence(this.interfaceState, this.serverVarps);
+  private countPromptSequence = 0;
+  private countPromptOpen = false;
+  private inputPending = false;
   private failure: string | null = null;
   private receiving = false;
   private readonly queuedChunks: Uint8Array[] = [];
@@ -106,6 +109,14 @@ export class SessionObservations {
         // reported by that same update can still be recognised.
         if (packet.name === 'REBUILD_NORMAL') rebuildPending = true;
         else this.scene.onPacket(packet.name);
+        if (packet.name === 'P_COUNTDIALOG') {
+          this.countPromptSequence++;
+          this.countPromptOpen = true;
+        } else if (
+          ['IF_OPENMAIN_SIDE', 'IF_CLOSE', 'IF_OPENMAIN', 'IF_OPENSIDE'].includes(packet.name)
+        ) {
+          this.countPromptOpen = false;
+        }
         this.evidence.apply(packet);
         this.serverVarps.apply(packet);
         this.uiState.apply(packet);
@@ -161,6 +172,7 @@ export class SessionObservations {
 
   /** Withholds shared-stream freshness until all known pending input is applied. */
   private setInputPending(pending: boolean, scenePending: boolean = pending): void {
+    this.inputPending = pending;
     if (pending) this.bankMode.notePending();
     this.scene.setInputIncomplete(scenePending);
     this.uiState.setInputIncomplete(pending);
@@ -181,6 +193,15 @@ export class SessionObservations {
     this.interfaceState.invalidate();
     this.scene.disconnect();
     this.journal.disconnect();
+  }
+
+  /** Reports prompt state only after all received packet input is settled. */
+  countPrompt(): Readonly<{ sequence: number; open: boolean; fresh: boolean }> {
+    return {
+      sequence: this.countPromptSequence,
+      open: this.countPromptOpen,
+      fresh: !this.inputPending && this.failure === null,
+    };
   }
 
   /** Returns ground items in the zones the server keeps in sync, with freshness. */

@@ -115,6 +115,7 @@ function buildPlayer(init) {
     setBankMode: 1,
     scrollContainer: 2,
     interactContainer: 1,
+    withdrawX: 2,
     interactInventory: 1,
     useInventoryOnInventory: 2,
     navigateTo: 1,
@@ -134,6 +135,7 @@ function buildPlayer(init) {
           'continueDialogue',
           'chooseDialogue',
           'interactContainer',
+          'withdrawX',
           'useInventoryOnInventory',
         ].includes(name) &&
         forwarded.at(-1) === undefined

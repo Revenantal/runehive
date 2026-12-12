@@ -1,5 +1,6 @@
 import {
   encodeButton,
+  encodeCountDialog,
   encodeContinue,
   encodeHeldOption,
   encodeHeldUse,
@@ -94,6 +95,7 @@ export type ContainerTarget = Readonly<{
 /** Session pieces the actions need; none expose credentials or lifecycle control. */
 export type DialogueSession = Readonly<{
   container?(component: number): ContainerView;
+  countPrompt?(): Readonly<{ sequence: number; open: boolean; fresh: boolean }>;
   runMode?(): RunModeView;
   runEnergy?(): RunEnergyView;
   controlsTabAssigned?(): boolean;
@@ -511,6 +513,26 @@ export class HostDialogue {
     signal: AbortSignal,
     guard?: Readonly<{ messageAfter: number }>,
   ): Promise<MainButtonOutcome> {
+    return this.containerAction(target, signal, guard);
+  }
+
+  /** Withdraws a count through an observed Withdraw-X option and a fresh count prompt. */
+  async withdrawX(
+    target: ContainerTarget,
+    count: number,
+    signal: AbortSignal,
+    guard?: Readonly<{ messageAfter: number }>,
+  ): Promise<MainButtonOutcome> {
+    return this.containerAction(target, signal, guard, count ?? NaN);
+  }
+
+  /** Validates and performs either one grid option or the two-phase withdrawal. */
+  private async containerAction(
+    target: ContainerTarget,
+    signal: AbortSignal,
+    guard?: Readonly<{ messageAfter: number }>,
+    count?: number,
+  ): Promise<MainButtonOutcome> {
     const outcome = (
       status: 'completed' | 'unknown',
       reason: string,
@@ -536,6 +558,18 @@ export class HostDialogue {
     if (!container || !slot) return outcome('unknown', 'slot-unavailable', false);
     if (!container.options.some((entry) => entry.number === target.option))
       return outcome('unknown', 'option-unavailable', false);
+    if (count !== undefined && (!Number.isSafeInteger(count) || count < 1 || count > 0x7fffffff))
+      return outcome('unknown', 'invalid-count', false);
+    if (
+      count !== undefined &&
+      !container.options.some(
+        (entry) => entry.number === target.option && entry.label === 'Withdraw-X',
+      )
+    )
+      return outcome('unknown', 'option-unavailable', false);
+    const promptBefore = count === undefined ? undefined : this.session.countPrompt?.();
+    if (count !== undefined && (!promptBefore || !promptBefore.fresh))
+      return outcome('unknown', 'prompt-unavailable', false);
     const before = this.tracker.mainInterface();
     if (
       guard !== undefined &&
@@ -547,6 +581,77 @@ export class HostDialogue {
     const guardFailure = this.messageGuard(guard?.messageAfter);
     if (guardFailure) return outcome('unknown', guardFailure, false);
     this.mainUnresolved = true;
+    const observe = () => {
+      const current = this.tracker.mainInterface();
+      if (current.status === 'known' && current.main?.id !== before.main?.id) return 'main-changed';
+      const observed = this.session.container?.(target.component);
+      if (observed?.status === 'known') {
+        const now = observed.slots.find((entry) => entry.slot === target.slot);
+        if (!now || now.item !== slot.item || now.count !== slot.count) return 'slot-changed';
+      }
+      return null;
+    };
+    if (count !== undefined && promptBefore !== undefined) {
+      this.busy = true;
+      this.humanInput = false;
+      try {
+        try {
+          await this.session.send(
+            (cipher) =>
+              encodeInventoryButton(
+                cipher,
+                target.item,
+                target.slot,
+                target.component,
+                target.option,
+              ),
+            signal,
+          );
+        } catch {
+          return outcome('unknown', 'send-failed', true);
+        }
+        let countSent = false;
+        for (;;) {
+          if (this.humanInput) return outcome('unknown', 'human-input-observed', true);
+          if (this.tracker.dialogue().status !== 'known')
+            return outcome('unknown', 'session-lost', true);
+          const failure = this.messageGuard(guard?.messageAfter);
+          if (failure)
+            return outcome(
+              'unknown',
+              failure === 'guard-death-observed' ? 'death-observed' : 'message-evidence-lost',
+              true,
+            );
+          if (signal.aborted) return outcome('unknown', 'no-response-observed', true);
+          const prompt = this.session.countPrompt?.();
+          if (prompt === undefined || prompt.sequence > promptBefore.sequence + 1)
+            return outcome('unknown', 'prompt-ambiguous', true);
+          if (!countSent) {
+            if (observe()) return outcome('unknown', 'context-changed', true);
+            if (prompt.sequence === promptBefore.sequence + 1 && prompt.fresh && !prompt.open)
+              return outcome('unknown', 'prompt-closed', true);
+            if (prompt.sequence === promptBefore.sequence + 1 && prompt.fresh && prompt.open) {
+              try {
+                await this.session.send((cipher) => encodeCountDialog(cipher, count), signal);
+              } catch {
+                return outcome('unknown', 'send-failed', true);
+              }
+              countSent = true;
+              continue;
+            }
+          } else {
+            const reason = observe();
+            if (reason) {
+              this.mainUnresolved = false;
+              return outcome('completed', reason, true);
+            }
+          }
+          await new Promise((resolve) => setTimeout(resolve, pollMs));
+        }
+      } finally {
+        this.busy = false;
+      }
+    }
     const result = await this.run(
       (cipher) =>
         encodeInventoryButton(cipher, target.item, target.slot, target.component, target.option),

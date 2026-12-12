@@ -97,6 +97,11 @@ export class ClientSession {
     return this.observations.interfaceState;
   }
 
+  /** Returns the internal count prompt observation. */
+  countPrompt(): Readonly<{ sequence: number; open: boolean; fresh: boolean }> {
+    return this.observations.countPrompt();
+  }
+
   /** Returns internal bank-mode evidence without exposing selector actions to scripts. */
   get bankModeEvidence(): BankModeEvidence {
     return this.observations.bankMode;

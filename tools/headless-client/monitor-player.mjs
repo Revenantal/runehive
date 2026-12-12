@@ -149,6 +149,15 @@ export function monitorPlayer(player, notify) {
           () => player.interactContainer(target, signal, guard),
         ),
     }),
+    ...(player.withdrawX && {
+      withdrawX: (target, count, signal, guard) =>
+        observeDialogueAction(
+          notify,
+          'withdraw-x',
+          { component: target?.component, slot: target?.slot, count },
+          () => player.withdrawX(target, count, signal, guard),
+        ),
+    }),
     ...(player.pressMainButton && {
       pressMainButton: (target, signal) =>
         observeDialogueAction(notify, 'main-button', { component: target?.component }, () =>
