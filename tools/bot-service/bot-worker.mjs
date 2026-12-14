@@ -7,6 +7,34 @@ let started = false;
 let finished = false;
 let workerMonitor;
 const recoveryRequests = new Map();
+const grantRequests = new Map();
+/** Sends only the item request and durable action id; staff credentials remain in the host. */
+function requestGrant({ actionId, item, count, signal }) {
+  if (!process.connected || signal.aborted || grantRequests.size >= 1)
+    return Promise.resolve({ status: 'unknown', stage: 'before-command' });
+  const requestId = randomUUID();
+  return new Promise((resolve) => {
+    const finish = (result, cancel = false) => {
+      if (!grantRequests.delete(requestId)) return;
+      clearTimeout(timer);
+      signal.removeEventListener('abort', onAbort);
+      if (cancel) report({ type: 'dev-grant-cancel', requestId });
+      resolve(result);
+    };
+    const onAbort = () => finish({ status: 'unknown', stage: 'cancelled' }, true);
+    const timer = setTimeout(onAbort, 16000);
+    grantRequests.set(requestId, { finish });
+    signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      process.send({ type: 'dev-grant', requestId, actionId, item, count }, (error) => {
+        if (error) finish({ status: 'unknown', stage: 'before-command' }, true);
+      });
+    } catch {
+      finish({ status: 'unknown', stage: 'before-command' }, true);
+    }
+    if (signal.aborted) onAbort();
+  });
+}
 /** Waits for a bounded durable-write acknowledgement before continuing. */
 function recoveryRequest(type, message) {
   if (!process.connected || recoveryRequests.size >= 32)
@@ -45,13 +73,29 @@ process.on('disconnect', () => {
     pending.reject(new Error('RECOVERY_UNAVAILABLE'));
   }
   recoveryRequests.clear();
+  for (const pending of grantRequests.values())
+    pending.finish({ status: 'unknown', stage: 'cancelled' });
   if (started && !finished) process.kill(process.pid, 'SIGTERM');
   else if (!started) process.exitCode = 1;
 });
 
 process.on('message', async (input) => {
   if (started) {
-    if (
+    if (input?.type === 'dev-grant-response' && typeof input.requestId === 'string') {
+      const result = input.result;
+      grantRequests.get(input.requestId)?.finish(
+        result?.status === 'submitted'
+          ? {
+              status: 'submitted',
+              ...(Number.isSafeInteger(result.expectedItem) &&
+              result.expectedItem >= 0 &&
+              result.expectedItem <= 65534
+                ? { expectedItem: result.expectedItem }
+                : {}),
+            }
+          : { status: 'unknown', stage: 'command' },
+      );
+    } else if (
       [
         'recovery-walk-response',
         'recovery-chat-response',
@@ -101,14 +145,11 @@ process.on('message', async (input) => {
       typeof input.debug !== 'boolean' ||
       typeof input.recovery !== 'boolean' ||
       (input.debug && !input.monitor) ||
-      (input.dev !== null &&
-        input.dev !== undefined &&
-        (!input.monitor ||
-          typeof input.dev.account !== 'string' ||
-          typeof input.dev.password !== 'string'))
+      typeof input.dev !== 'boolean' ||
+      (input.dev && !input.monitor)
     )
       throw new Error('INVALID_WORKER_REQUEST');
-    dev = input.dev ?? null;
+    dev = input.dev;
     request = parseControlRequest(input.request);
     monitorEnabled = input.monitor;
     debugEnabled = input.debug;
@@ -138,11 +179,10 @@ process.on('message', async (input) => {
         ...process.env,
         RUNEHIVE_EXPERIMENT_ACCOUNT: request.name,
         RUNEHIVE_EXPERIMENT_PASSWORD: request.password,
-        // Held only in this worker's memory, handed over the private start message.
-        ...(dev ? { RUNEHIVE_DEV_ACCOUNT: dev.account, RUNEHIVE_DEV_PASSWORD: dev.password } : {}),
       },
       services: {
         ...(workerMonitor ? { startAttachment: async () => workerMonitor } : {}),
+        ...(dev ? { sendDevGrant: requestGrant } : {}),
         deviceId:
           createHash('sha256')
             .update(request.name.toLowerCase().replaceAll('_', ' '))

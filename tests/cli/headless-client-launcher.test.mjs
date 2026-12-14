@@ -389,6 +389,8 @@ test('dev give is absent by default and available only with host credentials and
   for (const enabled of [false, true]) {
     const { services } = fixture('fail');
     const sent = [];
+    services.beforeInteraction = async () => 'id';
+    services.afterInteraction = async () => false;
     services.sendDevGrant = async (options) => {
       sent.push({ target: options.target, item: options.item, count: options.count });
       return { status: 'submitted' };
@@ -983,6 +985,8 @@ test('an interaction refused before sending does not itself block follow-on', as
 
 test('an uncertain dev grant blocks a script from issuing further actions', async () => {
   const { services, calls } = fixture('fail');
+  services.beforeInteraction = async () => 'id';
+  services.afterInteraction = async () => false;
   const open = services.openSession;
   services.openSession = async (...args) => {
     const result = await open(...args);
@@ -994,6 +998,43 @@ test('an uncertain dev grant blocks a script from issuing further actions', asyn
   services.sendDevGrant = async () => ({ status: 'unknown', stage: 'command' });
   services.runScript = async (player) => {
     assert.equal((await player.devGive('bronze_axe', 1)).status, 'unknown');
+    await assert.rejects(player.say('hello'), { message: 'ACTION_RECOVERY_REQUIRED' });
+  };
+  await runFormalClient({
+    devGrants: true,
+    env: {
+      RUNEHIVE_EXPERIMENT_ACCOUNT: 'test',
+      RUNEHIVE_DEV_ACCOUNT: 'staff',
+      RUNEHIVE_DEV_PASSWORD: 'synthetic',
+    },
+    services,
+  });
+  assert.equal(calls.includes('unsafe-follow-on'), false);
+});
+
+test('cancelling an in-flight dev grant reaches transport and gates subsequent actions', async () => {
+  const { services, calls } = fixture('fail');
+  services.beforeInteraction = async () => 'id';
+  services.afterInteraction = async () => false;
+  const open = services.openSession;
+  services.openSession = async (...args) => {
+    const result = await open(...args);
+    result.session.player.say = async () => calls.push('unsafe-follow-on');
+    return result;
+  };
+  let started;
+  const grantStarted = new Promise((resolve) => (started = resolve));
+  services.sendDevGrant = async ({ signal }) => {
+    started();
+    await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+    return { status: 'unknown', stage: 'command' };
+  };
+  services.runScript = async (player) => {
+    const controller = new AbortController();
+    const pending = player.devGive('bronze_axe', 1, controller.signal);
+    await grantStarted;
+    controller.abort();
+    assert.deepEqual(await pending, { status: 'unknown', stage: 'command' });
     await assert.rejects(player.say('hello'), { message: 'ACTION_RECOVERY_REQUIRED' });
   };
   await runFormalClient({
@@ -1038,6 +1079,8 @@ test('interactions are recorded durably before dispatch and unresolved ones bloc
 
 test('a dev grant does not mark the run as having acted, but viewer input does', async () => {
   const { services, calls } = fixture('fail');
+  services.beforeInteraction = async () => 'id';
+  services.afterInteraction = async () => false;
   services.onAction = () => calls.push('action-attempted');
   services.sendDevGrant = async () => ({ status: 'submitted' });
   services.runScript = async (player) => {
@@ -1098,4 +1141,284 @@ test('trusted navigation submits each step through durable action admission', as
   assert.ok(calls.indexOf('intent-durable') < calls.indexOf('walk-sent'));
   assert.ok(calls.indexOf('walk-sent') < calls.indexOf('outcome-durable'));
   assert.ok(calls.indexOf('outcome-durable') < calls.indexOf('script-observed'));
+});
+
+test('submitted debug grant retains a durable marker and blocks subsequent actions', async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'grant-recovery-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const root = path.join(directory, 'recovery');
+  const store = createRecoveryStore(root);
+  const run = '00000000-0000-4000-8000-000000000001';
+  const id = '00000000-0000-4000-8000-000000000002';
+  store.reserve('test', run);
+  const { services, calls } = fixture('fail');
+  services.beforeInteraction = async (category) => {
+    store.beginInteraction('test', run, id, category);
+    calls.push('journaled');
+    return id;
+  };
+  services.afterInteraction = async () => {
+    throw new Error('unexpected settlement');
+  };
+  services.sendDevGrant = async () => {
+    calls.push('grant-sent');
+    return { status: 'submitted' };
+  };
+  let blocked = false;
+  services.runScript = async (player) => {
+    await player.devGive('bronze_axe', 1);
+    try {
+      await player.devGive('bronze_sword', 1);
+    } catch {
+      blocked = true;
+    }
+  };
+  await runFormalClient({
+    devGrants: true,
+    env: {
+      RUNEHIVE_EXPERIMENT_ACCOUNT: 'test',
+      RUNEHIVE_DEV_ACCOUNT: 'staff',
+      RUNEHIVE_DEV_PASSWORD: 'synthetic',
+    },
+    services,
+  });
+  assert.deepEqual(
+    calls.filter((entry) => ['journaled', 'grant-sent'].includes(entry)),
+    ['journaled', 'grant-sent'],
+  );
+  assert.equal(blocked, true);
+  assert.equal(calls.includes('logout'), false);
+  const restarted = createRecoveryStore(root);
+  assert.equal(restarted.read('test').pending[0].category, 'debug-grant');
+  assert.throws(() => restarted.reserve('test', '00000000-0000-4000-8000-000000000003'));
+});
+
+test('cancellation while grant admission is pending never sends and retains recovery gate', async () => {
+  const { services, calls } = fixture('fail');
+  let admit;
+  let started;
+  const admissionStarted = new Promise((resolve) => (started = resolve));
+  services.beforeInteraction = async () => {
+    started();
+    await new Promise((resolve) => (admit = resolve));
+    return 'id';
+  };
+  services.afterInteraction = async () => {
+    calls.push('settled');
+  };
+  services.sendDevGrant = async () => {
+    calls.push('grant-sent');
+    return { status: 'submitted' };
+  };
+  let outcome;
+  services.runScript = async (player) => {
+    const controller = new AbortController();
+    const pending = player.devGive('bronze_axe', 1, controller.signal);
+    await admissionStarted;
+    controller.abort();
+    admit();
+    outcome = await pending;
+  };
+  await runFormalClient({
+    devGrants: true,
+    env: {
+      RUNEHIVE_EXPERIMENT_ACCOUNT: 'test',
+      RUNEHIVE_DEV_ACCOUNT: 'staff',
+      RUNEHIVE_DEV_PASSWORD: 'synthetic',
+    },
+    services,
+  });
+  assert.deepEqual(outcome, { status: 'unknown', stage: 'before-command' });
+  assert.equal(calls.includes('grant-sent'), false);
+  assert.equal(calls.includes('settled'), false);
+  assert.equal(calls.includes('logout'), false);
+});
+
+test('fresh expected inventory evidence settles a debug grant before releasing the gate', async (t) => {
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'grant-observed-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const store = createRecoveryStore(directory);
+  const run = '00000000-0000-4000-8000-000000000001';
+  const id = '00000000-0000-4000-8000-000000000002';
+  store.reserve('test', run);
+  const { services } = fixture('fail');
+  const open = services.openSession;
+  let snapshot = {
+    status: 'known',
+    revision: 1,
+    changes: 0,
+    slots: [{ slot: 0, item: 12, count: 5 }],
+  };
+  services.openSession = async (...args) => {
+    const result = await open(...args);
+    result.session.backpackSnapshot = () => structuredClone(snapshot);
+    return result;
+  };
+  services.beforeInteraction = async (category) => {
+    store.beginInteraction('test', run, id, category);
+    return id;
+  };
+  services.afterInteraction = async (action, outcome) =>
+    store.finishInteraction('test', run, action, outcome);
+  services.sendDevGrant = async () => {
+    setTimeout(() => {
+      snapshot = {
+        status: 'known',
+        revision: 2,
+        changes: 1,
+        slots: [{ slot: 0, item: 12, count: 7 }],
+      };
+    }, 10);
+    return { status: 'submitted', expectedItem: 12 };
+  };
+  let outcome;
+  services.runScript = async (player) => {
+    outcome = await player.devGive('test_item', 2);
+  };
+  await runFormalClient({
+    devGrants: true,
+    env: { RUNEHIVE_EXPERIMENT_ACCOUNT: 'test' },
+    services,
+  });
+  assert.deepEqual(outcome, { status: 'observed', item: 12 });
+  assert.equal(store.read('test').pending.length, 0);
+  assert.equal(store.read('test').recent[0].result.reason, 'debug-grant-inventory-observed');
+});
+
+test('early packet, unrelated change, cancellation, or failed durable settlement keeps a grant gated', async () => {
+  for (const mode of ['early', 'unrelated', 'cancelled', 'not-durable']) {
+    const { services } = fixture('fail');
+    const open = services.openSession;
+    let snapshot = {
+      status: 'known',
+      revision: 1,
+      changes: 0,
+      slots: [{ slot: 0, item: 20, count: 1 }],
+    };
+    const expected = {
+      status: 'known',
+      revision: 2,
+      changes: 1,
+      slots: [
+        { slot: 0, item: 20, count: 1 },
+        { slot: 1, item: 12, count: 1 },
+      ],
+    };
+    services.openSession = async (...args) => {
+      const result = await open(...args);
+      result.session.backpackSnapshot = () => structuredClone(snapshot);
+      return result;
+    };
+    let settlements = 0;
+    services.beforeInteraction = async () => 'id';
+    services.afterInteraction = async () => {
+      settlements++;
+      return false;
+    };
+    const controller = new AbortController();
+    services.sendDevGrant = async () => {
+      if (mode === 'early') snapshot = expected;
+      else
+        setTimeout(() => {
+          if (mode === 'cancelled') controller.abort();
+          snapshot =
+            mode === 'unrelated'
+              ? { ...expected, slots: [{ slot: 0, item: 20, count: 2 }, expected.slots[1]] }
+              : expected;
+        }, 10);
+      return { status: 'submitted', expectedItem: 12 };
+    };
+    let outcome;
+    let blocked = false;
+    services.runScript = async (player) => {
+      outcome = await player.devGive('test_item', 1, controller.signal);
+      try {
+        await player.devGive('test_item', 1);
+      } catch {
+        blocked = true;
+      }
+    };
+    await runFormalClient({
+      devGrants: true,
+      env: { RUNEHIVE_EXPERIMENT_ACCOUNT: 'test' },
+      services,
+    });
+    assert.equal(outcome.status, 'submitted', mode);
+    assert.equal(blocked, true, mode);
+    assert.equal(settlements, mode === 'not-durable' ? 1 : 0, mode);
+  }
+});
+
+test('cancellation during grant settlement reports the durable outcome across restart', async (t) => {
+  for (const durable of [true, false]) {
+    const directory = await mkdtemp(path.join(os.tmpdir(), 'grant-settlement-race-'));
+    t.after(() => rm(directory, { recursive: true, force: true }));
+    const store = createRecoveryStore(directory);
+    const run = '00000000-0000-4000-8000-000000000001';
+    const id = '00000000-0000-4000-8000-000000000002';
+    store.reserve('test', run);
+    const { services } = fixture('fail');
+    const open = services.openSession;
+    let snapshot = { status: 'known', revision: 1, changes: 0, slots: [] };
+    services.openSession = async (...args) => {
+      const result = await open(...args);
+      result.session.backpackSnapshot = () => structuredClone(snapshot);
+      result.session.player.say = async () => ({ status: 'completed' });
+      return result;
+    };
+    services.beforeInteraction = async (category) => {
+      store.beginInteraction('test', run, id, category);
+      return id;
+    };
+    let settlementStarted;
+    const started = new Promise((resolve) => (settlementStarted = resolve));
+    let release;
+    const waiting = new Promise((resolve) => (release = resolve));
+    services.afterInteraction = async (action, outcome) => {
+      settlementStarted();
+      await waiting;
+      return durable ? store.finishInteraction('test', run, action, outcome) : false;
+    };
+    services.sendDevGrant = async () => {
+      setTimeout(() => {
+        snapshot = {
+          status: 'known',
+          revision: 2,
+          changes: 1,
+          slots: [{ slot: 0, item: 12, count: 1 }],
+        };
+      }, 10);
+      return { status: 'submitted', expectedItem: 12 };
+    };
+    const controller = new AbortController();
+    let outcome;
+    let blocked;
+    services.runScript = async (player) => {
+      const pending = player.devGive('test_item', 1, controller.signal);
+      await started;
+      controller.abort();
+      assert.equal(createRecoveryStore(directory).read('test').pending.length, 1);
+      release();
+      outcome = await pending;
+      try {
+        await player.say('hello');
+        blocked = false;
+      } catch {
+        blocked = true;
+      }
+    };
+    await runFormalClient({
+      devGrants: true,
+      env: { RUNEHIVE_EXPERIMENT_ACCOUNT: 'test' },
+      services,
+    });
+    assert.deepEqual(outcome, durable ? { status: 'observed', item: 12 } : { status: 'submitted' });
+    assert.equal(blocked, !durable);
+    const restarted = createRecoveryStore(directory).read('test');
+    assert.equal(
+      restarted.pending.some((entry) => entry.id === id),
+      !durable,
+    );
+    if (durable) assert.equal(restarted.recent[0].result.reason, 'debug-grant-inventory-observed');
+  }
 });

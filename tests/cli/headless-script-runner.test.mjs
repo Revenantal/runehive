@@ -306,3 +306,26 @@ test('failed script-owned action cleanup prevents a replacement script', async (
     notes.some(([method, event]) => method === 'event' && event.name === 'script-cleanup-failed'),
   );
 });
+
+test('a cancelled script can report its warning progress before the stopped event', async () => {
+  const notes = [];
+  const runner = createScriptRunner({
+    player: {},
+    load: async () => ({
+      source: '// test',
+      run: async (_player, signal) => {
+        await new Promise((resolve) => signal.addEventListener('abort', resolve, { once: true }));
+        return { status: 'warning', message: 'verified deposits 12/55' };
+      },
+    }),
+    notify: (method, value) => notes.push([method, value]),
+    signal: new AbortController().signal,
+  });
+  await runner.start('fill.mjs');
+  await runner.stop('viewer');
+  const events = notes.filter(([method]) => method === 'event').map(([, event]) => event);
+  const ended = events.find((event) => event.name === 'script-ended');
+  assert.equal(ended.details.message, 'verified deposits 12/55');
+  assert.equal(ended.level, 'warning');
+  assert.ok(events.indexOf(ended) < events.findIndex((event) => event.name === 'script-stopped'));
+});

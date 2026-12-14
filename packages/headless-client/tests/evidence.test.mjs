@@ -286,3 +286,16 @@ test('numbers messages, returns only later ones, and says when older ones were d
   evidence.invalidate();
   assert.equal(evidence.messages().status, 'stale');
 });
+
+test('host container snapshot revisions count full and partial packets, including unchanged packets', () => {
+  const evidence = new GameEvidence();
+  const full = packet('UPDATE_INV_FULL', [0x0c, 0x8e, 1, 0, 11, 5]);
+  evidence.apply(full);
+  assert.equal(evidence.containerSnapshot(3214).revision, 1);
+  evidence.apply(full);
+  assert.equal(evidence.containerSnapshot(3214).revision, 2);
+  evidence.apply(packet('UPDATE_INV_PARTIAL', [0x0c, 0x8e, 0, 0, 11, 6]));
+  assert.equal(evidence.containerSnapshot(3214).revision, 3);
+  evidence.invalidate();
+  assert.equal(evidence.containerSnapshot(3214).status, 'stale');
+});

@@ -119,34 +119,17 @@ test('late or forged monitor responses cannot resolve another command', async ()
   worker.emit('exit', 0);
 });
 
-test('dev credentials go only to monitored workers, over the private start message', () => {
-  const sent = [];
-  const make = () => {
-    const worker = new FakeWorker();
-    const send = worker.send.bind(worker);
-    worker.send = (message, callback) => {
-      sent.push(message);
-      send(message, callback);
-    };
-    return worker;
-  };
+test('workers receive only an explicit dev capability, never staff credentials', () => {
+  const worker = new FakeWorker();
   const manager = createBotManager({
-    launch: make,
-    devCredentials: { account: 'staff', password: 'sample' },
+    launch: () => worker,
+    grant: async () => ({ status: 'unknown' }),
+    devAccount: 'staff',
   });
   manager.start(startRequest('Test'), { monitor: true });
-  assert.deepEqual(sent[0].dev, { account: 'staff', password: 'sample' });
-  const other = createBotManager({
-    launch: make,
-    devCredentials: { account: 'staff', password: 'x' },
-  });
-  other.start(startRequest('Adrian'), { monitor: false });
-  assert.equal(sent[1].dev, null, 'an unmonitored worker never receives them');
-  assert.equal(
-    JSON.stringify(manager.list()).includes('sample'),
-    false,
-    'listings never include credentials',
-  );
+  assert.equal(worker.request.dev, true);
+  assert.equal(JSON.stringify(worker.request).includes('staff'), false);
+  worker.emit('exit', 0);
 });
 
 test('refuses a fresh worker after an observed session ends without confirmed logout', () => {

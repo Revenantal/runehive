@@ -84,6 +84,8 @@ export class GameEvidence {
   private dropped = 0;
   private invalid = false;
   private readonly inventories = new Map<number, Slot[]>();
+  private readonly inventoryRevisions = new Map<number, number>();
+  private readonly inventoryChanges = new Map<number, number>();
   private readonly experience = new Map<number, number>();
   private readonly levels = new Map<number, number>();
   private runEnergyPercent: number | null = null;
@@ -114,6 +116,17 @@ export class GameEvidence {
       if (entry.item !== null) occupied.push({ slot, item: entry.item, count: entry.count });
     });
     return { status: this.stale ? 'stale' : 'known', slots: occupied };
+  }
+
+  /** Returns the packet revision alongside a host-only snapshot; invalidation stays visible. */
+  containerSnapshot(
+    component: number,
+  ): ContainerView & Readonly<{ revision: number; changes: number }> {
+    return {
+      ...this.container(component),
+      revision: this.inventoryRevisions.get(component) ?? 0,
+      changes: this.inventoryChanges.get(component) ?? 0,
+    };
   }
 
   /** Returns the server's last whole-percent energy display, not exact internal energy. */
@@ -218,7 +231,9 @@ export class GameEvidence {
       else if (packet.name === 'UPDATE_INV_STOP_TRANSMIT') {
         const payload = packet.payload;
         if (payload.length !== 2) throw new Error('INVALID_INVENTORY_PACKET');
-        this.inventories.delete(((payload[0] ?? 0) << 8) | (payload[1] ?? 0));
+        const component = ((payload[0] ?? 0) << 8) | (payload[1] ?? 0);
+        this.inventories.delete(component);
+        this.inventoryRevisions.set(component, (this.inventoryRevisions.get(component) ?? 0) + 1);
       }
     } catch {
       this.invalid = true;
@@ -310,6 +325,8 @@ export class GameEvidence {
 
   /** Records established inventory views only when the previous contents were observed. */
   private change(component: number, slot: number, previous: Slot | undefined, next: Slot): void {
+    if (previous && (previous.item !== next.item || previous.count !== next.count))
+      this.inventoryChanges.set(component, (this.inventoryChanges.get(component) ?? 0) + 1);
     if (
       (component === BACKPACK_COMPONENT || component === WORN_COMPONENT) &&
       previous &&
@@ -346,6 +363,7 @@ export class GameEvidence {
           slots[i] ?? { item: null, count: 0 },
         );
     this.inventories.set(component, slots);
+    this.inventoryRevisions.set(component, (this.inventoryRevisions.get(component) ?? 0) + 1);
   }
 
   /** Applies named slot changes to a component whose contents were already observed. */
@@ -363,5 +381,6 @@ export class GameEvidence {
       slots[slot] = next;
       this.change(component, slot, previous, next);
     }
+    this.inventoryRevisions.set(component, (this.inventoryRevisions.get(component) ?? 0) + 1);
   }
 }

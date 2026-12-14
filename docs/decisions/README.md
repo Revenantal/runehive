@@ -68,7 +68,7 @@ What gets easier, what gets harder, and what we must now do.
 | [0024. Persist chat write evidence without retaining message text](0024-durable-chat-evidence.md) | Accepted |
 | [0025. Persist interaction intent by category and settle only on recognized evidence](0025-durable-interaction-evidence.md) | Accepted |
 | [0026. List locations and ground items together and act on both with `interact`](0026-nearby-objects-and-ground-item-interaction.md) | Accepted |
-| [0027. A debug item grant does not hold a recovery marker](0027-grants-do-not-hold-recovery-markers.md) | Accepted |
+| [0027. A debug item grant does not hold a recovery marker](0027-grants-do-not-hold-recovery-markers.md) | Superseded |
 | [0028. Viewer input does not hold a recovery marker](0028-viewer-input-does-not-hold-recovery-markers.md) | Accepted |
 | [0029. The navigation engine plans through doors and level changes](0029-navigation-engine-plans-transitions.md) | Accepted |
 | [0030. Verify the build-area-clipped zone refresh window](0030-build-area-clipped-zone-refresh.md) | Accepted |
@@ -77,3 +77,5 @@ What gets easier, what gets harder, and what we must now do.
 | [0033. Level changes use the client's own Climb options](0033-level-changes-by-client-option.md) | Accepted |
 | [0034. Bound orphaned observation without cancelling the game action](0034-bounded-orphaned-observation.md) | Accepted |
 | [0035. An interrupted walk does not block other actions](0035-interrupted-walks-do-not-block-other-actions.md) | Accepted |
+| [0036. Retain the debug grant session briefly between requests](0036-idle-debug-grant-session.md) | Accepted |
+| [0037. Track debug grants in durable recovery](0037-durable-debug-grant-recovery.md) | Accepted |

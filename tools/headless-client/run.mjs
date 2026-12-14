@@ -17,6 +17,7 @@ import {
   eventScriptSlots,
 } from './event-script-catalogue.mjs';
 import { sendDevGrant } from './dev-grant.mjs';
+import { observedGrant } from './dev-grant-evidence.mjs';
 import { withLocalJourney } from './script-local-journey.mjs';
 
 /** Which durable interaction category each player action belongs to; no targets are stored. */
@@ -97,9 +98,8 @@ export async function runFormalClient({
   const devPassword = env.RUNEHIVE_DEV_PASSWORD;
   if (
     devGrants &&
-    (!devAccount ||
-      !devPassword ||
-      devAccount.toLowerCase() === account.toLowerCase() ||
+    ((!services.sendDevGrant && (!devAccount || !devPassword)) ||
+      (devAccount && devAccount.toLowerCase() === account.toLowerCase()) ||
       !/^[A-Za-z0-9_]{1,12}$/.test(account))
   )
     throw new Error('DEV_GRANT_CONFIGURATION_REQUIRED');
@@ -140,6 +140,9 @@ export async function runFormalClient({
         let keepalive;
         let positionPoll;
         let running = true;
+        let recoveryBlocked = false;
+        let inFlightActions = 0;
+        let grantBusy = false;
         /** Isolates optional observer failures from the bot session. */
         function notify(method, ...args) {
           try {
@@ -219,11 +222,16 @@ export async function runFormalClient({
             : null;
           // Viewers of the monitor act through this same session; the host validates their input.
           if (!recovery)
-            notify('setControl', (packets) => {
+            notify('setControl', async (packets) => {
               if (stop.signal.aborted) throw new Error('SESSION_STOPPING');
-              // A person is in control here and can see the result. Viewer input does not hold the
-              // recovery marker; an unresolved tracked script action still does.
-              return session.sendHumanInput(packets, AbortSignal.timeout(2000));
+              if (recoveryBlocked || grantBusy) throw new Error('ACTION_RECOVERY_REQUIRED');
+              // Viewer input holds no marker, but cannot overlap admission of a debug grant.
+              inFlightActions++;
+              try {
+                return await session.sendHumanInput(packets, AbortSignal.timeout(2000));
+              } finally {
+                inFlightActions--;
+              }
             });
           if (capable)
             await prepareWalking(
@@ -324,9 +332,6 @@ export async function runFormalClient({
               world.observe();
             }, 250);
           }
-          let recoveryBlocked = false;
-          let inFlightActions = 0;
-          let grantBusy = false;
           let shutdownIncomplete = false;
           if (recovery) {
             notify(
@@ -351,13 +356,17 @@ export async function runFormalClient({
             }
             const monitored = monitor ? monitorPlayer(session.player, notify) : session.player;
             const observedPlayer = labelledPlayer(monitored, labels);
-            /** Runs one dev grant at a time and never attributes observed inventory to the request. */
-            async function grant(source, item, count) {
+            /** Runs one dev grant at a time; observed inventory is evidence, not causation. */
+            async function grant(source, item, count, signal) {
               if (
                 !devGrants ||
-                (source === 'script' && recoveryBlocked) ||
+                recoveryBlocked ||
                 grantBusy ||
+                inFlightActions > 0 ||
+                typeof services.beforeInteraction !== 'function' ||
+                typeof services.afterInteraction !== 'function' ||
                 stop.signal.aborted ||
+                signal?.aborted ||
                 typeof item !== 'string' ||
                 !/^[a-z0-9_]{1,80}$/.test(item) ||
                 !Number.isSafeInteger(count) ||
@@ -365,8 +374,7 @@ export async function runFormalClient({
                 count > 2147483647
               )
                 throw new Error('DEV_GRANT_UNAVAILABLE');
-              // The grant runs on the separate staff login, so it leaves nothing pending in this
-              // character's own session and does not mark the run as having acted.
+              const baseline = session.backpackSnapshot?.();
               grantBusy = true;
               notify('markDevGrant');
               notify('event', {
@@ -377,7 +385,17 @@ export async function runFormalClient({
                 details: { item, count, status: 'attempted', cleanEvidence: false },
               });
               try {
+                recoveryBlocked = true;
+                const actionId = await services.beforeInteraction('debug-grant');
+                if (stop.signal.aborted || signal?.aborted)
+                  return { status: 'unknown', stage: 'before-command' };
+                const beforeSend = session.backpackSnapshot?.();
+                const safeBaseline =
+                  baseline?.status === 'known' &&
+                  beforeSend?.status === 'known' &&
+                  baseline.revision === beforeSend.revision;
                 const result = await (services.sendDevGrant ?? sendDevGrant)({
+                  actionId,
                   host: gameHost,
                   account: devAccount,
                   password: devPassword,
@@ -385,9 +403,54 @@ export async function runFormalClient({
                   item,
                   count,
                   checksums,
-                  signal: AbortSignal.any([stop.signal, AbortSignal.timeout(15000)]),
+                  signal: AbortSignal.any([
+                    stop.signal,
+                    ...(signal ? [signal] : []),
+                    AbortSignal.timeout(15000),
+                  ]),
                 });
-                if (source === 'script' && result.status !== 'submitted') recoveryBlocked = true;
+                let outcome = {
+                  status: result.status,
+                  ...(result.stage ? { stage: result.stage } : {}),
+                };
+                const expectedItem = result.expectedItem;
+                const afterSend = session.backpackSnapshot?.();
+                if (
+                  result.status === 'submitted' &&
+                  safeBaseline &&
+                  afterSend?.status === 'known' &&
+                  afterSend.revision === baseline.revision &&
+                  Number.isSafeInteger(expectedItem) &&
+                  expectedItem >= 0
+                ) {
+                  for (
+                    let attempt = 0;
+                    attempt < 100 && !stop.signal.aborted && !signal?.aborted;
+                    attempt++
+                  ) {
+                    const current = session.backpackSnapshot();
+                    if (current.status !== 'known' || current.revision !== baseline.revision) {
+                      if (
+                        observedGrant(baseline, current, expectedItem, count) &&
+                        !stop.signal.aborted &&
+                        !signal?.aborted
+                      ) {
+                        // Evidence observed before cancellation remains valid while settlement waits.
+                        const settled = await services.afterInteraction(actionId, {
+                          status: 'completed',
+                          reason: 'debug-grant-inventory-observed',
+                          requestSent: true,
+                        });
+                        if (settled) {
+                          recoveryBlocked = false;
+                          outcome = { status: 'observed', item: expectedItem };
+                        }
+                      }
+                      break;
+                    }
+                    await new Promise((resolve) => setTimeout(resolve, 50));
+                  }
+                }
                 notify('event', {
                   type: 'script',
                   source,
@@ -396,14 +459,11 @@ export async function runFormalClient({
                   details: {
                     item,
                     count,
-                    status: result.status,
-                    ...(result.stage ? { stage: result.stage } : {}),
+                    status: outcome.status,
+                    ...(outcome.stage ? { stage: outcome.stage } : {}),
                   },
                 });
-                return result;
-              } catch (error) {
-                if (source === 'script') recoveryBlocked = true;
-                throw error;
+                return outcome;
               } finally {
                 grantBusy = false;
               }
@@ -437,7 +497,7 @@ export async function runFormalClient({
               const original = player[name];
               player[name] = async (...args) => {
                 if (stop.signal.aborted) throw new Error('SESSION_STOPPING');
-                if (recoveryBlocked) throw new Error('ACTION_RECOVERY_REQUIRED');
+                if (recoveryBlocked || grantBusy) throw new Error('ACTION_RECOVERY_REQUIRED');
                 const walking = name === 'walkTo' && services.beforeWalk && services.afterWalk;
                 const chatting = name === 'say' && services.beforeChat && services.afterChat;
                 const category =
@@ -524,7 +584,8 @@ export async function runFormalClient({
                 }
               };
             }
-            if (devGrants) player.devGive = (item, count) => grant('script', item, count);
+            if (devGrants)
+              player.devGive = (item, count, signal) => grant('script', item, count, signal);
             Object.freeze(player);
             if (devGrants) notify('setGrantControl', (item, count) => grant('viewer', item, count));
             // Event scripts react to declared triggers; the gate keeps their actions and the

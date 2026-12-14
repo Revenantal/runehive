@@ -894,9 +894,11 @@ grantForm?.addEventListener('submit', (event) => {
       const result: unknown = await response.json();
       if (epoch !== selectionEpoch) return;
       grantStatus.textContent =
-        response.ok && record(result) && result.status === 'submitted'
-          ? 'Request sent; item change not confirmed'
-          : 'Grant outcome unknown or refused';
+        response.ok && record(result) && result.status === 'observed'
+          ? 'Expected inventory change observed; cause not confirmed'
+          : response.ok && record(result) && result.status === 'submitted'
+            ? 'Request sent; item change not confirmed'
+            : 'Grant outcome unknown or refused';
     } catch {
       if (epoch === selectionEpoch) grantStatus.textContent = 'Grant outcome unknown';
     } finally {

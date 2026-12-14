@@ -93,7 +93,10 @@ export function createScriptRunner({
         const result = !controller.signal.aborted
           ? await loaded.run(withScriptHelpers(player, controller.signal), controller.signal)
           : undefined;
-        if (current === entry && !controller.signal.aborted) {
+        if (
+          current === entry &&
+          (!controller.signal.aborted || (result?.status === 'warning' && result?.message))
+        ) {
           const message =
             typeof result?.message === 'string' ? result.message.slice(0, 200) : undefined;
           record('script-ended', name, 'bot', result?.status === 'warning' ? 'warning' : 'info', {

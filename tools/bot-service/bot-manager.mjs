@@ -20,7 +20,10 @@ function canonicalName(name) {
 function workerEnvironment() {
   return Object.fromEntries(
     Object.entries(process.env).filter(
-      ([key]) => !/password|secret|credential|token|key/i.test(key),
+      ([key]) =>
+        !/password|secret|credential|token|key/i.test(key) &&
+        key !== 'RUNEHIVE_DEV_ACCOUNT' &&
+        key !== 'RUNEHIVE_DEV_GRANT_EXPECTED_ITEMS',
     ),
   );
 }
@@ -41,7 +44,8 @@ export function createBotManager({
   recoveryTimeoutMs = 90000,
   monitorEnabled = false,
   debugEnabled = false,
-  devCredentials = null,
+  grant = null,
+  devAccount = null,
   onMonitorMessage = () => {},
   onWorkerExit = () => {},
   recoveryStore = null,
@@ -125,8 +129,80 @@ export function createBotManager({
       : null;
     recoveryTimer?.unref?.();
     record.pending = new Map();
+    record.grants = new Map();
+    record.grantActions = new Set();
     worker.on('message', (message) => {
       if (record.exited || !message || typeof message !== 'object') return;
+      if (message.type === 'dev-grant-cancel') {
+        record.grants.get(message.requestId)?.abort();
+      } else if (
+        message.type === 'dev-grant' &&
+        typeof message.requestId === 'string' &&
+        /^[a-f0-9-]{36}$/.test(message.requestId)
+      ) {
+        const id = message.requestId;
+        let allowed = false;
+        try {
+          const marker = recoveryStore?.read(key);
+          allowed = Boolean(
+            grant &&
+            record.monitor &&
+            !record.recovery &&
+            !record.stopRequested &&
+            !shuttingDown &&
+            record.state === 'running' &&
+            record.grants.size === 0 &&
+            canonicalName(record.name) !== (devAccount ? canonicalName(devAccount) : '') &&
+            /^[A-Za-z0-9_]{1,12}$/.test(record.name) &&
+            typeof message.item === 'string' &&
+            /^[a-z0-9_]{1,80}$/.test(message.item) &&
+            Number.isSafeInteger(message.count) &&
+            message.count >= 1 &&
+            message.count <= 2147483647 &&
+            !record.grantActions.has(message.actionId) &&
+            marker?.run === record.run &&
+            marker.pending.some(
+              (action) => action.id === message.actionId && action.category === 'debug-grant',
+            ),
+          );
+        } catch {
+          /* A missing durable marker must prevent submission. */
+        }
+        if (!allowed) {
+          try {
+            worker.send(
+              {
+                type: 'dev-grant-response',
+                requestId: id,
+                result: { status: 'unknown', stage: 'before-command' },
+              },
+              () => {},
+            );
+          } catch {
+            /* Worker lost. */
+          }
+        } else {
+          const controller = new AbortController();
+          record.grantActions.add(message.actionId);
+          record.grants.set(id, controller);
+          const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]);
+          void Promise.resolve()
+            .then(() =>
+              grant({ target: record.name, item: message.item, count: message.count, signal }),
+            )
+            .catch(() => ({ status: 'unknown', stage: 'before-command' }))
+            .then((result) => {
+              record.grants.delete(id);
+              if (!record.exited) {
+                try {
+                  worker.send({ type: 'dev-grant-response', requestId: id, result }, () => {});
+                } catch {
+                  /* Worker lost. */
+                }
+              }
+            });
+        }
+      }
       if (
         ['recovery-walk', 'recovery-chat', 'recovery-interaction'].includes(message.type) &&
         typeof message.requestId === 'string' &&
@@ -215,6 +291,8 @@ export function createBotManager({
     });
     worker.once('exit', () => {
       record.exited = true;
+      for (const controller of record.grants.values()) controller.abort();
+      record.grants.clear();
       clearTimeout(recoveryTimer);
       clearTimeout(recoveryKill);
       if (record.state !== 'failed') record.state = 'stopped';
@@ -255,7 +333,7 @@ export function createBotManager({
           monitor,
           debug: recovery ? false : debug,
           recovery,
-          dev: monitor && !recovery ? devCredentials : null,
+          dev: Boolean(monitor && !recovery && grant),
         },
         (error) => {
           if (error && !record.exited) {
@@ -278,6 +356,7 @@ export function createBotManager({
     if (!record) throw new Error('BOT_NOT_FOUND');
     if (record.exited) return snapshot(record);
     record.stopRequested = true;
+    for (const controller of record.grants.values()) controller.abort();
     record.state = 'stopping';
     await new Promise((resolve) => {
       let settled = false;

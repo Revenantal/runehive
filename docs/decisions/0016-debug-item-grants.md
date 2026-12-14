@@ -1,6 +1,6 @@
 # 0016. Debug-only item grants through a separate elevated account
 
-- **Status:** accepted
+- **Status:** accepted; per-request logout amended by [0036](0036-idle-debug-grant-session.md)
 - **Date:** 2026-12-01
 
 ## Context

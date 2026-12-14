@@ -6,6 +6,7 @@ import { createAutomaticRecovery } from './automatic-recovery.mjs';
 import { startControlServer } from './control-server.mjs';
 import { scriptNames } from '../headless-client/script-catalogue.mjs';
 import { eventScriptNames } from '../headless-client/event-script-catalogue.mjs';
+import { createDevGrantSession } from '../headless-client/staff-grant-session.mjs';
 
 const safeErrors = new Set([
   'UNSUPPORTED_ACCOUNT_NAME',
@@ -32,6 +33,9 @@ export async function startBotServiceHost({
   debugEnabled = false,
   devGrants = false,
   devCredentials,
+  devGrantExpectedItems = {},
+  grantFetcher = fetch,
+  createGrantSession = createDevGrantSession,
   gameHost = '127.0.0.1',
   monitorBind = '127.0.0.1',
   monitorPort = 4310,
@@ -40,6 +44,46 @@ export async function startBotServiceHost({
   if (debugEnabled && !monitorEnabled) throw new Error('DEBUG_REQUIRES_MONITOR');
   if (devGrants && (!monitorEnabled || !devCredentials))
     throw new Error('DEV_GRANTS_REQUIRE_MONITOR');
+  if (
+    !devGrantExpectedItems ||
+    typeof devGrantExpectedItems !== 'object' ||
+    Array.isArray(devGrantExpectedItems) ||
+    Object.entries(devGrantExpectedItems).some(
+      ([name, id]) =>
+        !/^[a-z0-9_]{1,80}$/.test(name) || !Number.isSafeInteger(id) || id < 0 || id > 65534,
+    )
+  )
+    throw new Error('INVALID_DEV_GRANT_EXPECTED_ITEMS');
+  const expectedItems = new Map(Object.entries(devGrantExpectedItems));
+  const grantShutdown = new AbortController();
+  let grantSessionPromise;
+  /** Creates at most one host-owned staff session and submits through its serialized queue. */
+  async function grant(options) {
+    if (grantShutdown.signal.aborted) return { status: 'unknown', stage: 'before-command' };
+    grantSessionPromise ??= (async () => {
+      const host = gameHost.includes(':') ? `[${gameHost}]` : gameHost;
+      const response = await grantFetcher(`http://${host}:8888/crc`, {
+        signal: AbortSignal.any([grantShutdown.signal, AbortSignal.timeout(10000)]),
+      });
+      if (!response.ok) throw new Error('CACHE_UNAVAILABLE');
+      const checksums = new Uint8Array(await response.arrayBuffer());
+      if (grantShutdown.signal.aborted) throw new Error('SERVICE_STOPPING');
+      return createGrantSession({ host: gameHost, ...devCredentials, checksums });
+    })().catch((error) => {
+      grantSessionPromise = undefined;
+      throw error;
+    });
+    try {
+      const session = await grantSessionPromise;
+      const result = await session.grant(options);
+      const expectedItem = expectedItems.get(options.item);
+      return result.status === 'submitted' && expectedItem !== undefined
+        ? { ...result, expectedItem }
+        : result;
+    } catch {
+      return { status: 'unknown', stage: 'before-command' };
+    }
+  }
   let monitor;
   let monitorUnavailable = false;
   let source;
@@ -109,13 +153,16 @@ export async function startBotServiceHost({
     onMonitorMessage,
     onWorkerExit: (bot, detail) => automaticRecovery.onExit(bot, detail),
     recoveryStore: recoveryDirectory ? createRecoveryStore(recoveryDirectory) : null,
-    devCredentials: devGrants ? devCredentials : null,
+    grant: devGrants ? grant : null,
+    devAccount: devGrants ? devCredentials.account : null,
   });
   let shutdown;
   let closePromise;
   /** Stops all bots once, retaining their actual or unknown logout outcomes. */
   function stopBots() {
     automaticRecovery.close();
+    grantShutdown.abort();
+    void grantSessionPromise?.then((session) => session.close()).catch(() => {});
     shutdown ??= manager.stopAll();
     return shutdown;
   }

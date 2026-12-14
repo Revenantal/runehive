@@ -215,6 +215,8 @@ export type PlayerView = Readonly<{
 /** Session lifecycle authority retained by the trusted host. */
 export type HostSession = Readonly<{
   player: PlayerView;
+  /** Host-only backpack packet revision, for conservative development-operation settlement. */
+  backpackSnapshot: () => ContainerView & Readonly<{ revision: number; changes: number }>;
   /** Host-only next-step plan; action admission and execution remain separate. */
   planLocalJourney: (destination: Tile, interaction?: boolean) => JourneyStep;
   prepareWalking: (signal: AbortSignal) => Promise<Readonly<{ status: 'ready' | 'unavailable' }>>;
@@ -528,6 +530,7 @@ export async function openHostSession(
     let evidenceMark = internal.evidence.mark();
     const session: HostSession = Object.freeze({
       player,
+      backpackSnapshot: () => internal.evidence.containerSnapshot(BACKPACK_COMPONENT),
       planLocalJourney: (destination: Tile, interaction = false) =>
         localJourney?.plan(destination, interaction) ?? {
           kind: 'unavailable' as const,

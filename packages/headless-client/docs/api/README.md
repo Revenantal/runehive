@@ -41,6 +41,7 @@ These methods are called on the `player` object supplied to trusted scripts; the
 
 - [`session.player.walkTo(destination, signal)`](walk-to.md) — one short same-region walk; present only when the host grants walking.
 - [`player.navigateTo(destination, signal)`, `navigationProgress(after?)`, and `cancelNavigation()`](navigate-to.md) — experimental active-script local navigation, progress and asynchronous cancellation; also available to opt-in sealed samples.
+- [`player.devGive(item, count, signal?)`](dev-give.md) — opt-in debug-only grant via a separate staff account.
 
 - [`session.player.nearbyLocations()`](nearby-locations.md) and [`session.player.interact(location, option, signal)`](interact.md) — list observed nearby locations and perform one option; present only when the host also grants `interaction` ([decision 0013](../../../../docs/decisions/0013-bounded-location-interaction.md)).
 - [`session.player.nearbyObjects(filter)`](nearby-objects.md) — list nearby locations and dropped ground items together, optionally by `kind`; `interact` accepts either; present under the same grant.

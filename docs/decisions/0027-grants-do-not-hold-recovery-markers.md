@@ -1,6 +1,6 @@
 # 0027. A debug item grant does not hold a recovery marker
 
-- **Status:** accepted
+- **Status:** superseded by [0037](0037-durable-debug-grant-recovery.md)
 - **Date:** 2026-12-03
 - **Extends:** [0016](0016-debug-item-grants.md), [0022](0022-durable-recovery-barriers.md)
 

@@ -93,7 +93,7 @@ test('recovery runs preserve the original marker and require explicit acknowledg
   const observed = first.start(request('bot-recover'), { monitor: true });
   assert.notEqual(observed.run, initial.run);
   assert.equal(workers[1].message.recovery, true);
-  assert.equal(workers[1].message.dev, null);
+  assert.equal(workers[1].message.dev, false);
   assert.throws(() => first.acknowledge('TEST'), { message: 'BOT_ALREADY_ACTIVE' });
   workers[1].emit('message', { type: 'connected' });
   workers[1].emit('message', { type: 'logout', status: 'closed' });

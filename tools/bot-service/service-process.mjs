@@ -33,6 +33,9 @@ process.once('message', async (message) => {
       monitorEnabled: message.monitor,
       debugEnabled: message.debug,
       devGrants: message.devGrants,
+      devGrantExpectedItems: message.devGrants
+        ? JSON.parse(process.env.RUNEHIVE_DEV_GRANT_EXPECTED_ITEMS || '{}')
+        : {},
       devCredentials: message.devGrants
         ? { account: message.devAccount, password: message.devPassword }
         : undefined,
