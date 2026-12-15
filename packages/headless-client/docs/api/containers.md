@@ -28,7 +28,7 @@ Requests one numbered option on an observed, currently clickable slot and resolv
 
 ## `withdrawX(target, count, signal, guard?)`
 
-Uses a currently clickable slot and its observed `Withdraw-X` option, waits for a fresh server count prompt, sends one positive signed 32-bit count, and waits for the same slot or main-interface change as `interactContainer`. Both packets form one action and one durable recovery marker. Any uncertainty after the first send, including a competing observed human input, missing prompt, cancellation, or failed write, returns `unknown` and requires recovery; it never retries. The optional message guard has the same semantics as `interactContainer`.
+Uses a currently clickable slot and its observed count-withdraw option (labeled `Withdraw X` by the live Revision 274 client; `Withdraw-X` is also accepted), waits for a fresh server count prompt, sends one positive signed 32-bit count, and waits for the same slot or main-interface change as `interactContainer`. Both packets form one action and one durable recovery marker. Any uncertainty after the first send, including a competing observed human input, missing prompt, cancellation, or failed write, returns `unknown` and requires recovery; it never retries. The optional message guard has the same semantics as `interactContainer`.
 
 The prompt has no target or correlation identifier. Freshness, timing, unchanged observed context and absence of observed competing input are pragmatic evidence, not proof that the prompt belongs to this request. Likewise, a subsequent slot change does not prove the amount or cause. Unobserved competing input or server activity can still make attribution wrong. Check inventory and bank evidence before and after acting.
 

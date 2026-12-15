@@ -22,11 +22,13 @@ function setup(outcome = { status: 'completed', requestSent: true }) {
       containers: [
         {
           component: 5382,
-          options: [{ number: 3, label: 'Withdraw-X' }],
+          scroll: { offset: 0, limit: 0 },
+          options: [{ number: 3, label: 'Withdraw X' }],
           slots: [{ slot: 4, item: 7, count: sent && outcome.status === 'completed' ? 8 : 10 }],
         },
       ],
     }),
+    scrollContainer: (_component, offset) => offset,
     withdrawX: async (target, count) => {
       sent++;
       assert.deepEqual(target, { component: 5382, slot: 4, item: 7, option: 3 });
@@ -76,4 +78,31 @@ test('refuses absent bank, lack of space, existing stack and cancellation withou
     assert.equal((await run(player, controller.signal)).status, 'warning');
     assert.equal(count(), 0);
   }
+});
+
+test('scans lower rows without dispatching if the bank changes', async () => {
+  const { player, count } = setup();
+  let offset = 0;
+  let calls = 0;
+  player.scrollContainer = (_component, value) => {
+    offset = value;
+    return value;
+  };
+  player.containers = () => ({
+    status: 'known',
+    interfaceId: 5292,
+    revision: calls++ > 1 ? 2 : 1,
+    containers: [
+      {
+        component: 5382,
+        scroll: { offset, limit: 64 },
+        options: [{ number: 3, label: 'Withdraw X' }],
+        slots: [],
+      },
+    ],
+  });
+  const result = await run(player, new AbortController().signal);
+  assert.equal(result.status, 'warning');
+  assert.match(result.message, /changed during scan/);
+  assert.equal(count(), 0);
 });

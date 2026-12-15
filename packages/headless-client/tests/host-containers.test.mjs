@@ -8,14 +8,14 @@ import { archive, itemGrid, positionedLayer } from './interface-fixture.mjs';
 
 const packet = (name, bytes) => ({ name, payload: Uint8Array.from(bytes) });
 
-function setup(clientCode = 0, messages, countPrompt) {
+function setup(clientCode = 0, messages, countPrompt, withdrawLabel = 'Withdraw-X') {
   const tracker = new InterfaceTracker();
   tracker.setComponents(
     decodeInterfaceComponents(
       archive(
         positionedLayer(1, [{ id: 2, x: 0, y: 0 }], 100, 70, 0),
         positionedLayer(2, [{ id: 3, x: 5, y: 5 }], 100, 70, 212),
-        itemGrid(3, { width: 2, height: 6, clientCode }),
+        itemGrid(3, { width: 2, height: 6, clientCode, withdrawLabel }),
       ),
     ),
   );
@@ -289,6 +289,21 @@ test('withdrawX sends one option then one count after a fresh prompt and observe
     [102, 0, 0, 0, 3],
   ]);
   assert.equal(actions.mainActionUnresolved, false);
+});
+
+test('withdrawX accepts the observed revision-274 Withdraw X label', async () => {
+  const { actions, sent, state, whenSent } = setup(0, undefined, undefined, 'Withdraw X');
+  whenSent(() => {
+    if (sent.length === 1) state.prompt++;
+    else state.slots = [{ slot: 0, item: 100, count: 4 }];
+  });
+  const result = await actions.withdrawX(
+    { component: 3, slot: 0, item: 100, option: 3 },
+    3,
+    forever(),
+  );
+  assert.equal(result.status, 'completed');
+  assert.equal(sent.length, 2);
 });
 
 test('withdrawX refuses invalid count and non-X option without sending', async () => {

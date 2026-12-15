@@ -563,7 +563,9 @@ export class HostDialogue {
     if (
       count !== undefined &&
       !container.options.some(
-        (entry) => entry.number === target.option && entry.label === 'Withdraw-X',
+        (entry) =>
+          entry.number === target.option &&
+          (entry.label === 'Withdraw X' || entry.label === 'Withdraw-X'),
       )
     )
       return outcome('unknown', 'option-unavailable', false);

@@ -15,15 +15,46 @@ export async function run(player, signal) {
       bank.interfaceId !== 5292
     )
       return stop('known inventory, two free slots and open bank required');
-    const grid = bank.containers?.find((entry) => entry.component === 5382);
-    const option = grid?.options.find((entry) => entry.label.toLowerCase() === 'withdraw-x');
-    const target = grid?.slots.find(
-      (entry) =>
-        Number.isSafeInteger(entry.count) &&
-        entry.count > amount &&
-        !before.backpack.slots.some((item) => item.item === entry.item),
+    let grid = bank.containers?.find((entry) => entry.component === 5382);
+    const option = grid?.options.find((entry) =>
+      ['withdraw x', 'withdraw-x'].includes(entry.label.toLowerCase()),
     );
-    if (!option || !target) return stop('no eligible observed stack or Withdraw-X option');
+    if (
+      !option ||
+      !grid?.scroll ||
+      !Number.isSafeInteger(grid.scroll.limit) ||
+      grid.scroll.limit > 4096 ||
+      grid.scroll.limit < 0
+    )
+      return stop(
+        `Withdraw-X option or safe bank scroll unavailable; options ${(grid?.options ?? []).map((entry) => entry.label).join(', ')}; scroll ${JSON.stringify(grid?.scroll ?? null)}`,
+      );
+    const limit = grid.scroll.limit;
+    let target;
+    for (let offset = 0; ; offset = Math.min(offset + 32, limit)) {
+      if (signal.aborted) return stop('cancelled before request');
+      if ((await player.scrollContainer(5382, offset)) !== offset)
+        return stop('bank scroll refused');
+      const view = player.containers();
+      grid = view.containers?.find((entry) => entry.component === 5382);
+      if (
+        view.status !== 'known' ||
+        view.interfaceId !== 5292 ||
+        view.revision !== bank.revision ||
+        grid?.scroll?.offset !== offset ||
+        grid.scroll.limit !== limit ||
+        JSON.stringify(player.inventory()) !== JSON.stringify(before)
+      )
+        return stop('bank or inventory changed during scan');
+      target = grid.slots.find(
+        (entry) =>
+          Number.isSafeInteger(entry.count) &&
+          entry.count > amount &&
+          !before.backpack.slots.some((item) => item.item === entry.item),
+      );
+      if (target || offset === limit) break;
+    }
+    if (!target) return stop('no eligible observed stack within scroll limit');
     if (signal.aborted) return stop('cancelled before request');
     const outcome = await player.withdrawX(
       { component: 5382, slot: target.slot, item: target.item, option: option.number },

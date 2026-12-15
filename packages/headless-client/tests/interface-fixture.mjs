@@ -33,7 +33,15 @@ export const positionedLayer = (id, children, width = 10, height = 10, scrollHei
 /** A client item grid with optional slot offset and numbered interface options. */
 export const itemGrid = (
   id,
-  { width = 2, height = 2, offset = 0, offsetY = 0, slot = 0, clientCode = 0 } = {},
+  {
+    width = 2,
+    height = 2,
+    offset = 0,
+    offsetY = 0,
+    slot = 0,
+    clientCode = 0,
+    withdrawLabel = 'Withdraw-X',
+  } = {},
 ) => [
   ...common(id, 2, 0, width, height, clientCode),
   0,
@@ -49,7 +57,7 @@ export const itemGrid = (
   ).flat(),
   ...text('Withdraw-1'),
   ...text(),
-  ...text('Withdraw-X'),
+  ...text(withdrawLabel),
   ...text(),
   ...text(),
   ...text(),
