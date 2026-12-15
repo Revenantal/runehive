@@ -9,6 +9,8 @@ export const scriptNames = Object.freeze([
   'general/idle.mjs',
   'general/run-probe.mjs',
   'general/bank-row-probe.mjs',
+  'general/withdraw-x-probe.mjs',
+  'general/open-bank.mjs',
   'general/debug-bank-fill.mjs',
   'navigation/walk.mjs',
   'navigation/walk-loop.mjs',
